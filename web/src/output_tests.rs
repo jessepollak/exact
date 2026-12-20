@@ -1,4 +1,38 @@
 #[test]
+fn native_shell_props_publish_the_authored_tree() {
+    use crate::expr_tests::build;
+
+    let plain = r#"component App:
+  view:
+    column:
+      row role="toolbar":
+        button "Save"
+"#;
+    let page = build(plain).unwrap();
+    assert!(page.contains(r#"role="toolbar""#));
+    assert!(page.contains(">Save<"));
+    assert!(!page.contains("<script"));
+    let placed = plain
+        .replace("column:", "column glassGroup=12:")
+        .replace("row ", r#"row toolbarPlacement="bottom" "#);
+    assert_eq!(build(&placed).unwrap(), page);
+
+    let live = r#"component App:
+  state saved = false
+  action save:
+    saved = !saved
+  view:
+    column:
+      row role="toolbar":
+        button (saved ? "Saved" : "Save") press=save
+"#;
+    let bound = live
+        .replace("column:", r#"column glassGroup=(saved ? "auto" : 12):"#)
+        .replace("row ", r#"row toolbarPlacement=(saved ? "" : "bottom") "#);
+    assert_eq!(build(&bound).unwrap(), build(live).unwrap());
+}
+
+#[test]
 fn reply_only_list_maximum_stays_within_its_brotli_ceiling() {
     use std::fs;
     let rows: toml::Value =
@@ -414,6 +448,9 @@ if ({browser}) {{
     println!("{}", String::from_utf8_lossy(&output.stdout));
 }
 
+#[path = "refusal_tests.rs"]
+mod refusal_tests;
+
 #[test]
 fn seeded_captions_do_not_select_startup_or_navigation_handlers() {
     let source = include_str!("../../apps/web-fixture/delivery-turn/startup/app.contract");
@@ -620,6 +657,56 @@ for (const path of ['/old%2fpath', '/old+path', '/old%2bpath', '/old%7cpath',
 }
 assert.deepEqual(await serve('/%61%20%62/%78'), {status:308, redirect:'/a%20b/x'});
 "#,
+    );
+}
+
+#[test]
+fn seeded_embed_keeps_quoted_document_apis() {
+    let message = "document.currentScript";
+    let more =
+        "document.activeElement, document.addEventListener('click', scrollTo(, new ResizeObserver(";
+    let (_dir, request) = crate::regressions_tests::fixture(&format!(
+        r#"component App:
+  state message = "{more}"
+  action show:
+    message = "{message}"
+  view:
+    column:
+      text message
+      button "Show" press=show
+"#
+    ));
+    let built = crate::build_embed(&request, &Default::default());
+    assert_eq!(built.exit_code, 0, "{:?}", built.findings);
+    let js = std::fs::read_to_string(request.out.join("index.js")).unwrap();
+    for text in [message, more] {
+        assert!(js.contains(&format!(r#""{text}""#)), "{text}");
+    }
+    assert!(!js.contains("const r=document.currentScript.parentElement;"));
+}
+
+#[test]
+fn seeded_css_slots_in_manifest_text_preserve_shared_styles() {
+    let source = format!(
+        "component App:\n  view:\n    column:\n{}",
+        "      text \"Card\" padding=12 font-size=16 color=\"#1c1917\"\n".repeat(8)
+    );
+    let (_dir, mut build) = crate::regressions_tests::fixture(&source);
+    build.development = false;
+    let publish = |title: &str| {
+        let manifest = serde_json::json!({
+            "name": title, "app": {"id": "test.cards", "name": "Cards"}
+        });
+        std::fs::write(build.app.join("app.json"), manifest.to_string()).unwrap();
+        let mut site = crate::prepare(&build).unwrap();
+        String::from_utf8(site.files.remove("index.html").unwrap()).unwrap()
+    };
+    let plain = publish("Title");
+    assert_eq!(plain.matches("class=\"e0\"").count(), 8);
+    let title = "\x1dS\x1d\x1dH0\x1d &\x1dS&\x1d";
+    assert_eq!(
+        publish(title),
+        plain.replace("Title", &crate::sanitize::escape(title))
     );
 }
 
