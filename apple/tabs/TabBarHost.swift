@@ -655,26 +655,48 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
   ) {
     let mountTarget: UIView
     var routeSibling: UIView?
+    // When the outlet's branch has no view of its own below the bar's parent (a
+    // paint-free route column), the controller stands in for that branch there:
+    // above its mounted earlier siblings, at its paint rank.
+    var routeParent: UIView?
+    var routeRank: CGFloat = 0
+    var anchor: UIView?
     #if NAVIGATION
       // The adopted stack's superview is a UIKit slot, not its scene parent.
       // Keep later siblings (such as floating order controls) above the stack.
       if let scene = session.snapshot, let barParent = session.placement(barNode)?.0,
         let entry = session.entryGroups()[outlet]?.first
       {
+        var child = entry.node
         var at = scene.parent(entry.node)
         while at >= 0 {
           if let ancestor = session.views[UInt32(at)] {
-            if ancestor === barParent { break }
+            if ancestor === barParent {
+              routeParent = barParent
+              routeRank = session.mountedRank(child, scene)
+              for sibling in scene.children(UInt32(at)) {
+                if sibling == child { break }
+                if let view = session.views[sibling], view.superview === barParent {
+                  anchor = view
+                }
+              }
+              break
+            }
             if ancestor.superview === barParent {
               routeSibling = ancestor
               break
             }
           }
+          child = UInt32(at)
           at = scene.parent(UInt32(at))
         }
       }
       if let parent = routeSibling?.superview {
         mountTarget = parent
+      } else if let routeParent {
+        // Mounting beside the scene root would paint the tab controller over every
+        // later sibling, such as drawers and sheets with a higher z-index.
+        mountTarget = routeParent
       } else if let existingNav = session.navigation[outlet],
         let navParent = existingNav.view.superview,
         navParent !== tbc.view,
@@ -691,10 +713,15 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
 
     mountParent = mountTarget
     // The scene assigns a paint rank to the outlet. Its native replacement must share it.
-    tbc.view.layer.zPosition = routeSibling?.layer.zPosition ?? 0
+    tbc.view.layer.zPosition = routeSibling?.layer.zPosition ?? routeRank
+    let below = routeSibling ?? anchor
     let insertInTarget = {
-      if let routeSibling {
-        mountTarget.insertSubview(tbc.view, aboveSubview: routeSibling)
+      if let below {
+        mountTarget.insertSubview(tbc.view, aboveSubview: below)
+        return
+      }
+      if routeParent != nil {
+        mountTarget.insertSubview(tbc.view, at: 0)
         return
       }
       #if NAVIGATION
@@ -712,7 +739,7 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
       }
       if tbc.view.superview !== mountTarget {
         insertInTarget()
-      } else if let routeSibling, let index = mountTarget.subviews.firstIndex(of: routeSibling),
+      } else if let below, let index = mountTarget.subviews.firstIndex(of: below),
         mountTarget.subviews.dropFirst(index + 1).first !== tbc.view
       {
         insertInTarget()

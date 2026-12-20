@@ -192,6 +192,7 @@ final class SessionView: UIView {
   }
 
   func placement(_ id: UInt32) -> (UIView, CGRect)? { nil }
+  func mountedRank(_ id: UInt32, _ snapshot: Snapshot) -> CGFloat { 0 }
   func updateHover(_ view: UIView, _ node: ExactSceneNode) {}
   func fieldFace(_ id: UInt32) {
     if let field = views[id] as? UITextField { field.placeholder = "field-\(id)" }

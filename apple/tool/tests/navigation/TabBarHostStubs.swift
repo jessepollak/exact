@@ -157,6 +157,7 @@ final class SessionView: UIView {
   }
   weak var outletMount: UIView?
   func placement(_ id: UInt32) -> (UIView, CGRect)? { outletMount.map { ($0, $0.bounds) } }
+  func mountedRank(_ id: UInt32, _ snapshot: Snapshot) -> CGFloat { 0 }
   var splitCounts: [UInt32: Int] = [:]
   var secondaryNavs: [(outlet: UInt32, column: UInt32, nav: UINavigationController)] = []
   func splitColumnCount(_ outlet: UInt32) -> Int { splitCounts[outlet] ?? 0 }

@@ -205,6 +205,7 @@ final class SessionView: UIView {
   func layoutSplitColumns(_ outlet: UInt32) {}
   func layoutEntries() {}
   func placement(_ id: UInt32) -> (UIView, CGRect)? { (self, bounds) }
+  func mountedRank(_ id: UInt32, _ snapshot: Snapshot) -> CGFloat { 0 }
   func mount(_ id: UInt32, ordering: Bool, framing: Bool) {}
   func frameView(_ view: UIView, _ frame: CGRect) { view.frame = frame }
   func hostViewController() -> UIViewController? { ownerVC }
