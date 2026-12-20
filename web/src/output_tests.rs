@@ -786,3 +786,58 @@ fn seeded_split_preserves_timer_action_text() {
     assert!(html.contains("const regionViews=new Map("));
     assert!(html.contains(r#""/*tx.region.boot*/gates();""#));
 }
+
+#[test]
+fn seeded_kept_resource_preserves_initializer_and_timer_text() {
+    let request = "row.active={resource:index,request:row.request(),forced:!!row.force||row.enabled===false};";
+    let reply = "if(success)row.value=answer.value;";
+    let (_dir, mut build) = crate::regressions_tests::fixture(&format!(
+        r#"routes nav:
+  home "/" render=build
+  catalog "/catalog" render=build
+source fetchCart() as shape string:
+  url "https://shop.example/cart"
+component App:
+  state note = "{request}"
+  resource cart = fetchCart() as shape string else empty() keep
+  action show:
+    note = "{reply}"
+  task reveal when true:
+    after(40, show)
+  action clear:
+    note = ""
+  action follow(url: string):
+    nav = go(nav, url)
+  view:
+    column navigationKey=`${{top(nav).id}}` navigate=follow:
+      text `${{note}} ${{top(nav).name}}`
+      text cart
+      link href="/catalog":
+        text "Catalog"
+      button "Clear" press=clear
+"#
+    ));
+    std::fs::write(
+        build.app.join("app.json"),
+        r#"{"app":{"id":"test.shop","name":"Shop"},"grants":["net.fetch https://shop.example"]}"#,
+    )
+    .unwrap();
+    for development in [false, true] {
+        build.development = development;
+        let site = crate::prepare(&build).unwrap();
+        let html = std::str::from_utf8(&site.files["index.html"]).unwrap();
+        for text in [request, reply] {
+            assert!(html.contains(&crate::resource::quote(text)), "{text}");
+        }
+        for hook in [
+            "keptHydrate(index,row,req);",
+            "keptPersist(row.family??entry.resource,entry.request,reply);",
+        ] {
+            assert_eq!(
+                html.matches(hook).count(),
+                usize::from(!development),
+                "{hook}"
+            );
+        }
+    }
+}
