@@ -276,6 +276,20 @@ pub(super) fn checkpoint(
     )
 }
 
+const COLD_TRANSPORT_MIN_VIEW_ROWS: usize = 1200;
+
+pub(crate) fn large_view(shell: &Plan) -> bool {
+    shell.nodes.len()
+        + shell.regions.len()
+        + shell.arms.len()
+        + shell
+            .bindings
+            .iter()
+            .filter(|b| !crate::projection::props::hatch(b))
+            .count()
+        >= COLD_TRANSPORT_MIN_VIEW_ROWS
+}
+
 pub(super) fn page_request_template(plan: &Plan, writes: bool, managed: bool) -> String {
     // Host-managed pages and writes that can land later need the scheduler.
     let scheduled = managed

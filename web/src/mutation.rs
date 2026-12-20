@@ -13,21 +13,8 @@ type Checked<T> = Result<T, String>;
 pub(crate) const PREVIEW_ID: &str =
     "(crypto.randomUUID?.()??crypto.getRandomValues(new Uint32Array(4)).join('-'))";
 
-const COLD_TRANSPORT_MIN_VIEW_ROWS: usize = 1200;
 pub(crate) const BIND_STYLE: &str =
     "if(name==='style'){hostBindStyle(node,row.attrs['data-site'],value);continue;}";
-
-pub(crate) fn large_view(shell: &Plan) -> bool {
-    shell.nodes.len()
-        + shell.regions.len()
-        + shell.arms.len()
-        + shell
-            .bindings
-            .iter()
-            .filter(|b| !crate::projection::props::hatch(b))
-            .count()
-        >= COLD_TRANSPORT_MIN_VIEW_ROWS
-}
 
 pub(crate) fn script(
     plan: &Plan,
@@ -1017,6 +1004,7 @@ pub(crate) fn script(
         row_hooks.attrs.push_str(crate::sdui::publish::STYLE_WRITE);
     }
     row_hooks.settle_cancelled_input = !routed;
+    row_hooks.artwork = crate::projection::nodes::split_artwork(plan);
     row_hooks.layout_pan = events::layout_pan(plan);
     row_hooks.root_capture = events::root_capture(plan);
     row_hooks.client_shell = plan.facts.route_options.client_shell;
@@ -1128,6 +1116,7 @@ pub(crate) fn script(
             dom,
             crate::head::enabled(authored.unwrap_or(plan)),
             routed && !omit_dead_each,
+            plan.facts.tx_split && plan.facts.live_rows.borrow().has_artwork(),
             plan.facts.fixed_buttons.get(),
             row_hooks.mount,
             row_hooks.placement(),
@@ -1245,6 +1234,9 @@ pub(crate) fn script(
             &instance_slots,
         )?;
     }
+    if plan.facts.tx_split {
+        page.boot.writer = crate::region_tx::Writer::record(&mut js);
+    }
     let mut tail_remove = None;
     if !remove_script
         && crate::routes::joined(plan)
@@ -1310,6 +1302,7 @@ pub(crate) fn script(
         js.push_str(remove);
     }
     if plan.facts.tx_split {
+        page.boot.writer.relative_to(js.len());
         js.push_str(crate::region_tx::TX_BOOT_MARK);
     }
     let adopt = js.len();
@@ -1493,7 +1486,7 @@ pub(crate) use gates::{
 mod host;
 #[cfg(test)]
 pub(crate) use host::template_tests::{full_transaction, plan_transaction};
-pub(crate) use host::{check_local_delivery, replace_many, request};
+pub(crate) use host::{check_local_delivery, large_view, replace_many, request};
 use host::{
     checkpoint, host_runtime, local_request_rows, reply_recovery, route_turn,
     transaction_with_requests,
