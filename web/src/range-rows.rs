@@ -28,6 +28,10 @@ fn single_read(plan: &Plan) -> bool {
 
 pub(crate) fn each_runtime(plan: &Plan, source: &str, flat: bool) -> Checked<String> {
     let hook = crate::active::events::replace_once;
+    let scoped = crate::projection::nodes::scoped_ids(plan);
+    if flat && !scoped && !plan.facts.development && crate::tx_opt::fast_scopes(plan) {
+        return Ok("function each(rows,key,emit,site){const counts=new Map(),out=[];for(let i=0;i<rows.length;i++){const v=rows[i],id=JSON.stringify(key(v,site)),o=counts.get(id)||0;counts.set(id,o+1);const r=emit(v,id+':'+o,site);for(let j=0;j<r.length;j++)out.push(r[j]);}return out;}".into());
+    }
     let mut each = source.to_owned();
     let mut emit = "return emit(v,id+':'+ordinal);";
     if flat {
@@ -37,7 +41,7 @@ pub(crate) fn each_runtime(plan: &Plan, source: &str, flat: bool) -> Checked<Str
         each = hook(&each, emit, named)?;
         emit = named;
     }
-    if crate::projection::nodes::scoped_ids(plan) {
+    if scoped {
         each = hook(&each, "function each(", "const $ids=[];function each(")?;
         each = hook(
             &each,

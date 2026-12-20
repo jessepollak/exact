@@ -321,7 +321,7 @@ pub(crate) fn script(
         if defer_nav {
             page.boot.nav = Some(
                 session
-                    .find(crate::tx_opt::TX_COLD_NAV_MARK)
+                    .find(crate::region_tx::TX_COLD_NAV_MARK)
                     .ok_or("Missing cold navigation initializer")?,
             );
         }
@@ -525,7 +525,7 @@ pub(crate) fn script(
             (instances && instance_slots.snapshot(plan)).then_some(&instance_slots),
         )?;
         let template = plan.facts.replies.transport(template, launch)?;
-        let runtime = transaction_with_requests(
+        transaction_with_requests(
             &template,
             local,
             launch,
@@ -538,8 +538,7 @@ pub(crate) fn script(
                 .then(|| crate::drawing::runtime(&plan.facts.drawings))
                 .as_deref()
                 .map(|runtime| (runtime, crate::viewport_list::enabled(plan))),
-        )?;
-        crate::admission::auth::runtime(plan, census.web_auth.as_ref(), runtime)?
+        )?
     };
     let runtime = crate::bindings::cache_turn(plan, &runtime, instances, data_module)?;
     let focus = crate::commands::selected(plan).focus;
@@ -771,11 +770,19 @@ pub(crate) fn script(
     }
     let blur = retire && focus_loss;
     runtime = events::retirement_turn(runtime, hover, blur, dialog)?;
-    runtime = crate::commands::scheme_turn(plan, runtime, census.scheme_cookie.as_ref())?;
     runtime = crate::number_rows::wire(plan, runtime, true)?;
     if delivery {
         runtime =
             crate::resource::sources::wire(plan, runtime, &instance_slots, late, development)?;
+    }
+    // Specialize the template before inserting manifest values, source pointers or timer bodies.
+    runtime = crate::tx_opt::prune_turn(plan, development, delivery, cold_patch, runtime);
+    if !cold {
+        runtime = crate::admission::auth::runtime(plan, census.web_auth.as_ref(), runtime)?;
+    }
+    runtime = crate::commands::scheme_turn(plan, runtime, census.scheme_cookie.as_ref())?;
+    if delivery {
+        crate::resource::sources::attach_pointers(plan, &mut runtime);
     }
     if cooperative {
         runtime = events::replace_once(
@@ -1232,7 +1239,6 @@ pub(crate) fn script(
             &instance_slots,
         )?;
     }
-    js = crate::tx_opt::prune_dead_mutation_runtime(plan, development, delivery, cold_patch, js);
     let mut tail_remove = None;
     if !remove_script
         && crate::routes::joined(plan)

@@ -87,7 +87,7 @@ pub(crate) fn has_cold_interactive_handlers(plan: &Plan) -> bool {
 
 /// Prune dead empty-resource loops and unused queue/parallel mutation branches inside the
 /// single transactional runtime (matching LLP 1172.011 E16).
-pub(crate) fn prune_dead_mutation_runtime(
+pub(crate) fn prune_turn(
     plan: &Plan,
     development: bool,
     delivery: bool,
@@ -102,12 +102,6 @@ pub(crate) fn prune_dead_mutation_runtime(
             "const saved=coldPatch?null:snapshot();",
         );
         runtime = runtime.replace("putBack(saved);", "if(saved)putBack(saved);");
-    }
-    if !development && fast_scopes(plan) {
-        runtime = runtime.replace(
-            "function each(rows,key,emit,site){const counts=new Map();return rows.flatMap(v=>{const id=JSON.stringify(key(v,site)),ordinal=counts.get(id)||0;counts.set(id,ordinal+1);return emit(v,id+':'+ordinal,site);});}",
-            "function each(rows,key,emit,site){const counts=new Map(),out=[];for(let i=0;i<rows.length;i++){const v=rows[i],id=JSON.stringify(key(v,site)),o=counts.get(id)||0;counts.set(id,o+1);const r=emit(v,id+':'+o,site);for(let j=0;j<r.length;j++)out.push(r[j]);}return out;}",
-        );
     }
     if !delivery || !no_resources(plan, development) {
         return runtime;
@@ -553,8 +547,6 @@ fn subtree_static_pure(plan: &Plan, id: usize, allow_local_item: bool) -> bool {
     true
 }
 
-pub(crate) const TX_COLD_NAV_MARK: &str = "/*tx.cold.nav*/";
-
 fn needs_boot_url_parse(plan: &Plan) -> bool {
     if crate::url_inputs::first_read(plan, true).is_some() {
         return true;
@@ -615,6 +607,7 @@ fn extract_scope_key(full_session: &str) -> Result<&str, String> {
 /// startup history restoration, `routeScope`, `routeTop()`, and cold `routeCommit()` while
 /// deferring `routeURL`, `routeMove`, `route-scroll`, and `route-focus` to `regions/nav-<hash>.js`.
 pub(crate) fn cold_nav_core(plan: &Plan, full_session: &str) -> Result<String, String> {
+    use crate::region_tx::TX_COLD_NAV_MARK;
     let scope_key = extract_scope_key(full_session)?;
     let external = crate::routes::external_return(plan).unwrap_or_default();
     // Timers read this binding before navigation loads. The module increments it
