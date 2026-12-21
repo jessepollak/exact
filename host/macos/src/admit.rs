@@ -139,7 +139,9 @@ pub(super) fn plan_refusals(
             .and_then(|control| exact_scene::kind_of_schema(NodeType::Control, control));
         let unsupported = last_prop(plan, &node, PropId::Type).and_then(|b| {
             if native.is_some_and(|kind| !kind.appkit_supported()) {
-                literal_string(plan, b.expr).map(|word| ("control", word))
+                literal_string(plan, b.expr)
+                    .filter(|word| *word != "file")
+                    .map(|word| ("control", word))
             } else if node.node_type == NodeType::TextInput as u8 {
                 unsupported_field_type(plan, &b).map(|word| ("field", word))
             } else {
