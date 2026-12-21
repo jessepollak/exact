@@ -698,7 +698,7 @@ extension SessionView {
       #if ACCESSIBILITY_HIDDEN
         projectHidden(id, { chromeReadoutInert(self, $0, snapshot) ?? effectiveInert($0) })
       #else
-        if inertValue || accessCustom.contains(id) || readoutHidden != nil {
+        if inertValue || view.accessibilityElementsHidden || accessCustom.contains(id) || readoutHidden != nil {
           view.accessibilityElementsHidden = inertValue
         }
       #endif
