@@ -1106,6 +1106,7 @@ impl Links {
                 .or_else(|| metadata(appkit && MAC_BEFORE_UNLOAD && key == "handlers.event.beforeunload"))
                 .or_else(|| metadata(clipboard_writer && key == "command.copyText"))
                 .or_else(|| metadata((apple || host == AdmissionHost::AndroidCanvas) && matches!(key, "handlers.event.pan" | "handlers.event.pancancel")))
+                .or_else(|| metadata(apple && key == "handlers.event.panstart"))
                 .or_else(|| metadata(host == AdmissionHost::Gtk && key.strip_prefix("command.").and_then(text_method).is_some()))
                 .or_else(|| metadata(host == AdmissionHost::Gtk && key == "handlers.event.select"))
                 .or_else(|| metadata(REVEAL_RESULTS && host == AdmissionHost::Gtk && key == "command.setSelectionRange.then"))

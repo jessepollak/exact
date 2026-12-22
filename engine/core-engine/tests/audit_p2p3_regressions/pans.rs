@@ -13,6 +13,7 @@ fn pan_deltas_preserve_the_scroll_axis_and_release_velocity() {
   state dy = 0
   state speed = 0
   state cancelled = 0
+  state start = 0
   action restore:
     cancelled = cancelled + 1
   action move(x: number, y: number):
@@ -20,9 +21,11 @@ fn pan_deltas_preserve_the_scroll_axis_and_release_velocity() {
     dy = dy + y
   action lift(x: number, y: number):
     speed = x - y
+  action begin(x: number, y: number):
+    start = x * 1000 + y
   view:
     column:
-      view testId="drag" pan=move panrelease=lift pancancel=restore touch-action="pan-y" height=50
+      view testId="drag" pan=move panstart=begin panrelease=lift pancancel=restore touch-action="pan-y" height=50
       view testId="free" pan=move height=50
       view testId="edge" direction="rtl" pan=move -exact-pan-start="inline-start 20.5px" height=50
       button "Stop" testId="stop" -exact-pan-start="none"
@@ -47,7 +50,7 @@ fn pan_deltas_preserve_the_scroll_axis_and_release_velocity() {
     let policy = |id| snap.row::<Transform>(id).unwrap().0.touch_action;
     assert_eq!(
         [policy(drag), policy(free), policy(scroll)],
-        [3 | 4 | 8 | 16, 4, 2]
+        [3 | 4 | 8 | 16 | 1024, 4, 2]
     );
     assert_eq!(policy(edge), (20.5f32.to_bits() << 1) | 64 | 4);
     // An element without a pan can keep out the pan around it.
@@ -73,6 +76,12 @@ fn pan_deltas_preserve_the_scroll_axis_and_release_velocity() {
             posted
         }
     };
+    assert_eq!(
+        send(drag, NativeEvent::PanStart, "12,34.5"),
+        Verdict::Accepted
+    );
+    assert_eq!(send(drag, NativeEvent::PanStart, ""), Verdict::AppRefused);
+    assert_eq!(send(free, NativeEvent::PanStart, "1,2"), Verdict::Dropped);
     assert_eq!(send(drag, pan, "-11.25,3"), Verdict::Accepted);
     assert_eq!(send(drag, pan, "3.5,-1"), Verdict::Accepted);
     assert_eq!(
@@ -123,8 +132,13 @@ fn a_pan_turned_off_during_a_contact_ends_it_with_one_cancellation() {
   state drawing = false
   state moved = 0
   state ended = ""
+  state started = ""
   action move(dx: number, dy: number):
     moved = moved + dx
+  action begin(x: number, y: number):
+    started = `${started}${x},`
+    if x < 0:
+      drawing = true
   action grade(vx: number, vy: number):
     ended = `${ended}release ${vx},`
   action restore:
@@ -133,7 +147,7 @@ fn a_pan_turned_off_during_a_contact_ends_it_with_one_cancellation() {
     drawing = !drawing
   view:
     column:
-      view testId="card" height=80 pan=(drawing ? none : move) panrelease=grade pancancel=restore
+      view testId="card" height=80 pan=(drawing ? none : move) panstart=begin panrelease=grade pancancel=restore
       button "Mode" testId="mode" press=mode
 "#;
     for (source, bits, end, next) in [
@@ -188,20 +202,27 @@ fn a_pan_turned_off_during_a_contact_ends_it_with_one_cancellation() {
             assert_eq!(run(engine, Event::Press { node }), Verdict::Accepted);
         };
         let ended = |engine: &CoreEngine| engine.slot_by_name("ended").cloned();
+        let started = |engine: &CoreEngine| engine.slot_by_name("started").cloned();
+        let start = NativeEvent::PanStart;
+        let bits = bits | 0x400;
 
         let (card, touch) = present(&mut engine);
         assert_eq!(touch, 4 | bits);
+        assert_eq!(send(&mut engine, card, start, "7,8"), Verdict::Accepted);
         assert_eq!(
             send(&mut engine, card, NativeEvent::Pan, "9,0"),
             Verdict::Accepted
         );
-        // The lift arrives before the host presents the change.
+        // The rest of the contact, and a pan recognized late, arrive before the host
+        // presents the change.
         press(&mut engine);
         assert_eq!(
             send(&mut engine, card, NativeEvent::Pan, "5,0"),
             Verdict::Dropped
         );
-        if bits != 0 {
+        assert_eq!(send(&mut engine, card, start, "9,8"), Verdict::Dropped);
+        assert_eq!(started(&engine), Some(Value::str("7,")));
+        if bits & (8 | 16) != 0 {
             let lift = send(&mut engine, card, NativeEvent::PanRelease, "70,0");
             assert_eq!(lift, Verdict::Accepted);
         }
@@ -226,5 +247,13 @@ fn a_pan_turned_off_during_a_contact_ends_it_with_one_cancellation() {
         );
         send(&mut engine, on, NativeEvent::PanRelease, "3,0");
         assert_eq!(ended(&engine), Some(Value::str(&format!("{end}{next}"))));
+
+        // A start that turns its own pan off is followed by no movement.
+        assert_eq!(send(&mut engine, on, start, "-1,8"), Verdict::Accepted);
+        assert_eq!(
+            send(&mut engine, on, NativeEvent::Pan, "5,0"),
+            Verdict::Dropped
+        );
+        assert_eq!(engine.slot_by_name("moved"), Some(&Value::Number(10.)));
     }
 }

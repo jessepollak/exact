@@ -31,7 +31,7 @@ internal const val POLICY_KIND = 63 or DIRECTIONS
 /** `-exact-pan-start="none"`: a side without a length. */
 internal const val PAN_STOP = 64
 
-internal fun stopsPan(policy: Int) = policy and PAN_STOP != 0 && policy ushr 10 == 0
+internal fun stopsPan(policy: Int) = policy and PAN_STOP != 0 && policy ushr 11 == 0
 
 /** The way that a drag asks the scrollers to go. */
 internal fun panWay(dx: Float, dy: Float) =
@@ -151,7 +151,7 @@ internal fun SceneState.readMotion(buf: ByteBuffer) {
         val stop = LAYOUT_PANS && kind == 0 && policy and 4 == 0 && stopsPan(policy)
         val pans = (if (node.zooms || policy and 3 == 1) policy and MANIPULATION.inv() else policy) and
             (if (stop) DIRECTIONS or PAN_STOP else DIRECTIONS).inv()
-        val band = pans ushr 6 == 0 || (LAYOUT_PANS && (pans ushr 10) in 1..(Float.MAX_VALUE.toBits() ushr 9))
+        val band = pans ushr 6 == 0 || (LAYOUT_PANS && (pans ushr 11) in 1..(Float.MAX_VALUE.toBits() ushr 10))
         check(pans in 0..3 || (kind == 0 && band && pans and 32 == 0 && pans and 4 != 0)) {
             "Invalid touch policy $policy for motion kind $kind"
         }

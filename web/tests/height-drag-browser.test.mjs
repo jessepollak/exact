@@ -864,6 +864,8 @@ for (const optIn of [false, true]) test(`layout pan sends movement to the touche
   state vx = 0
   state vy = 0
   state outer = 0
+  state starts = 0
+  state started = ""
   action move(dx: number, dy: number):
     x = x + dx
     y = y + dy
@@ -873,13 +875,17 @@ for (const optIn of [false, true]) test(`layout pan sends movement to the touche
     vy = dy
   action restore:
     y = 10
+  action begin(startX: number, startY: number):
+    starts = starts + 1
+    started = \`\${startX}|\${startY}|\${x}|\${y}\`
   action parent(dx: number, dy: number):
     outer = outer + 1
   view:
     column pan=parent width=140:
-      column pan=move panrelease=finish ${optIn ? 'pancancel=restore ' : ''}testId="handle" width=80 height=60 touch-action="none":
+      column pan=move panstart=begin panrelease=finish ${optIn ? 'pancancel=restore ' : ''}testId="handle" width=80 height=60 touch-action="none":
         box width=80 height=60
       text \`\${x}|\${y}|\${releases}|\${vx}|\${vy}|\${outer}\` testId="receipt"
+      text \`\${starts}|\${started}\` testId="start"
 `, false);
     server = Bun.serve({hostname:'127.0.0.1', port:0, fetch(request) {
       const asset = resolve(dir, 'layout-pan/out', new URL(request.url).pathname.slice(1) || 'index.html');
@@ -888,10 +894,13 @@ for (const optIn of [false, true]) test(`layout pan sends movement to the touche
     browser = await cdpBrowser();
     const page = await browserPage(browser, server.url.href);
     const receipt = () => page.evaluate(`${byId('receipt')}.textContent.split('|').map(Number)`);
+    const start = () => page.evaluate(`${byId('start')}.textContent`);
     const mouse = input(page, false, 16, 16);
     await mouse('down', 0, 0);
     await mouse('move', 12, 10, 7);
     expect(await receipt()).toEqual([7, 12, 0, 0, 0, 0]);
+    // The contact point arrives before the first movement.
+    expect(await start()).toBe('1|16|16|0|0');
     await mouse('move', 22, 20, 16);
     await mouse('up', 77, 30, 19);
     const [x,y,releases,vx,vy,outer] = await receipt();
@@ -911,6 +920,8 @@ for (const optIn of [false, true]) test(`layout pan sends movement to the touche
     expect(await receipt()).toEqual(optIn ? [19,10,1,vx,vy,0] : [19,121,2,0,0,0]);
     await touch('down', 0, 50);
     await touch('up', 0, 55);
+    // Each pan reports its start once, and a tap reports none.
+    expect(await start()).toBe('2|16|16|19|77');
     expect(await receipt()).toEqual(optIn ? [19,10,1,vx,vy,0] : [19,121,2,0,0,0]);
     expect(page.errors).toEqual([]);
     expect(html).not.toContain('/exact-motion.');

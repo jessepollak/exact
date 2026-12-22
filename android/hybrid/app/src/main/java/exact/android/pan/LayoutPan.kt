@@ -77,7 +77,7 @@ internal fun includePan(
     val policy = node.motion?.policy ?: 0
     if (stopsPan(policy)) hit.pansStop = true
     if (!hit.pansStop && policy and 4 != 0 && !node.isDisabled && !node.isPointerNone) {
-        if (policy ushr 10 != 0) {
+        if (policy ushr 11 != 0) {
             val w = node.shownWidth
             val m = hit.panAxes
             // Project both sides of the contact onto each screen axis. The nearer
@@ -95,7 +95,7 @@ internal fun includePan(
                 2 -> top
                 else -> bottom
             }
-            if (distance > Float.fromBits((policy ushr 10) shl 9)) return
+            if (distance > Float.fromBits((policy ushr 11) shl 10)) return
         }
         val targets = hit.pans ?: ArrayList<PanTarget>(1).also { hit.pans = it }
         targets.add(PanTarget(node, policy and POLICY_KIND, scrollCount))

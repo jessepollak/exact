@@ -648,8 +648,10 @@ component App:
             .map(|f| format!("stdlib.{}", f.name())),
     );
     let pan = ["handlers.event.pan", "handlers.event.pancancel"];
+    let pan_start = "handlers.event.panstart";
     keys.insert("command.setLocale".into());
     keys.extend(pan.map(String::from));
+    keys.insert(pan_start.into());
     keys.extend(APPKIT_WHEEL_KEYS.split_whitespace().map(String::from));
     for host in [
         AdmissionHost::AppKit,
@@ -711,6 +713,7 @@ component App:
             expected.extend(pan.map(String::from));
         }
         if apple {
+            expected.insert(pan_start.into());
             assert!(matches!(lookup("style.transition"), Some(Lower::Paint(_))));
         } else {
             assert!(matches!(lookup("style.transition"), Some(Lower::Metadata)));

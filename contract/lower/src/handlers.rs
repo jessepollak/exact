@@ -141,6 +141,7 @@ impl Lowerer<'_> {
         if matches!(
             event,
             "pan"
+                | "panstart"
                 | "panrelease"
                 | "pinch"
                 | "pinchrelease"

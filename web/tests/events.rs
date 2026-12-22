@@ -64,7 +64,7 @@ fn every_generated_event_has_one_disposition() {
             ),
         }
     }
-    assert_eq!(kinds.len(), 103);
+    assert_eq!(kinds.len(), 104);
     let capture = admit(E::Pointerdowncapture).unwrap();
     assert_eq!(capture.dom, "pointerdown");
     assert_eq!(capture.attachment, Attachment::DownCapture);

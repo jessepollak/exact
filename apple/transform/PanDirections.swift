@@ -3,11 +3,13 @@ import Foundation
 extension UInt32 {
   // Bits 8 and 9 distinguish the two directions on each axis (LLP 1215.003).
   var panPolicy: UInt32 { self & 0x303 }
-  var panContact: UInt32 { self & 0x33f }
-  var panStartLength: CGFloat { CGFloat(Float(bitPattern: (self >> 10) << 9)) }
+  var panContact: UInt32 { self & 0x73f }
+  /// Bit 10 selects the `panstart` handler.
+  var reportsPanStart: Bool { self & 0x400 != 0 }
+  var panStartLength: CGFloat { CGFloat(Float(bitPattern: (self >> 11) << 10)) }
 
   /// `-exact-pan-start="none"`: a side without a length.
-  var stopsPan: Bool { self >> 6 & 1 != 0 && self >> 10 == 0 }
+  var stopsPan: Bool { self >> 6 & 1 != 0 && self >> 11 == 0 }
 
   /// The finger moves opposite to the page's scroll. A positive y points down.
   func blocksScroll(_ finger: CGPoint) -> Bool {

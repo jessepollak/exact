@@ -964,6 +964,9 @@ pub fn resolve_for(plan: &Plan, parse: Option<StyleLink>, host: AdmissionHost) -
             if hears(EventKind::Pancancel) {
                 row.touch |= 16;
             }
+            if hears(EventKind::Panstart) {
+                row.touch |= PAN_START_EVENT;
+            }
         } else if stops_pan
             && dataset_key::<false>(plan, &node, PAN_START, None) != Some(DatasetKey::Absent)
         {
@@ -1274,8 +1277,11 @@ fn pan_policy(open: u32) -> u32 {
     right | (right ^ down) << 1 | (left ^ right) << 8 | (up ^ down) << 9
 }
 
+/// The bit of [`Presentation::touch`] that selects the `panstart` handler.
+const PAN_START_EVENT: u32 = 1 << 10;
+
 /// Bits 6 and 7 of the transform's touch policy name the physical side. The high
-/// 22 bits carry a positive length rounded to 14 fraction bits. Zero means auto. Bit 6 without a
+/// 21 bits carry a positive length rounded to 13 fraction bits. Zero means auto. Bit 6 without a
 /// length is `none`: a pan around the element does not start in it.
 pub fn pan_start(dataset: &str, rtl: bool) -> u32 {
     let Some(value) = exact_core_eval::native_props::string_property(dataset, PAN_START) else {
@@ -1305,8 +1311,8 @@ pub fn pan_start(dataset: &str, rtl: bool) -> u32 {
     if !px.is_finite() || px <= 0.0 {
         return 0;
     }
-    let width = ((px.to_bits() + 256) >> 9).clamp(1, f32::MAX.to_bits() >> 9);
-    (width << 10) | (edge << 6)
+    let width = ((px.to_bits() + 512) >> 10).clamp(1, f32::MAX.to_bits() >> 10);
+    (width << 11) | (edge << 6)
 }
 
 /// Whether the condition of `pan=(off ? none : action)` has its pan off.
@@ -1496,9 +1502,9 @@ fn pan_start_leaves_room_for_the_directions_of_touch_action() {
             &alloc::format!(r#"{{"exact-pan-start":"right {px}px"}}"#),
             false,
         );
-        assert_eq!(start & 0x3ff, 1 << 6, "{px}");
-        let touch = start | pan_policy(open_pans("pan-left pan-up").unwrap());
-        let read = f32::from_bits((touch >> 10) << 9);
-        assert!((read - px).abs() <= px / 32768., "{px} became {read}");
+        assert_eq!(start & 0x7ff, 1 << 6, "{px}");
+        let touch = start | PAN_START_EVENT | pan_policy(open_pans("pan-left pan-up").unwrap());
+        let read = f32::from_bits((touch >> 11) << 10);
+        assert!((read - px).abs() <= px / 16384., "{px} became {read}");
     }
 }

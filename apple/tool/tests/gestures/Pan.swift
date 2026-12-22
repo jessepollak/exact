@@ -88,6 +88,7 @@ private final class TestSurfacePan: SurfacePan {
     var events: [String] = []
     let pan = TestPan { sample in
       switch sample {
+      case .start: events.append("start")
       case .move: events.append("move")
       case .release: events.append("release")
       case .cancel: events.append("cancel")
@@ -419,11 +420,15 @@ private final class TestSurfacePan: SurfacePan {
       surface.retire()
       precondition(surface.subviews.isEmpty)
     }
+    var starts: [CGPoint] = []
     var moves: [CGPoint] = []
     var releases: [CGPoint] = []
     var cancellations = 0
     let gate = LayoutPan { sample in
       switch sample {
+      case .start(let point):
+        precondition(moves.count == 4, "a pan moved before it reported its start")
+        starts.append(point)
       case .move(let point): moves.append(point)
       case .release(let point): releases.append(point)
       case .cancel: cancellations += 1
@@ -461,10 +466,13 @@ private final class TestSurfacePan: SurfacePan {
     precondition(moves.count == 4 && moves.last == CGPoint(x: 0, y: -17))
     precondition(releases.count == 2 && releases.last == .zero)
     gate.reset()
+    precondition(starts.isEmpty, "a pan without panstart reported its start")
+    gate.policy |= 0x400
     gate.touchDown(CGPoint(x: -4.25, y: 83), on: handle)
     sample(.began, 1.5, 80)
     sample(.failed, 1.5, 78)
     sample(.cancelled, 1.5, 77)
+    precondition(starts == [CGPoint(x: -4.25, y: 83)])
     precondition(moves.last == CGPoint(x: 5.75, y: -3))
     precondition(releases == [CGPoint(x: -612, y: 2), .zero, .zero])
     gate.reset()
@@ -538,6 +546,7 @@ private final class TestSurfacePan: SurfacePan {
         var recognizer: LayoutPan!
         recognizer = LayoutPan { sample in
           switch sample {
+          case .start: events.append("start")
           case .move: events.append("move")
           case .cancel:
             events.append("cancel")

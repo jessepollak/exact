@@ -7118,6 +7118,10 @@
     [
       "beforeunload",
       82
+    ],
+    [
+      "pan-start",
+      83
     ]
   ],
   "geometry_events": [

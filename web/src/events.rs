@@ -180,6 +180,7 @@ pub(crate) const fn disposition(kind: EventKind) -> Disposition {
         E::Pinch => Disposition::Lowered(Lowered { dom: "pinch", inline: false, carried: Carried::Fixed(PINCH_ARGS), attachment: Attachment::Gesture }),
         E::Pinchrelease => Disposition::Lowered(Lowered { dom: "pinchrelease", inline: false, carried: Carried::Fixed(PINCH_ARGS), attachment: Attachment::Gesture }),
         E::Pancancel => Disposition::Lowered(Lowered { dom: "pancancel", inline: false, carried: Carried::None, attachment: Attachment::LayoutPan }),
+        E::Panstart => Disposition::Lowered(Lowered { dom: "panstart", inline: false, carried: Carried::Fixed(&["e.detail[0]", "e.detail[1]"]), attachment: Attachment::LayoutPan }),
         E::Pan => Disposition::Lowered(Lowered { dom: "pan", inline: false, carried: Carried::Fixed(&["e.detail[0]", "e.detail[1]"]), attachment: Attachment::LayoutPan }),
         E::Select => Disposition::Lowered(Lowered { dom: "select", inline: false, carried: Carried::Selection, attachment: Attachment::Listener }),
         E::Refresh => Disposition::Lowered(Lowered { dom: "refresh", inline: false, carried: Carried::None, attachment: Attachment::Listener }),

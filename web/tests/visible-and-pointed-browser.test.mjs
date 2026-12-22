@@ -404,6 +404,7 @@ component App:
 
 published('a condition turns a pan off and leaves its children alone', 'pan-switch', `component App:
   state drawing = false
+  state covered = false
   state moved = 0
   state grades = 0
   state cancels = 0
@@ -423,6 +424,10 @@ published('a condition turns a pan off and leaves its children alone', 'pan-swit
     grades = grades + 1
   action cancel:
     cancels = cancels + 1
+  action refuse(startX: number, startY: number):
+    drawing = true
+  action cover(startX: number, startY: number):
+    covered = true
   action turn(dx: number, dy: number):
     page = page + dx
   action mode:
@@ -438,6 +443,10 @@ published('a condition turns a pan off and leaves its children alone', 'pan-swit
       button "Mode" press=mode
       column testId="plain" height=40 pan=(drawing ? none : slide) panrelease=stop:
         text ended testId="ended"
+      column testId="refused" height=40 pan=(drawing ? none : move) panstart=refuse panrelease=grade pancancel=cancel:
+        box height=40
+      column testId="covered" height=40 inert=covered pan=move panstart=cover panrelease=grade pancancel=cancel:
+        box height=40
 component Card:
   props:
     drawing: bool
@@ -527,6 +536,27 @@ component Card:
     await mode();
     await shows(page, 'ended', 'released 0');
     await page.mouse.up();
+    await mode();
+
+    // The start that turns its own pan off ends the drag before any movement, on a move and on a lift.
+    const start = async (name, lift) => {
+      const box = await page.getByTestId(name).boundingBox();
+      await page.mouse.move(box.x + 20, box.y + 20);
+      await page.mouse.down();
+      if (lift) await devtools.send('Input.dispatchMouseEvent',
+        {type:'mouseReleased', x: box.x + 90, y: box.y + 20, button:'left', clickCount:1});
+      else await page.mouse.move(box.x + 90, box.y + 20);
+      await page.mouse.up();
+    };
+    await start('refused', false);
+    await receipt('0|1|4|50|2');
+    await mode();
+    await start('refused', true);
+    await receipt('0|1|5|50|2');
+    // A start that makes the element inert ends it with no report.
+    await start('covered', false);
+    await page.locator('[data-testid=covered][inert]').waitFor({state:'attached'});
+    await receipt('0|1|5|50|2');
   });
 
 published('a pan starts only near the side it names', 'pan-start', `component App:
