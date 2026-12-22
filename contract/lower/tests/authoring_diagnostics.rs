@@ -191,3 +191,20 @@ component App:
         contract_lower::lower(&checked, &analysis, None).unwrap();
     }
 }
+
+#[test]
+fn panstart_needs_a_layout_pan_on_the_same_element() {
+    let app = |attrs: &str| {
+        format!(
+            "component App:\n  state n = 0\n  action go(x: number, y: number):\n    n = x + y\n  view:\n    view {attrs} height=40\n"
+        )
+    };
+    for attrs in ["panstart=go", "pan=go panstart=go gesture=\"pan\""] {
+        let (id, msg) = compile_err(&app(attrs));
+        assert_eq!(id, "lower-layout-pan-start", "{attrs}: {msg}");
+    }
+    let file = contract_syntax::parse(&app("pan=go panstart=go")).expect("parse");
+    let checked = contract_types::check(&file, contract_lower::tags::style).expect("types");
+    let analysis = contract_analyze::check(&checked).expect("analyze");
+    contract_lower::lower(&checked, &analysis, None).expect("layout pan with panstart lowers");
+}

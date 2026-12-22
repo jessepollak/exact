@@ -967,8 +967,8 @@ fn refine_element_handlers(
                     "hover" | "fullscreenchange" => vec![Ty::Bool],
                     "select" if field => vec![Ty::Record("InputEvent".into())],
                     "select" => vec![Ty::Record("MarkdownSelection".into())],
-                    "scroll" | "pan" | "panrelease" | "detentrelease" | "heightrelease"
-                    | "resize" => vec![Ty::Number, Ty::Number],
+                    "scroll" | "pan" | "panstart" | "panrelease" | "detentrelease"
+                    | "heightrelease" | "resize" => vec![Ty::Number, Ty::Number],
                     "transformgeometry" => vec![Ty::Number; 4],
                     "transformrelease" => vec![Ty::Number; 6],
                     "reorderdrop" => vec![Ty::String, Ty::Option(Box::new(Ty::String))],

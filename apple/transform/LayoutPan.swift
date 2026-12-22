@@ -3,6 +3,7 @@ import UIKit
 @MainActor
 final class LayoutPan: PanSelection {
   enum Sample {
+    case start(CGPoint)
     case move(CGPoint)
     case release(CGPoint)
     case cancel
@@ -61,7 +62,10 @@ final class LayoutPan: PanSelection {
 
   // Window points stay stable when the handler moves the view under the finger.
   func track(_ phase: UIGestureRecognizer.State, translation point: CGPoint, velocity: CGPoint) {
-    if phase == .began { previous = contact ?? .zero }
+    if phase == .began {
+      previous = contact ?? .zero
+      if policy & 32 != 0, let contact { deliver?(.start(contact)) }
+    }
     guard let last = previous else { return }
     let cancelled = phase == .cancelled || phase == .failed || selecting
     let finished = cancelled || phase == .ended

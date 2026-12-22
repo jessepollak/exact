@@ -626,7 +626,11 @@ component App:
             .filter(|f| exact_core_eval::calls::handler(*f).is_some())
             .map(|f| format!("stdlib.{}", f.name())),
     );
-    let pan = ["handlers.event.pan", "handlers.event.pancancel"];
+    let pan = [
+        "handlers.event.pan",
+        "handlers.event.pancancel",
+        "handlers.event.panstart",
+    ];
     keys.extend(pan.map(String::from));
     keys.extend(APPKIT_WHEEL_KEYS.split_whitespace().map(String::from));
     for host in [

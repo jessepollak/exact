@@ -6215,6 +6215,10 @@
     [
       "composition-end",
       51
+    ],
+    [
+      "pan-start",
+      52
     ]
   ],
   "geometry_events": [

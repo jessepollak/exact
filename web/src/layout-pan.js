@@ -61,6 +61,7 @@ function attachLayoutPan(node, type, run) {
       if (!began && Math.hypot(dx, dy) > 4) {
         began = true;
         if (!ending) node.setPointerCapture(pointer);
+        handlers.panstart?.({detail:[start.clientX, start.clientY], stopPropagation() {}});
       }
       if (began && (dx || dy)) {
         x = event.clientX;

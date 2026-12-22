@@ -99,14 +99,14 @@ pub(super) fn parse_core_gesture_commit(
         }
         _ => {
             let count = match kind {
-                Pan | PanRelease | DetentRelease | HeightRelease => 2,
+                Pan | PanStart | PanRelease | DetentRelease | HeightRelease => 2,
                 TransformGeometry => 4,
                 TransformRelease => 6,
                 _ => return None,
             };
             let nums = parse_n(value, count)?;
             let valid = match kind {
-                Pan => nums.iter().copied().all(pixel),
+                Pan | PanStart => nums.iter().copied().all(pixel),
                 PanRelease => true,
                 DetentRelease => pixel(nums[0]),
                 HeightRelease => (0.0..=f32::MAX as f64).contains(&nums[0]),

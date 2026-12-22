@@ -56,6 +56,7 @@ fn a_pan_without_styles_selects_input_and_the_uikit_scroll_policy() {
     }
     .emit(&mut wired);
     assert!(wired.contains("host.nativeInput(target, .pancancel"));
+    assert!(wired.contains("host.nativeInput(target, .panstart"));
     assert!(wired.contains("target.target.generation == generation"));
     assert!(!wired.contains("ExactGestureBridge"));
 

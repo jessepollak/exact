@@ -1081,6 +1081,7 @@ fn pan_deltas_preserve_the_scroll_axis_and_release_velocity() {
   state dy = 0
   state speed = 0
   state cancelled = 0
+  state edge = 0
   action restore:
     cancelled = cancelled + 1
   action move(x: number, y: number):
@@ -1088,9 +1089,11 @@ fn pan_deltas_preserve_the_scroll_axis_and_release_velocity() {
     dy = dy + y
   action lift(x: number, y: number):
     speed = x - y
+  action begin(x: number, y: number):
+    edge = x * 1000 + y
   view:
     column:
-      view testId="drag" pan=move panrelease=lift pancancel=restore touch-action="pan-y" height=50
+      view testId="drag" pan=move panstart=begin panrelease=lift pancancel=restore touch-action="pan-y" height=50
       view testId="free" pan=move height=50
       view testId="blocked" pan=move inert=true height=50
       view testId="scroll" touch-action="pan-x" height=50
@@ -1110,7 +1113,7 @@ fn pan_deltas_preserve_the_scroll_axis_and_release_velocity() {
     let policy = |id| snap.row::<Transform>(id).unwrap().0.touch_action;
     assert_eq!(
         [policy(drag), policy(free), policy(scroll)],
-        [3 | 4 | 8 | 16, 4, 2]
+        [3 | 4 | 8 | 16 | 32, 4, 2]
     );
     let pan = NativeEvent::named("pan").unwrap();
     let mut send = |node, kind, value: &str| {
@@ -1128,6 +1131,12 @@ fn pan_deltas_preserve_the_scroll_axis_and_release_velocity() {
             posted
         }
     };
+    assert_eq!(
+        send(drag, NativeEvent::PanStart, "12,34.5"),
+        Verdict::Accepted
+    );
+    assert_eq!(send(drag, NativeEvent::PanStart, ""), Verdict::AppRefused);
+    assert_eq!(send(free, NativeEvent::PanStart, "1,2"), Verdict::Dropped);
     assert_eq!(send(drag, pan, "-11.25,3"), Verdict::Accepted);
     assert_eq!(send(drag, pan, "3.5,-1"), Verdict::Accepted);
     assert_eq!(
@@ -1157,6 +1166,7 @@ fn pan_deltas_preserve_the_scroll_axis_and_release_velocity() {
         ("dy", 2.),
         ("speed", 689.5),
         ("cancelled", 1.),
+        ("edge", 12034.5),
     ] {
         assert_eq!(
             engine.slot_by_name(slot),

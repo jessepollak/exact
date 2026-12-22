@@ -541,6 +541,7 @@ pub fn attr(name: &str) -> Option<AttrTarget> {
         "scrolldragend" => Handler("scrolldragend"),
         "pan" => Handler("pan"),
         "pancancel" => Handler("pancancel"),
+        "panstart" => Handler("panstart"),
         "panrelease" => Handler("panrelease"),
         "navigate" => Handler("navigate"),
         // @ref LLP 1115.000 D5.5 — the history swipe the host tracks.

@@ -26,6 +26,7 @@ pub(crate) fn native_kind(kind: exact_scene::NativeEvent) -> Option<EventKind> {
         NativeEvent::LongPress => EventKind::Longpress,
         NativeEvent::Pan => EventKind::Pan,
         NativeEvent::PanCancel => EventKind::Pancancel,
+        NativeEvent::PanStart => EventKind::Panstart,
         NativeEvent::PanRelease => EventKind::Panrelease,
         NativeEvent::ReorderDrop => EventKind::Reorderdrop,
         NativeEvent::Focus => EventKind::Focus,

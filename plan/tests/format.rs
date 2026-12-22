@@ -565,6 +565,7 @@ fn host_event_kinds_round_trip_through_the_enum_codec() {
         EventKind::Dragover,
         EventKind::Pancancel,
         EventKind::Compositionend,
+        EventKind::Panstart,
     ] {
         let mut plan = sample();
         plan.handlers[0].event = event;
@@ -1260,8 +1261,7 @@ fn a_plan_without_compiled_values_keeps_every_other_data_range() {
 }
 
 /// Format 7 uses a core ABI digest, a conditional header and per-table feature
-/// negotiation (LLP 1248 D4). Adding the cancellation event changes the core
-/// digest for all plan readers and writers (LLP 1215.003 D1).
+/// negotiation (LLP 1248 D4). A new event kind moves it (LLP 1215.003 D1).
 #[test]
 fn the_format_digest_is_pinned() {
     assert_eq!(

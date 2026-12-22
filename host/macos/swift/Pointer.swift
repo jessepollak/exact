@@ -55,6 +55,7 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     var ending = false
     let touch: UInt32
     var panning = false
+    var started = false
     var delivered: NSPoint
     var velocity: NSPoint = .zero
     private var lastMotion: TimeInterval
@@ -152,6 +153,17 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     _ host: SessionView, _ c: Contact, ending: Bool = false, interrupted: Bool = false
   ) {
     guard c.panning, live(c, host)?.pointerTarget.touch == c.touch else { return }
+    if !c.started {
+      c.started = true
+      if c.touch & 32 != 0 {
+        let win = c.last.window ?? host.pointerRoot.window ?? host.window
+        let top = win?.contentView.map { $0.convert(NSPoint(x: 0, y: $0.isFlipped ? 0 : $0.bounds.height), to: nil).y }
+          ?? win?.contentLayoutRect.maxY
+          ?? host.frame.height
+        let start = NSPoint(x: c.start.x, y: top - c.start.y)
+        send(host, c, .panstart, "\(start.x),\(start.y)")
+      }
+    }
     let p = c.last.locationInWindow
     let scale = host.pointerRoot === host ? host.pageZoom.factor : 1
     if p != c.delivered {

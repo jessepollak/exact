@@ -556,7 +556,7 @@ fn inspect_scene(plan: &Plan, canvas: bool, has_world: bool) -> SceneAdmission {
             let events = || node.handlers.iter().map(|id| plan.handler(id).event);
             let layout_pan = events().any(|event| event == Pan);
             for event in events().filter(|&event| build::is_gesture_commit(event)) {
-                if layout_pan && matches!(event, Pan | Pancancel | Panrelease) {
+                if layout_pan && matches!(event, Pan | Pancancel | Panrelease | exact_plan::EventKind::Panstart) {
                     continue;
                 }
                 refuse(
