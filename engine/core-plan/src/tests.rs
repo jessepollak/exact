@@ -623,6 +623,7 @@ component App:
             .map(|f| format!("stdlib.{}", f.name())),
     );
     let pan = ["handlers.event.pan", "handlers.event.pancancel"];
+    keys.insert("handlers.event.panstart".into());
     keys.insert("command.setLocale".into());
     keys.extend(pan.map(String::from));
     keys.extend(APPKIT_WHEEL_KEYS.split_whitespace().map(String::from));
@@ -681,6 +682,7 @@ component App:
             expected.extend(pan.map(String::from));
         }
         if apple {
+            expected.insert("handlers.event.panstart".into());
             assert!(matches!(lookup("style.transition"), Some(Lower::Paint(_))));
         } else {
             assert!(matches!(lookup("style.transition"), Some(Lower::Metadata)));

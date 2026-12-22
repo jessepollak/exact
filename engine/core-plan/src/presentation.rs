@@ -795,6 +795,9 @@ pub fn resolve_for(plan: &Plan, parse: Option<StyleLink>, host: AdmissionHost) -
             if hears(EventKind::Pancancel) {
                 row.touch |= 16;
             }
+            if hears(EventKind::Panstart) {
+                row.touch |= 32;
+            }
         }
         if selection {
             let id = NodesId(i as u32);

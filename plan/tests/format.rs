@@ -230,6 +230,7 @@ fn host_event_kinds_round_trip_through_the_enum_codec() {
         EventKind::Pancancel,
         EventKind::Compositionend,
         EventKind::Compositionstart,
+        EventKind::Panstart,
     ] {
         let mut plan = sample();
         plan.handlers[0].event = event;
@@ -873,10 +874,11 @@ fn a_plan_without_compiled_values_keeps_every_other_data_range() {
 /// `canonicalLocale`, `langOf` with its hidden page language, `normalize`, `foldAccents`,
 /// `graphemes` and `isIdeographic`.
 /// All Format 7 readers and writers share this core digest (LLP 1248 D4).
+/// A new event kind (`panstart`) moves the digest (LLP 1215.003 D1).
 #[test]
 fn the_format_digest_is_pinned() {
     assert_eq!(
-        FORMAT_DIGEST, 0x4833f489dab7a324,
+        FORMAT_DIGEST, 0xcd125b5c08e5d779,
         "the plan format digest moved: if intended, name the break and the hosts that move"
     );
 }

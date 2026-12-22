@@ -6576,6 +6576,10 @@
     [
       "scroll-drag-end",
       65
+    ],
+    [
+      "pan-start",
+      66
     ]
   ],
   "geometry_events": [

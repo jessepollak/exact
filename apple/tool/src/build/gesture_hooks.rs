@@ -81,6 +81,7 @@ pub fn is_gesture_commit(event: exact_plan::EventKind) -> bool {
             | EventKind::Longpress
             | EventKind::Dblclick
             | EventKind::Pancancel
+            | EventKind::Panstart
             | EventKind::Panrelease
             | EventKind::Reorderdrop
     )
@@ -91,13 +92,14 @@ pub(crate) fn bridge_events<'a>(
     plan: &'a exact_plan::Plan,
     node: &'a exact_plan::NodesRow,
 ) -> impl Iterator<Item = exact_plan::EventKind> + 'a {
-    use exact_plan::EventKind::{Pan, Pancancel, Panrelease};
+    use exact_plan::EventKind::{Pan, Pancancel, Panrelease, Panstart};
     let direct = exact_core_plan::handles(plan, node, Pan);
     node.handlers
         .iter()
         .map(move |id| plan.handler(id).event)
         .filter(move |&event| {
-            is_gesture_commit(event) && !(direct && matches!(event, Pan | Pancancel | Panrelease))
+            is_gesture_commit(event)
+                && !(direct && matches!(event, Pan | Pancancel | Panrelease | Panstart))
         })
 }
 
@@ -157,6 +159,8 @@ pub(super) fn emit_pan(out: &mut String, layout_pan: Option<LayoutPan>) {
       guard let host, let target = host.snapshot?.nativeTarget(node),
             target.target.generation == generation else { return }
       switch sample {
+      case .start(let point):
+        host.nativeInput(target, .panstart, value: "\(point.x),\(point.y)", reportError: false)
       case .move(let point):
         host.nativeInput(target, .pan, value: "\(point.x),\(point.y)", reportError: false)
       case .release(let velocity):

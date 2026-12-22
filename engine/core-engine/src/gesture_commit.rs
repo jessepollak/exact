@@ -159,14 +159,14 @@ pub(super) fn parse_core_gesture_commit(
             let count = match kind {
                 // A gesture program adds the pan's travel and clause to a layout pan's velocity.
                 PanRelease if value.matches(',').count() == 4 => 5,
-                DoubleTap | Pan | PanRelease | DetentRelease | HeightRelease => 2,
+                DoubleTap | Pan | PanStart | PanRelease | DetentRelease | HeightRelease => 2,
                 TransformGeometry => 4,
                 TransformRelease => 6,
                 _ => return None,
             };
             let mut nums = parse_n(value, count)?;
             let valid = match kind {
-                DoubleTap | Pan => nums.iter().copied().all(pixel),
+                DoubleTap | Pan | PanStart => nums.iter().copied().all(pixel),
                 DetentRelease => pixel(nums[0]),
                 HeightRelease => (0.0..=f32::MAX as f64).contains(&nums[0]),
                 TransformGeometry => nums.iter().all(|&n| pixel(n) && n >= 0.0),
