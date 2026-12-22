@@ -1046,6 +1046,9 @@ func refreshNavigationInsets(_ host: SessionView, route: UInt32? = nil) {
     } else {
       th.back = nil
     }
+    // A route that says navigationBar="none" draws its own way back.
+    let withheld = backRoute.flatMap { snapshot.row($0, .chrome) as ExactSceneChrome? }?.bar == 2
+    let showBack = showBack && !withheld
     let toolbar: NSToolbar? = items.isEmpty && !showBack && search == nil ? nil : th.toolbar
     th.sync(items: items, showBack: showBack, search: search)
     let attached = win.toolbar === th.toolbar

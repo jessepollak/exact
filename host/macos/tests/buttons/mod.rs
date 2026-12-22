@@ -674,6 +674,47 @@ component App:
 }
 
 #[test]
+#[ignore = "opens an AppKit window and checks a pushed barless route"]
+fn a_pushed_route_without_a_navigation_bar_brings_no_toolbar() {
+    let app = tempfile::tempdir().unwrap();
+    fs::write(
+        app.path().join("app.json"),
+        r#"{"app":{"name":"Barless","id":"org.example.barless"},"host":{"macos":{"workerEngine":false}}}"#,
+    )
+    .unwrap();
+    fs::write(
+        app.path().join("app.contract"),
+        r#"routes nav:
+  home "/"
+    bare "/bare"
+    barred "/barred"
+component App:
+  action go(url: string):
+    nav = push(nav, url)
+  action leave:
+    nav = back(nav)
+  view:
+    main navigationKey=`${top(nav).id}` navigationBack="leave" width="100%" height="100%":
+      for e in stack(nav) key=e.id:
+        column navigationKey=`${e.id}` navigationBar=(e.name == "barred" ? "auto" : "none") position="absolute" inset=0 testId=e.name:
+          if e.name == "home":
+            button "Bare" press=go("/bare") testId="open-bare"
+            button "Barred" press=go("/barred") testId="open-barred"
+          else:
+            button "Leave" press=leave testId=`leave-${e.name}`
+"#,
+    )
+    .unwrap();
+    exercise_window(
+        app.path(),
+        &workspace_root().join("target/macos-barless"),
+        "Barless",
+        include_str!("BarlessWindow.swift"),
+        true,
+    );
+}
+
+#[test]
 #[ignore = "checks offscreen cold-mount RGBA, accessibility, and focus parity in AppKit"]
 fn cold_mount_matches_reference_pixels_accessibility_and_focus() {
     let app = tempfile::tempdir().unwrap();
