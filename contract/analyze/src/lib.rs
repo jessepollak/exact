@@ -637,6 +637,7 @@ fn check_handler(
         if matches!(
             attr,
             "pan"
+                | "panstart"
                 | "panrelease"
                 | "pinch"
                 | "pinchrelease"

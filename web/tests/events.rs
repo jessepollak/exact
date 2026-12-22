@@ -64,7 +64,7 @@ fn every_generated_event_has_one_disposition() {
             ),
         }
     }
-    assert_eq!(kinds.len(), 102);
+    assert_eq!(kinds.len(), 103);
     assert!(admit(E::ExactDetentChange).is_err());
     assert!(admit(E::Accessibilityfocuschange).is_err());
     assert_eq!(

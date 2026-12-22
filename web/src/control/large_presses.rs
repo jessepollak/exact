@@ -144,6 +144,7 @@ fn later(event: EventKind) -> bool {
             | Pan
             | Panrelease
             | Pancancel
+            | Panstart
             | Transformrelease
             | Detentrelease
             | Heightrelease
@@ -950,6 +951,7 @@ component App:
                 true,
             ),
             ("pan=other", "showModal(\"ask\")", true),
+            ("pan=other panstart=other", "showModal(\"ask\")", true),
         ] {
             let values = match handler {
                 _ if handler.contains("pinchrelease") => "(scale: number, x: number, y: number)",

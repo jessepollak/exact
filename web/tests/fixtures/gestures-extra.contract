@@ -11,6 +11,9 @@ component App:
   action onPan(dx: number, dy: number):
     x = x + dx
     y = y + dy
+  action onPanStart(startX: number, startY: number):
+    x = startX
+    y = startY
   action onGeom(bw: number, bh: number, pw: number, ph: number):
     count = count + 1
     size = `${bw}/${bh}/${pw}/${ph}`
@@ -27,4 +30,4 @@ component App:
             text `${count}`
       text size testId="geometry"
       text `${releases}|${x}|${y}|${s}` testId="release"
-      box pan=onPan pancancel=cancelPan width=80 height=40 touch-action="none"
+      box pan=onPan panstart=onPanStart pancancel=cancelPan width=80 height=40 touch-action="none"

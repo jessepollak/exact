@@ -305,7 +305,7 @@ fn parse_commit(
             let count = match kind {
                 // A gesture program adds the pan's travel and clause to a layout pan's velocity.
                 PanRelease if value.matches(',').count() == 4 => 5,
-                DoubleTap | Pan | PanRelease | DetentRelease | HeightRelease => 2,
+                DoubleTap | Pan | PanStart | PanRelease | DetentRelease | HeightRelease => 2,
                 #[cfg(any(not(exact_core_product), exact_pinch))]
                 Pinch | PinchRelease => 3,
                 TransformGeometry => 4,
@@ -314,7 +314,7 @@ fn parse_commit(
             };
             let mut nums = parse_n(value, count)?;
             let valid = match kind {
-                DoubleTap | Pan => nums.iter().copied().all(pixel),
+                DoubleTap | Pan | PanStart => nums.iter().copied().all(pixel),
                 DetentRelease => pixel(nums[0]),
                 HeightRelease => (0.0..=f32::MAX as f64).contains(&nums[0]),
                 TransformGeometry => nums.iter().all(|&n| pixel(n) && n >= 0.0),
@@ -663,16 +663,18 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
                 && self.navigable(target, kind) == Some(id)
         });
         #[cfg(exact_layout_pan)]
-        let off = matches!(kind, NativeEvent::Pan | NativeEvent::PanRelease)
-            && slot.is_some_and(|id| {
-                let reader = session.reader();
-                reader.get(id).is_some_and(|row| pan_off(&row.properties))
-            });
+        let off = matches!(
+            kind,
+            NativeEvent::PanStart | NativeEvent::Pan | NativeEvent::PanRelease
+        ) && slot.is_some_and(|id| {
+            let reader = session.reader();
+            reader.get(id).is_some_and(|row| pan_off(&row.properties))
+        });
         #[cfg(not(exact_layout_pan))]
         let off = false;
         // The release of a refused frame ends the pan as an interruption does.
         let off = off || kind == NativeEvent::PanRelease && target.revision == submit::GONE;
-        if off && kind == NativeEvent::Pan {
+        if off && matches!(kind, NativeEvent::PanStart | NativeEvent::Pan) {
             return Verdict::Dropped;
         }
         let interruption = |id| match session.handler(id, EventKind::Pancancel) {

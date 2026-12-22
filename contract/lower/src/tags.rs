@@ -591,6 +591,7 @@ pub fn attr(name: &str) -> Option<AttrTarget> {
         "scrolldragend" => Handler("scrolldragend"),
         "pan" => Handler("pan"),
         "pancancel" => Handler("pancancel"),
+        "panstart" => Handler("panstart"),
         "panrelease" => Handler("panrelease"),
         "pinch" => Handler("pinch"),
         "pinchrelease" => Handler("pinchrelease"),

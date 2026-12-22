@@ -83,6 +83,8 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     var touch: UInt32
     var panning = false
     var movement = MacMovement()
+    let start: NSPoint
+    var started = false
     var delivered: NSPoint
     var velocity: NSPoint = .zero
     private var lastMotion: TimeInterval
@@ -90,7 +92,8 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     @MainActor init(_ box: SceneBoxView?, _ node: ExactSceneNode, _ event: NSEvent) {
       last = event
       touch = box?.pointerTarget.touch ?? 0
-      delivered = event.locationInWindow
+      start = event.locationInWindow
+      delivered = start
       lastMotion = event.timestamp
       super.init(box, node)
     }
@@ -253,6 +256,13 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
   ) {
     guard c.panning, live(c, host)?.pointerTarget.touch.panContact == c.touch.panContact else {
       return
+    }
+    if !c.started {
+      c.started = true
+      if c.touch.reportsPanStart {
+        let start = host.pointerRoot.convert(c.start, from: nil)
+        send(host, c.target, .panstart, "\(start.x),\(start.y)")
+      }
     }
     let p = c.last.locationInWindow
     let scale = host.pointerRoot === host ? host.pageZoom.factor : 1

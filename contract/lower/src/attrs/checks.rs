@@ -116,6 +116,7 @@ pub(crate) fn check_layout_pan(attrs: &[Attr]) -> Result<(), LowerError> {
     for (name, id) in [
         ("pancancel", "lower-layout-pan-cancel"),
         (crate::dataset::PAN_START, "lower-layout-pan-start"),
+        ("panstart", "lower-layout-pan-start"),
     ] {
         if let Some(a) = attrs.iter().find(|a| a.name == name) {
             return err(id, format!("`{name}` needs a layout `pan` handler on the same element. Keep a gesture program on a separate element."), a.span);

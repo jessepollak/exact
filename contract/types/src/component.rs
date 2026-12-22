@@ -1040,8 +1040,8 @@ fn refine_element_handlers(
                     }
                     "select" if field => vec![Ty::Record("InputEvent".into())],
                     "select" => vec![Ty::Record("MarkdownSelection".into())],
-                    "scroll" | "pan" | "panrelease" | "detentrelease" | "heightrelease"
-                    | "resize" => vec![Ty::Number, Ty::Number],
+                    "scroll" | "pan" | "panstart" | "panrelease" | "detentrelease"
+                    | "heightrelease" | "resize" => vec![Ty::Number, Ty::Number],
                     "pinch" | "pinchrelease" => vec![Ty::Number; 3],
                     "transformgeometry" => vec![Ty::Number; 4],
                     "transformrelease" => vec![Ty::Number; 6],

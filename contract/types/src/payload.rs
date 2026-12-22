@@ -109,6 +109,9 @@ handlers! {
     "scrolldragstart",
     "scrolldragend",
     "pan",
+    // A layout pan was accepted, before its first movement: the touch-down point
+    // in window logical points.
+    "panstart",
     // A pan that began ended (LLP 1057 §10.6 phase 2): release velocity.
     "panrelease",
     "pancancel",
@@ -244,8 +247,8 @@ pub fn handler_arity(attr: &str, given: usize) -> Option<std::ops::RangeInclusiv
         "pinch" | "pinchrelease" => 3,
         "transformgeometry" => 4,
         "transformrelease" => 6,
-        "scroll" | "pan" | "panrelease" | "detentrelease" | "heightrelease" | "reorderdrop"
-        | "resize" => 2,
+        "scroll" | "pan" | "panstart" | "panrelease" | "detentrelease" | "heightrelease"
+        | "reorderdrop" | "resize" => 2,
         _ => usize::from(handler_payload(attr).is_some()),
     };
     // Then the event's record, the action's to take or leave.
@@ -357,6 +360,7 @@ fn payload(event: &str, control: Option<&str>) -> Vec<(&'static str, &'static st
         ("scroll", _) => numbers(&["scrollLeft", "scrollTop"]),
         ("resize", _) => numbers(&["width", "height"]),
         ("pan", _) => numbers(&["dx", "dy"]),
+        ("panstart", _) => numbers(&["x", "y"]),
         ("panrelease", _) => numbers(&["vx", "vy"]),
         ("pinch" | "pinchrelease", _) => numbers(&["scale", "x", "y"]),
         ("detentrelease", _) => numbers(&["target", "velocity"]),

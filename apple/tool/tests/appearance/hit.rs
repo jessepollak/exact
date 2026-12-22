@@ -156,6 +156,7 @@ func bindLinkDestination(_: SessionView, _: UIView) {}
     if policy & 4 != 0 {
         return LayoutPan { [weak host] sample in
             switch sample {
+            case .start: host?.panEnds.append("start")
             case .move(let point): host?.moves.append(point.x)
             case .release: host?.panEnds.append("release")
             case .cancel: host?.panEnds.append("cancel")
