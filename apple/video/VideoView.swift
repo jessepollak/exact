@@ -19,6 +19,7 @@ final class SceneVideoView: UIView {
   private var currentItemObserver: NSKeyValueObservation?
   private var presentationSizeObserver: NSKeyValueObservation?
   private var statusObserver: NSKeyValueObservation?
+  private var looperStatusObserver: NSKeyValueObservation?
   private var source = ""
   private var isBundled = false
   private var isPaused = true
@@ -229,6 +230,8 @@ final class SceneVideoView: UIView {
     failed = false
     currentItemObserver?.invalidate()
     currentItemObserver = nil
+    looperStatusObserver?.invalidate()
+    looperStatusObserver = nil
     player?.pause()
     // Tearing down the looper can remove the frame UIKit still shows during dismissal.
     if keepingDisplay {
@@ -419,7 +422,16 @@ final class SceneVideoView: UIView {
     // `play()` starts at this speed.
     queuePlayer.defaultRate = rate
     if isLooping {
-      looper = AVPlayerLooper(player: queuePlayer, templateItem: item)
+      let playerLooper = AVPlayerLooper(player: queuePlayer, templateItem: item)
+      looper = playerLooper
+      looperStatusObserver = playerLooper.observe(\.status, options: [.initial, .new]) {
+        [weak self] observed, _ in
+        guard observed.status == .failed else { return }
+        DispatchQueue.main.async {
+          guard let self, self.looperStatusObserver != nil, self.looper === observed else { return }
+          self.fail()
+        }
+      }
     } else {
       queuePlayer.insert(item, after: nil)
     }

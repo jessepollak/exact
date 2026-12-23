@@ -36,7 +36,8 @@ extension SceneVideoView {
     waitFor("main queue did not drain") { drained }
     precondition(
       foregroundObserver == nil && currentItemObserver == nil && presentationSizeObserver == nil
-        && statusObserver == nil, "outgoing video still observes changes")
+        && statusObserver == nil && looperStatusObserver == nil,
+      "outgoing video still observes changes")
   }
 
   fileprivate func checkPlayback(_ url: URL) {
@@ -179,7 +180,8 @@ extension SceneVideoView {
       queue.currentItem?.status == .readyToPlay && queue.rate > 0 && playerLayer.isReadyForDisplay
     }
     precondition(
-      foregroundObserver != nil && presentationSizeObserver != nil && statusObserver != nil)
+      foregroundObserver != nil && presentationSizeObserver != nil && statusObserver != nil
+        && looperStatusObserver != nil)
     let item = queue.currentItem
     stop(keepingDisplay: true)
     NotificationCenter.default.post(
@@ -215,9 +217,9 @@ extension SceneVideoView {
       withDestinationURL: root.appendingPathComponent("clip.mp4"))
     var failures = 0
     onFailure = { failures += 1 }
-    func show(_ name: String) {
+    func show(_ name: String, flags: UInt32 = 5) {
       failures = 0
-      configure(source: "app:/tmp/\(folder)/\(name)", flags: 5, fit: 0, label: "")
+      configure(source: "app:/tmp/\(folder)/\(name)", flags: flags, fit: 0, label: "")
     }
     show("clip.mp4")
     waitFor("the app file did not load") {
@@ -230,6 +232,10 @@ extension SceneVideoView {
     }
     show("damaged.mp4")
     waitFor("the damaged file did not fail") { failures == 1 }
+    resetRecycledVideo()
+    onFailure = { failures += 1 }
+    show("damaged.mp4", flags: 7)
+    waitFor("the looping damaged file did not fail") { failures == 1 }
     resetRecycledVideo()
   }
 

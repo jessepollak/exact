@@ -8,6 +8,8 @@ component App:
   state played = "ok"
   state absent = "waiting"
   state broken = "waiting"
+  state brokenLoop = "waiting"
+  state brokenLoopCount = 0
   state refused = "waiting"
   action show:
     shown = true
@@ -17,6 +19,9 @@ component App:
     absent = code
   action brokenFailed(code: string):
     broken = code
+  action brokenLoopFailed(code: string):
+    brokenLoop = code
+    brokenLoopCount = brokenLoopCount + 1
   action refusedFailed(code: string):
     refused = code
   view:
@@ -24,13 +29,15 @@ component App:
       button press=show testId="show":
         text "Show"
       if shown:
-        video src muted=true controls=true error=playedFailed width=160 height=90 testId="clip"
-        video missing muted=true error=absentFailed width=160 height=90 testId="missing"
-        video damaged muted=true error=brokenFailed width=160 height=90 testId="damaged"
-        video linked muted=true error=refusedFailed width=160 height=90 testId="linked"
+        video src muted=true controls=true error=playedFailed width=160 height=72 testId="clip"
+        video missing muted=true error=absentFailed width=160 height=72 testId="missing"
+        video damaged muted=true error=brokenFailed width=160 height=72 testId="damaged"
+        video damaged loop=true muted=true error=brokenLoopFailed width=160 height=72 testId="damaged-loop"
+        video linked muted=true error=refusedFailed width=160 height=72 testId="linked"
       text played testId=`played-${played}`
       text absent testId=`absent-${absent}`
       text broken testId=`broken-${broken}`
+      text brokenLoop testId=`broken-loop-${brokenLoop}-${brokenLoopCount}`
       text refused testId=`refused-${refused}`
       list id="names" virtualized=true listStyle="none" width=320 height=80 estimated-item-height=40 testId="rows":
         for i in rows key=`r${i}`:

@@ -43,12 +43,13 @@ extension ExactMacAppDelegate {
       fatalError("the file shows no transport")
     }
     until("a first frame") { face.isReadyForDisplay }
-    for name in ["absent-error", "broken-error", "refused-error"] {
+    for name in ["absent-error", "broken-error", "broken-loop-error-1", "refused-error"] {
       until(name) { find(name) != nil }
     }
+    RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
     guard video("missing")!.player == nil, video("linked")!.player == nil,
-      find("played-ok") != nil
-    else { fatalError("a refused file plays or a good one failed") }
+      find("played-ok") != nil, find("broken-loop-error-1") != nil
+    else { fatalError("a refused file plays, a good one failed, or a looped error fired twice") }
     print("video files passed")
   }
 }

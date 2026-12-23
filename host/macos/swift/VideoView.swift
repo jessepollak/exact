@@ -23,6 +23,7 @@ final class SceneVideoView: NSView, MacBorderSurface {
   private var currentItemObserver: NSKeyValueObservation?
   private var sizeObserver: NSKeyValueObservation?
   private var statusObserver: NSKeyValueObservation?
+  private var looperStatusObserver: NSKeyValueObservation?
   /// Called when the source cannot be opened or played.
   var onFailure: (() -> Void)?
   private var failed = false
@@ -110,6 +111,8 @@ final class SceneVideoView: NSView, MacBorderSurface {
     sizeObserver = nil
     statusObserver?.invalidate()
     statusObserver = nil
+    looperStatusObserver?.invalidate()
+    looperStatusObserver = nil
     failed = false
     looper?.disableLooping()
     looper = nil
@@ -281,7 +284,16 @@ final class SceneVideoView: NSView, MacBorderSurface {
     queuePlayer.actionAtItemEnd = playback.looping ? .advance : .pause
     let item = AVPlayerItem(url: url)
     if playback.looping {
-      looper = AVPlayerLooper(player: queuePlayer, templateItem: item)
+      let playerLooper = AVPlayerLooper(player: queuePlayer, templateItem: item)
+      looper = playerLooper
+      looperStatusObserver = playerLooper.observe(\.status, options: [.initial, .new]) {
+        [weak self] observed, _ in
+        guard observed.status == .failed else { return }
+        DispatchQueue.main.async {
+          guard let self, self.looperStatusObserver != nil, self.looper === observed else { return }
+          self.fail()
+        }
+      }
     } else {
       queuePlayer.insert(item, after: nil)
     }
@@ -294,6 +306,8 @@ final class SceneVideoView: NSView, MacBorderSurface {
     guard let player, let url = resolvedAssetURL else { return }
     let time = player.currentTime()
     if resumeAt == nil, time.isNumeric { resumeAt = time }
+    looperStatusObserver?.invalidate()
+    looperStatusObserver = nil
     looper?.disableLooping()
     looper = nil
     player.removeAllItems()
