@@ -434,6 +434,7 @@ extension NSWindow {
 }
 
 // Tab, Full Keyboard Access and VoiceOver can enter through any traversal method.
+protocol MacGlassPanelMarker {}
 final class ExactWindow: NSWindow {
   weak var sessionView: SessionView?
 

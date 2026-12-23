@@ -194,10 +194,13 @@ final class SessionView: SessionViewBase {
       if event.window === window { editorIdle.activity() }
       flushPendingFocusOut()
       // Only AppKit-supplied windows lack our sendEvent override.
-      if let owner = event.window, owner !== window, owner !== routeSheets.front,
-        routeAppEditorKey(self, owner, event)
-      {
-        return nil
+      if let owner = event.window, owner !== window, owner !== routeSheets.front {
+        if event.type == .leftMouseDown, !(owner is MacGlassPanelMarker),
+          owner === macInputWindow(self) || owner.sheetParent === window
+        {
+          releaseFieldOnBlankPress(event, from: owner)
+        }
+        if routeAppEditorKey(self, owner, event) { return nil }
       }
       return event
     }

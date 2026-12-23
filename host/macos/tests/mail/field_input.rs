@@ -73,14 +73,24 @@ fn field_blank_press_releases_focus_tracked_and_change_only_fields_without_point
     let hit = include_str!("../../swift/WindowHit.swift");
     let belongs =
         &hit[hit.find("extension NSEvent {").unwrap()..hit.find("\nextension NSView {").unwrap()];
+    let view = include_str!("../../swift/SessionView.swift");
+    let monitor_start = view
+        .find("      if let owner = event.window, owner !== window, owner !== routeSheets.front {")
+        .unwrap();
+    let monitor_end = monitor_start + view[monitor_start..].find("      return event").unwrap();
+    let monitor = &view[monitor_start..monitor_end];
     let source = [
         "import AppKit",
         "class SceneControlView: NSView {}",
         belongs,
         decision,
-        r##"@MainActor func macInputWindow(_ host: SessionView) -> NSWindow? { host.window }
+        r##"struct TestRouteSheets { var front: NSWindow? }
+protocol MacGlassPanelMarker {}
+final class MacGlassPanel: NSPanel, MacGlassPanelMarker {}
+@MainActor func macInputWindow(_ host: SessionView) -> NSWindow? { host.inputWindow ?? host.window }
 @MainActor func appSearchField(_ host: SessionView, _ id: UInt32) -> NSTextField? { nil }
 @MainActor func macFieldNodeId(_ view: NSView) -> UInt32? { (view as? TestField)?.nodeId }
+@MainActor func routeAppEditorKey(_ host: SessionView, _ owner: NSWindow, _ event: NSEvent) -> Bool { false }
 @MainActor final class TestField: NSTextField, NSTextFieldDelegate {
   let nodeId: UInt32
   var endedEditing = 0
@@ -98,6 +108,8 @@ fn field_blank_press_releases_focus_tracked_and_change_only_fields_without_point
   var views: [UInt32: NSView] = [:]
   var focusedNode: UInt32?
   var blurred: [UInt32] = []
+  var inputWindow: NSWindow?
+  var routeSheets = TestRouteSheets()
   override var acceptsFirstResponder: Bool { true }
   func activeFocusedMacNodeId() -> UInt32? { focusedNode }
   @discardableResult func blurMacNode(_ nodeId: UInt32?) -> Bool {
@@ -108,12 +120,16 @@ fn field_blank_press_releases_focus_tracked_and_change_only_fields_without_point
     fieldFocus = nil
     return true
   }
-  func activePointerRoot(in owner: NSWindow?) -> NSView? { owner == nil ? nil : self }
+  func activePointerRoot(in owner: NSWindow?) -> NSView? { owner === window ? self : nil }
   func contentHit(at point: NSPoint) -> NSView? {
     guard let content = window?.contentView else { return nil }
     var root = content
     while let parent = root.superview { root = parent }
     return root.hitTest(point)
+  }
+  func monitor(_ event: NSEvent) -> NSEvent? {
+@MONITOR@
+    return event
   }
 @ROUTING@
 }
@@ -134,10 +150,11 @@ let glyph = NSView(frame: NSRect(x: 16, y: 120, width: 120, height: 40))
 host.addSubview(glyph)
 let button = SceneControlView(frame: NSRect(x: 200, y: 180, width: 60, height: 24))
 host.addSubview(button)
-@MainActor func press(_ point: NSPoint) -> NSEvent {
-  NSEvent.mouseEvent(
+@MainActor func press(_ point: NSPoint, _ target: NSWindow? = nil) -> NSEvent {
+  let owner = target ?? window
+  return NSEvent.mouseEvent(
     with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
-    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+    windowNumber: owner.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
     pressure: 1)!
 }
 @MainActor func focusField() {
@@ -206,10 +223,29 @@ precondition((window.firstResponder as? NSView)?.isDescendant(of: field) == true
 focusField()
 precondition(!host.releaseFieldOnBlankPress(press(textPoint), from: window), "change-only text press")
 precondition((window.firstResponder as? NSView)?.isDescendant(of: field) == true, "change-only text blurred")
+let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 180), styleMask: [.titled], backing: .buffered, defer: true)
+let sheetRoot = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 180))
+sheet.contentView = sheetRoot
+let sheetField = TestField(nodeId: 9, frame: NSRect(x: 16, y: 120, width: 160, height: 24))
+sheetRoot.addSubview(sheetField)
+host.views[sheetField.nodeId] = sheetField
+sheet.orderFront(nil)
+host.inputWindow = sheet
+host.fieldFocus = nil
+host.focusedNode = nil
+precondition(sheet.makeFirstResponder(sheetField))
+precondition((sheet.firstResponder as? NSView)?.isDescendant(of: sheetField) == true)
+let sheetEndsBefore = sheetField.endedEditing
+let sheetPress = press(NSPoint(x: 220, y: 160), sheet)
+let monitorResult = host.monitor(sheetPress)
+precondition(monitorResult === sheetPress, "plain sheet monitor consumed blank press")
+precondition(!((sheet.firstResponder as? NSView)?.isDescendant(of: sheetField) == true), "plain sheet blank kept editor")
+precondition(sheetField.endedEditing > sheetEndsBefore, "plain sheet blank did not end change-only editing")
 "##,
     ]
     .join("\n")
-    .replace("@ROUTING@", routing);
+    .replace("@ROUTING@", routing)
+    .replace("@MONITOR@", monitor);
     let output = Command::new("swift")
         .args(["-swift-version", "6", "-e", &source])
         .output()

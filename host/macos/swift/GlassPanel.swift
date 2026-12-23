@@ -1,6 +1,6 @@
 // A transparent sheet lets AppKit sample the parent window through the glass.
 // Keep AppKit's document modality and keyboard handling for text editors.
-private final class MacGlassPanel: NSPanel {
+final class MacGlassPanel: NSPanel, MacGlassPanelMarker {
   weak var dialogs: MacDialogHost?
   var dialogId: UInt32 = 0
 
