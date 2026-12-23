@@ -42,3 +42,34 @@ fn props_placeholder_publishes_without_script() {
     assert!(html.contains("placeholder=\"Search\""));
     assert!(!html.contains("<script"));
 }
+
+#[test]
+fn inline_pill_runs_emit_span_styles_and_press_handler() {
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::copy(
+        root().join("apps/hello/app.json"),
+        temp.path().join("app.json"),
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("app.contract"),
+        concat!(
+            "component App\n",
+            "  state taps = 0\n",
+            "  action tap\n",
+            "    taps = taps + 1\n",
+            "  view\n",
+            "    text\n",
+            "      text \"See \"\n",
+            "      text \"badge\" role=\"button\" press=tap background-color=\"#e5e7eb\" border-radius=6 padding-left=4 padding-right=4\n",
+        ),
+    )
+    .unwrap();
+    let html = page(temp.path());
+    assert!(html.contains(">badge</span>"), "{html}");
+    assert!(html.contains("border-radius:6px"), "{html}");
+    assert!(html.contains("padding-left:4px"), "{html}");
+    assert!(html.contains("padding-right:4px"), "{html}");
+    assert!(html.contains("background-color:#e5e7eb"), "{html}");
+    assert!(html.contains("click"), "{html}");
+}

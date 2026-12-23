@@ -101,12 +101,18 @@ struct MacExportCommand {
 struct MacInlineRuns: Hashable {
   static let enabled = false
   var joined: String? { nil }
+  var hasLinks: Bool { false }
+  var hasPills: Bool { false }
+  var hasSpacers: Bool { false }
   init() {}
   init(_ host: SessionView, _ snapshot: Snapshot, _ id: UInt32, _ text: String, _ fonts: inout MacUpdateFonts) {}
   func attributed(_ style: NSParagraphStyle, _ fallback: Any, _ dark: Bool) -> NSAttributedString? { nil }
+  @inline(__always) func drawPills(_ line: CTLine, origin: CGPoint, baseline: CGFloat, in ctx: CGContext) {}
 }
+@inline(__always) func drawMacParagraphPills(_ view: NSTextView, in rect: NSRect) {}
+@inline(__always) func macCleanInlineText(_ text: String) -> String { text }
 "#);
-    swift_sources!(swift; selected.hrefs && (selected.inline_paragraphs || selected.origin) => [include_str!("../swift/InlineLinks.swift")]
+    swift_sources!(swift; (selected.hrefs || selected.inline_controls) && (selected.inline_paragraphs || selected.origin) => [include_str!("../swift/InlineLinks.swift")]
         else r#"struct MacInlineHits {
   @inline(__always) func link(in view: SceneTextView, at point: NSPoint) -> SceneLinkTextView? { nil }
 }

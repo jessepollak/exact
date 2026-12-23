@@ -429,7 +429,9 @@ fn mac_scale_pivot_uses_the_native_transform_and_only_links_when_needed() {
         ),
         ("", false),
     ] {
-        let source = format!("component App:\n  state small = true\n  view:\n    view width=180 height=120 {style}\n");
+        let source = format!(
+            "component App:\n  state small = true\n  view:\n    view width=180 height=120 {style}\n"
+        );
         let plan = contract::compile(&source).unwrap();
         let admission = exact_core_link::dynamic_images(exact_core_plan::StyleColumn::Web)
             .admit_appkit(&plan)
@@ -615,24 +617,53 @@ fn sharing_requires_an_appkit_picker_only_when_used() {
 fn linear_background_uses_native_paint_and_refuses_unrepresented_stops() {
     let config = MacosAppConfig::defaults_for("Cards");
     for (css, accepted, selected) in [
-        ("linear-gradient(to top, rgba(0,0,0,0.8) 0%, transparent 50%)", true,true),
-        ("linear-gradient(30deg, light-dark(red, blue), white, black)",true,true),
-        ("none",true,false),
-        ("linear-gradient(red 5px, green)",false,false),
-        ("linear-gradient(red,blue,red,blue,red,blue,red,blue,red,blue,red,blue,red,blue,red,blue,red,blue)",false,false),
-        ("radial-gradient(red, green)",false,false),
-        ("linear-gradient(red, green), linear-gradient(red, blue)",false,false),
+        (
+            "linear-gradient(to top, rgba(0,0,0,0.8) 0%, transparent 50%)",
+            true,
+            true,
+        ),
+        (
+            "linear-gradient(30deg, light-dark(red, blue), white, black)",
+            true,
+            true,
+        ),
+        ("none", true, false),
+        ("linear-gradient(red 5px, green)", false, false),
+        (
+            "linear-gradient(red,blue,red,blue,red,blue,red,blue,red,blue,red,blue,red,blue,red,blue,red,blue)",
+            false,
+            false,
+        ),
+        ("radial-gradient(red, green)", false, false),
+        (
+            "linear-gradient(red, green), linear-gradient(red, blue)",
+            false,
+            false,
+        ),
     ] {
-        let source = format!("component App:\n  view:\n    view width=120 height=60 background-image=\"{css}\"\n");
+        let source = format!(
+            "component App:\n  view:\n    view width=120 height=60 background-image=\"{css}\"\n"
+        );
         let plan = contract::compile(&source).unwrap();
-        let report = exact_core_link::dynamic_images(exact_core_plan::StyleColumn::Web).admit_appkit(&plan).unwrap();
-        assert_eq!(report.missing.is_empty(),accepted,"{css}: {:?}",report.missing);
-        if !accepted { continue; }
-        for release in [false,true] {
-            let features = select_for_plan(&plan,&config,release);
-            let (_,links) = emit_links(&features);
-            assert_eq!(links.contains("CAGradientLayer"),selected,"{css}");
-            if selected { assert!(features.native_hints); }
+        let report = exact_core_link::dynamic_images(exact_core_plan::StyleColumn::Web)
+            .admit_appkit(&plan)
+            .unwrap();
+        assert_eq!(
+            report.missing.is_empty(),
+            accepted,
+            "{css}: {:?}",
+            report.missing
+        );
+        if !accepted {
+            continue;
+        }
+        for release in [false, true] {
+            let features = select_for_plan(&plan, &config, release);
+            let (_, links) = emit_links(&features);
+            assert_eq!(links.contains("CAGradientLayer"), selected, "{css}");
+            if selected {
+                assert!(features.native_hints);
+            }
         }
     }
 }
@@ -727,10 +758,20 @@ fn mac_inline_runs_link_for_text_containers_and_markdown_readers() {
             "text:\n      text \"A\" href=\"https://example.test/\"\n      text \"B\"",
             true,
         ),
+        (
+            "text:\n      text \"Badge\" role=\"button\" press=go\n      text \"B\"",
+            true,
+        ),
         (r#"text "**Updated**" markup="markdown""#, true),
         (r#"text "Today" markup="none""#, false),
     ] {
-        let plan = contract::compile(&format!("component App:\n  view:\n    {view}\n")).unwrap();
+        let action = if view.contains("press=go") {
+            "  state taps = 0\n  action go:\n    taps = taps + 1\n"
+        } else {
+            ""
+        };
+        let plan =
+            contract::compile(&format!("component App:\n{action}  view:\n    {view}\n")).unwrap();
         for release in [false, true] {
             let features = select_for_plan(&plan, &config, release);
             assert_eq!(features.inline_paragraphs, expected);
@@ -750,7 +791,7 @@ fn mac_inline_runs_link_for_text_containers_and_markdown_readers() {
             );
             assert_eq!(
                 links.contains(include_str!("../swift/InlineLinks.swift")),
-                expected && view.contains("href="),
+                expected && (view.contains("href=") || view.contains("press=")),
                 "{view}"
             );
             assert_eq!(

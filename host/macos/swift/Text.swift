@@ -123,10 +123,40 @@ func measureStyledTextMac(
     for (idx, run) in runBuf.enumerated() {
       let font = runFont(run)
       if idx == 0 { leadFont = font }
+      let text = runText(run)
+      if text == "\u{FFFC}\u{2060}" || text == "\u{2060}\u{FFFC}", run.style.spacing > 0 {
+        var baseAttrs: [NSAttributedString.Key: Any] = [.font: font]
+        if let paragraphStyle { baseAttrs[.paragraphStyle] = paragraphStyle }
+        var padAttrs = baseAttrs
+        var callbacks = CTRunDelegateCallbacks(
+          version: kCTRunDelegateVersion1,
+          dealloc: { ptr in ptr.deallocate() },
+          getAscent: { _ in 0 },
+          getDescent: { _ in 0 },
+          getWidth: { ptr in ptr.assumingMemoryBound(to: CGFloat.self).pointee }
+        )
+        let box = UnsafeMutablePointer<CGFloat>.allocate(capacity: 1)
+        box.initialize(to: CGFloat(run.style.spacing))
+        if let delegate = CTRunDelegateCreate(&callbacks, box) {
+          padAttrs[NSAttributedString.Key(kCTRunDelegateAttributeName as String)] = delegate
+        } else {
+          box.deallocate()
+        }
+        let pad = NSAttributedString(string: "\u{FFFC}", attributes: padAttrs)
+        let join = NSAttributedString(string: "\u{2060}", attributes: baseAttrs)
+        if text.hasPrefix("\u{FFFC}") {
+          composed.append(pad)
+          composed.append(join)
+        } else {
+          composed.append(join)
+          composed.append(pad)
+        }
+        continue
+      }
       var attrs: [NSAttributedString.Key: Any] = [.font: font]
       if run.style.spacing != 0 { attrs[.kern] = CGFloat(run.style.spacing) }
       if let paragraphStyle { attrs[.paragraphStyle] = paragraphStyle }
-      composed.append(NSAttributedString(string: runText(run), attributes: attrs))
+      composed.append(NSAttributedString(string: text, attributes: attrs))
     }
     out.pointee = measureAttributedMac(
       composed, font: leadFont, width: effectiveWidth, lineHeight: lineHeight, clamp: clamp)
@@ -859,6 +889,7 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
           drawTruncatedTail(
             attr, from: start, to: end, label: label, ink: ink, baseline: baseline, in: ctx)
         } else {
+          label.runs.drawPills(line, origin: origins[i], baseline: baseline, in: ctx)
           ctx.textPosition = CGPoint(x: origins[i].x, y: baseline)
           CTLineDraw(line, ctx)
         }

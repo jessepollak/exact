@@ -45,6 +45,8 @@ fn styled(pieces: Vec<exact_markdown::Piece>, style: &ComputedStyle) -> Vec<Owne
                 letter_spacing: f32::from_bits(typography.spacing),
                 decorations: decorations | if piece.strike { 2 } else { 0 },
                 color_rgba: 0,
+                pad_left: 0.0,
+                pad_right: 0.0,
             }
         })
         .collect()

@@ -669,6 +669,14 @@ impl LayoutSeam {
     pub(crate) fn parent(&self, id: SlotId) -> Result<Option<SlotId>, CoreFault> {
         Ok(self.row(id)?.parent)
     }
+    fn is_inline_text_run(&self, row: &LayoutRow) -> bool {
+        row.interior.is_none()
+            && matches!(row.kind, LayoutKind::Text | LayoutKind::AbsentText)
+            && row
+                .parent
+                .and_then(|p| self.rows.get(p))
+                .is_some_and(|p| matches!(p.kind, LayoutKind::Text | LayoutKind::AbsentText))
+    }
     pub(crate) fn output_and_extended(
         &self,
         id: SlotId,
@@ -677,10 +685,11 @@ impl LayoutSeam {
         #[cfg(test)]
         self.output_reads.set(self.output_reads.get() + 1);
         let row = self.rows.get(id)?;
+        let inline_run = self.is_inline_text_run(row);
         let style = row.style.get();
         Some((
             row.output_with_style(&style),
-            row.extended_with_style(&style, borders, self.body),
+            row.extended_with_style(&style, borders, self.body, inline_run),
         ))
     }
     pub fn output(&self, id: SlotId) -> Option<LayoutOutput> {
@@ -693,7 +702,8 @@ impl LayoutSeam {
         id: SlotId,
         borders: Option<BorderReader>,
     ) -> Option<Extended> {
-        self.rows.get(id)?.extended(borders, self.body)
+        let row = self.rows.get(id)?;
+        row.extended(borders, self.body, self.is_inline_text_run(row))
     }
     pub fn style(&self, id: SlotId) -> Option<Ref<'_, ComputedStyle>> {
         self.rows.get(id).map(|r| r.style.get())

@@ -7,6 +7,7 @@ mod display_toggle_stacking;
 mod engine_pub_perf_parity;
 mod hatches;
 mod ibex_app_calls;
+mod inline_pills;
 mod layout_env_1245;
 mod local_modules;
 mod motion_press_keyframes;

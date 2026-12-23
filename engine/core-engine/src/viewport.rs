@@ -923,24 +923,42 @@ pub(super) fn measure_points<const SELECT: u32>(
             single_run = [TextRun::new(shown, style)];
             &single_run
         } else {
-            multi_runs = r
-                .runs
-                .iter()
-                .map(|run| {
-                    let run_style = TextStyle {
-                        font_size: run.size,
-                        font_weight: run.weight,
-                        font_style: FontStyle::from_wire(run.face.slant).unwrap_or_default(),
-                        font_family: run.face.family,
-                        font_variant_numeric: run.face.numeric,
-                        line_height: run.leading.or(r.leading),
-                        letter_spacing: run.letter_spacing,
-                        ..base
-                    };
-                    let shown = hyphens.shown(alloc::borrow::Cow::Borrowed(run.text));
-                    TextRun::new(shown, run_style)
-                })
-                .collect::<Vec<_>>();
+            let mut runs_vec = Vec::with_capacity(r.runs.len());
+            for run in r.runs {
+                let run_style = TextStyle {
+                    font_size: run.size,
+                    font_weight: run.weight,
+                    font_style: FontStyle::from_wire(run.face.slant).unwrap_or_default(),
+                    font_family: run.face.family,
+                    font_variant_numeric: run.face.numeric,
+                    line_height: run.leading.or(r.leading),
+                    letter_spacing: run.letter_spacing,
+                    ..base
+                };
+                #[cfg(target_vendor = "apple")]
+                if run.pad_left > 0.0 {
+                    runs_vec.push(TextRun::new(
+                        alloc::borrow::Cow::Borrowed("\u{FFFC}\u{2060}"),
+                        TextStyle {
+                            letter_spacing: run.pad_left,
+                            ..run_style
+                        },
+                    ));
+                }
+                let shown = hyphens.shown(alloc::borrow::Cow::Borrowed(run.text));
+                runs_vec.push(TextRun::new(shown, run_style));
+                #[cfg(target_vendor = "apple")]
+                if run.pad_right > 0.0 {
+                    runs_vec.push(TextRun::new(
+                        alloc::borrow::Cow::Borrowed("\u{2060}\u{FFFC}"),
+                        TextStyle {
+                            letter_spacing: run.pad_right,
+                            ..run_style
+                        },
+                    ));
+                }
+            }
+            multi_runs = runs_vec;
             &multi_runs
         };
         let request = TextMeasureRequest {

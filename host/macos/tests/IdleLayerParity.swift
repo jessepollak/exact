@@ -129,6 +129,7 @@ struct MacInlineRuns: Hashable {
   func attributed(_ style: NSMutableParagraphStyle, _ color: Any, _ dark: Bool)
     -> NSAttributedString?
   { nil }
+  func drawPills(_ line: CTLine, origin: CGPoint, baseline: CGFloat, in ctx: CGContext) {}
 }
 
 struct MacInlineHits {

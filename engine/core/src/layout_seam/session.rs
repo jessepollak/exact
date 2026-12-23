@@ -159,27 +159,30 @@ impl LayoutRow {
         &self,
         borders: Option<BorderReader>,
         body: BodyFont,
+        inline_run: bool,
     ) -> Option<Extended> {
-        self.extended_with_style(&self.style.get(), borders, body)
+        self.extended_with_style(&self.style.get(), borders, body, inline_run)
     }
     pub(super) fn extended_with_style(
         &self,
         style: &ComputedStyle,
         borders: Option<BorderReader>,
         body: BodyFont,
+        inline_run: bool,
     ) -> Option<Extended> {
         let (waivers, _, route) = if cfg!(exact_native) {
             style.safe_area_policy()
         } else {
             Default::default()
         };
+        let border = borders.map_or_else(Default::default, |read| read(style));
         let e = Extended {
             paint_body: if self.reads_body {
                 body.points().to_bits()
             } else {
                 0
             },
-            border: borders.map_or_else(Default::default, |read| read(style)),
+            border,
             bounds: match self.interior.as_deref() {
                 Some([LayoutInterior::Scroll(bounds)]) => *bounds,
                 interior => {
@@ -188,6 +191,14 @@ impl LayoutRow {
                         bounds.padding = *edges;
                     } else {
                         bounds.padding = route.map(i32::from);
+                    }
+                    if inline_run {
+                        let edges = core::array::from_fn(|i| {
+                            super::runs::inline_edge_units(style.padding[i], style.font_size, body)
+                        });
+                        if edges != [0; 4] {
+                            bounds.padding = edges;
+                        }
                     }
                     #[cfg(all(exact_native, exact_android_canvas))]
                     if matches!(self.kind, LayoutKind::Field | LayoutKind::TextArea) {

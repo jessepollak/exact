@@ -1,0 +1,501 @@
+import AppKit
+import CoreText
+import Foundation
+import QuartzCore
+
+enum SceneKernelTextBoxTrim: UInt32 { case none, trimstart, trimend, trimboth }
+enum SceneKernelTextBoxEdge: UInt32 {
+  case auto, text, cap, ex, textalphabetic, capalphabetic, exalphabetic
+}
+enum SceneRole: UInt32 {
+  case none = 0
+  case text = 1
+  case link = 2
+  case button = 3
+}
+enum SceneKind: UInt32 {
+  case box = 0
+  case text = 1
+  case pressable = 2
+  case button = 3
+}
+enum SceneFlag {
+  static let pressable: UInt32 = 1 << 0
+  static let disabled: UInt32 = 1 << 1
+}
+enum SceneTable { case paint, textstyle, textcolour, text }
+
+struct ExactSceneMetrics {
+  var width: Float = 0
+  var height: Float = 0
+  var baseline: Float = 0
+}
+struct ExactSceneTextStyle {
+  var trim: UInt32 = 0
+  var edge: UInt32 = 0
+  var weight: UInt32 = 400
+  var size: Float = 14
+  var spacing: Float = 0
+  var alignment: UInt32 = 0
+  var family: UInt32 = 0
+  var slant: UInt32 = 0
+  var numeric: UInt32 = 0
+  var decoration: UInt32 = 0
+  var whitespace: UInt32 = 0
+  var line_height_set: UInt32 = 0
+  var line_height: Float = 0
+  var clamp: UInt32 = 0
+  var overflow: UInt32 = 0
+}
+struct ExactSceneMeasureRun {
+  var style = ExactSceneTextStyle()
+  var text_offset: UInt32 = 0
+  var text_count: UInt32 = 0
+}
+struct ExactSceneMeasureStrut {
+  var size: Float = 14
+  var line_height_set: UInt32 = 0
+  var line_height: Float = 0
+}
+struct ExactSceneMeasureParagraph {
+  var trim: UInt32 = 0
+  var edge: UInt32 = 0
+  var strut = ExactSceneMeasureStrut()
+  var whitespace: UInt32 = 0
+  var clamp: UInt32 = 0
+}
+struct ExactScenePaint {
+  var background_light: UInt32 = 0
+  var background_dark: UInt32 = 0
+  var top: Float = 0
+  var right: Float = 0
+  var bottom: Float = 0
+  var left: Float = 0
+  var top_light: UInt32 = 0
+  var right_light: UInt32 = 0
+  var bottom_light: UInt32 = 0
+  var left_light: UInt32 = 0
+  var top_dark: UInt32 = 0
+  var right_dark: UInt32 = 0
+  var bottom_dark: UInt32 = 0
+  var left_dark: UInt32 = 0
+  var top_left_x: Float = 0
+  var top_left_y: Float = 0
+  var top_right_x: Float = 0
+  var top_right_y: Float = 0
+  var bottom_right_x: Float = 0
+  var bottom_right_y: Float = 0
+  var bottom_left_x: Float = 0
+  var bottom_left_y: Float = 0
+}
+struct ExactSceneClipRect {
+  var x: Float = 0
+  var y: Float = 0
+  var width: Float = 0
+  var height: Float = 0
+}
+struct ExactSceneTextColour {
+  var light: UInt32 = 0
+  var dark: UInt32 = 0
+}
+struct ExactSceneText { var selectable: UInt32 = 0 }
+struct ExactSceneNode {
+  var node: UInt32 = 0
+  var kind: UInt32 = 1
+  var flags: UInt32 = 0
+}
+
+struct MacBackground {
+  var active = false
+  mutating func detach() {}
+  mutating func reset() {}
+  func painted(_ layer: CALayer) {}
+}
+struct MacHeaderFace: Equatable {
+  var pinned = false
+  func ground(_ dark: Bool) -> CGColor? { nil }
+}
+struct MacGroupedLines {
+  var shape: CAShapeLayer? = nil
+  mutating func clear() {}
+  func paint(_ layer: CALayer, _ fill: CALayer?, _ dark: Bool) {}
+}
+struct MacPointerTarget {
+  var listens = false
+  var hits = false
+}
+enum NativeGradient {
+  struct Active { func paint(_ layer: CALayer, dark: Bool) {} }
+  static func current(_ view: NSView) -> Active? { nil }
+  static func clear(_ view: NSView) {}
+}
+struct ParagraphLinks: Equatable {
+  init(_ snapshot: Snapshot, _ id: UInt32, matching: String) {}
+  func applying(_ key: NSAttributedString.Key, to s: NSAttributedString) -> NSAttributedString { s }
+}
+final class MacDocumentSelection {
+  @MainActor func bind(_ host: SessionView, _ id: UInt32, _ view: SceneTextView, _ text: NSTextView)
+  {}
+}
+protocol MacAccessibilityLeaf: AnyObject { var axHidden: Bool { get set } }
+typealias MacChoiceBox = SceneBoxView
+typealias MacTextBase = SceneBitmapView
+extension SceneTextView { var acceptsWheel: Bool { false } }
+
+let macHasTabRanks = false
+let macosHasTypography = true
+let macosHasScroll = false
+let macosHasHrefs = false
+let macosHasInlineControls = true
+
+func macTabRank(_ snapshot: Snapshot, _ id: UInt32) -> Int? { nil }
+func macRetainsFocus(_ snapshot: Snapshot, _ id: UInt32) -> Bool { false }
+func forwardBoxWheelToScrollOwner(_ view: NSView, _ event: NSEvent) -> Bool { false }
+func removeAppMaterialFromBox(_ view: SceneBoxView) {}
+func macGlassContent(_ view: NSView) -> NSView? { nil }
+func appContextClick(_ box: SceneBoxView) -> Bool { false }
+func isLocalDropHit(_ box: SceneBoxView) -> Bool { false }
+func paintMacChoice(_ view: SceneControlView, _ layer: CALayer, _ pressed: Bool) {}
+func macReturnPresses(_ view: SceneControlView) -> Bool { false }
+func bindDragLink(_ view: SceneControlView, _ a: Any?, _ b: Any?) {}
+func resolveMacCustomFont(
+  _ host: SessionView?, _ family: UInt32, _ size: CGFloat, _ weight: UInt32, _ slant: UInt32,
+  _ numeric: UInt32
+) -> NSFont? { nil }
+func macWhitespaceIsNowrap(_ w: UInt32) -> Bool { w == 1 }
+func macWhitespaceWraps(_ w: UInt32) -> Bool { w != 1 }
+func macWhitespaceIsPre(_ w: UInt32) -> Bool { w == 2 }
+func macWhitespaceIsPreLine(_ w: UInt32) -> Bool { w == 3 }
+func macTextDecoration(_ d: UInt32) -> [NSAttributedString.Key: Any] { [:] }
+func snapshotTextStyleExtra(_ s: ExactSceneTextStyle) -> ExactSceneTextStyle { s }
+func macMarkdownRuns(
+  _ host: SessionView, _ snapshot: Snapshot, _ id: UInt32, _ text: String,
+  _ fonts: inout MacUpdateFonts
+) -> [MacMarkdownSpan] { [] }
+@MainActor func deferMacScrollText(_ view: NSView) -> Bool { false }
+@MainActor func appRowImage(
+  _ view: NSView, _ label: MacLabel, _ ink: CGColor, _ scale: CGFloat, _ space: CGColorSpace,
+  _ draw: () -> CGImage?, centered: Bool = false
+) -> CGImage? { draw() }
+
+struct MacUpdateFonts {
+  func textFont(
+    _ host: SessionView, _ snapshot: Snapshot, _ id: UInt32, _ row: ExactSceneTextStyle?,
+    _ extra: ExactSceneTextStyle?
+  ) -> NSFont {
+    let size = CGFloat(row?.size ?? 14)
+    return (row?.weight ?? 400) >= 600
+      ? NSFont.systemFont(ofSize: size, weight: .semibold) : NSFont.systemFont(ofSize: size)
+  }
+}
+
+final class Snapshot {
+  var nodes: [UInt32: ExactSceneNode] = [:]
+  var childrenMap: [UInt32: [UInt32]] = [:]
+  var texts: [UInt32: String] = [:]
+  var roles: [UInt32: SceneRole] = [:]
+  var paints: [UInt32: ExactScenePaint] = [:]
+  var textStyles: [UInt32: ExactSceneTextStyle] = [:]
+  var textColours: [UInt32: ExactSceneTextColour] = [:]
+  var insetsMap: [UInt32: NSEdgeInsets] = [:]
+  var textRows: [UInt32: ExactSceneText] = [:]
+  func node(_ id: UInt32) -> ExactSceneNode? { nodes[id] }
+  func children(_ id: UInt32) -> [UInt32] { childrenMap[id] ?? [] }
+  func text(_ id: UInt32) -> String { texts[id] ?? "" }
+  func role(_ id: UInt32) -> SceneRole { roles[id] ?? .none }
+  func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
+    switch table {
+    case .paint: return paints[id] as? T
+    case .textstyle: return textStyles[id] as? T
+    case .textcolour: return textColours[id] as? T
+    case .text: return textRows[id] as? T
+    }
+  }
+}
+
+func macFieldInsets(_ snapshot: Snapshot, _ id: UInt32) -> NSEdgeInsets {
+  snapshot.insetsMap[id] ?? NSEdgeInsets()
+}
+
+final class SessionView: NSView {
+  var snapshot: Snapshot? = Snapshot()
+  var views: [UInt32: NSView] = [:]
+  var pressedIds: [UInt32] = []
+  override var isFlipped: Bool { true }
+  func flushPendingFocusOut() {}
+  func performAccessiblePress(_ id: UInt32) -> Bool {
+    pressedIds.append(id)
+    return true
+  }
+}
+
+extension NSView {
+  func acceptsPointerPress(at pt: NSPoint) -> Bool {
+    guard let hit = window?.contentView?.hitTest(pt) else { return false }
+    return hit === self && bounds.isEmpty
+  }
+}
+
+private func rgbaPixel(in image: CGImage, x: Int, y: Int) -> (
+  r: UInt8, g: UInt8, b: UInt8, a: UInt8
+) {
+  precondition(x >= 0 && x < image.width && y >= 0 && y < image.height)
+  var pixel = [UInt8](repeating: 0, count: 4)
+  let space = CGColorSpaceCreateDeviceRGB()
+  let ctx = CGContext(
+    data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space,
+    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+  ctx.draw(
+    image, in: CGRect(x: -x, y: -(image.height - 1 - y), width: image.width, height: image.height))
+  return (pixel[0], pixel[1], pixel[2], pixel[3])
+}
+
+private func renderView(_ view: NSView) -> CGImage {
+  let w = Int(ceil(view.bounds.width))
+  let h = Int(ceil(view.bounds.height))
+  let rep = NSBitmapImageRep(
+    bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4,
+    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: w * 4,
+    bitsPerPixel: 32)!
+  NSGraphicsContext.saveGraphicsState()
+  NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+  view.displayIgnoringOpacity(view.bounds, in: NSGraphicsContext.current!)
+  NSGraphicsContext.restoreGraphicsState()
+  return rep.cgImage!
+}
+
+private func measureRuns(_ runs: [(String, Float)]) -> ExactSceneMetrics {
+  var bytes: [UInt8] = []
+  var cRuns: [ExactSceneMeasureRun] = []
+  for (s, spacing) in runs {
+    let off = UInt32(bytes.count)
+    bytes.append(contentsOf: s.utf8)
+    var st = ExactSceneTextStyle()
+    st.size = 14
+    st.spacing = spacing
+    cRuns.append(
+      ExactSceneMeasureRun(style: st, text_offset: off, text_count: UInt32(s.utf8.count)))
+  }
+  var out = ExactSceneMetrics()
+  var para = ExactSceneMeasureParagraph()
+  bytes.withUnsafeBufferPointer { bp in
+    cRuns.withUnsafeBufferPointer { rp in
+      measureStyledTextMac(
+        rp.baseAddress, cRuns.count, &para, bp.baseAddress, bytes.count, 400, &out)
+    }
+  }
+  return out
+}
+
+MainActor.assumeIsolated {
+  _ = NSApplication.shared
+  let win = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 320, height: 200), styleMask: [.borderless],
+    backing: .buffered, defer: false)
+  let host = SessionView(frame: NSRect(x: 0, y: 0, width: 320, height: 200))
+  win.contentView = host
+  let snap = Snapshot()
+  host.snapshot = snap
+
+  // Paragraph 1: plain text + non-link pressable rounded pill + flat light/dark bg + link
+  snap.nodes[1] = ExactSceneNode(node: 1, kind: SceneKind.text.rawValue, flags: 0)
+  snap.childrenMap[1] = [2, 3, 4, 5]
+  snap.nodes[2] = ExactSceneNode(node: 2, kind: SceneKind.text.rawValue, flags: 0)
+  snap.texts[2] = "See "
+
+  // Node 3: non-link pressable rounded pill with horizontal padding (4px left/right, radius 6)
+  snap.nodes[3] = ExactSceneNode(node: 3, kind: SceneKind.text.rawValue, flags: SceneFlag.pressable)
+  snap.roles[3] = .button
+  snap.texts[3] = "badge"
+  var pillPaint = ExactScenePaint()
+  pillPaint.background_light = 0xFF00_00FF  // opaque red in light
+  pillPaint.background_dark = 0x00FF_00FF  // opaque green in dark
+  pillPaint.top_left_x = 6
+  pillPaint.top_right_x = 6
+  pillPaint.bottom_right_x = 6
+  pillPaint.bottom_left_x = 6
+  snap.paints[3] = pillPaint
+  snap.insetsMap[3] = NSEdgeInsets(top: 1, left: 6, bottom: 1, right: 6)
+
+  // Node 4: flat semi-transparent background (radius 0) light & dark
+  snap.nodes[4] = ExactSceneNode(node: 4, kind: SceneKind.text.rawValue, flags: 0)
+  snap.texts[4] = " flat "
+  var flatPaint = ExactScenePaint()
+  flatPaint.background_light = 0x0000_FF80  // 50% blue in light
+  flatPaint.background_dark = 0xFFFF_0080  // 50% yellow in dark
+  snap.paints[4] = flatPaint
+
+  // Node 5: role == .link
+  snap.nodes[5] = ExactSceneNode(node: 5, kind: SceneKind.text.rawValue, flags: SceneFlag.pressable)
+  snap.roles[5] = .link
+  snap.texts[5] = "docs"
+
+  var fonts = MacUpdateFonts()
+  let runs = MacInlineRuns(host, snap, 1, "", &fonts)
+  precondition(runs.joined == "See badge flat docs", "joined mismatch: \(runs.joined ?? "nil")")
+  precondition(runs.hasLinks && runs.hasPills && runs.hasSpacers)
+
+  // 1. Verify attributed runs (light vs dark, pill vs flat bg, non-link vs link ink)
+  let style = NSMutableParagraphStyle()
+  let fallback = NSColor.labelColor
+  let lightAttr = runs.attributed(style, fallback, false)!
+  let darkAttr = runs.attributed(style, fallback, true)!
+  let lightStr = lightAttr.string as NSString
+  let badgeLoc = lightStr.range(of: "badge").location
+  precondition(badgeLoc != NSNotFound)
+  // Spacer characters wrap badge and carry pillKey & linkKey
+  precondition(lightStr.character(at: badgeLoc - 1) == 0x2060)
+  precondition(lightStr.character(at: badgeLoc - 2) == 0xFFFC)
+  precondition(
+    lightAttr.attribute(MacInlineRuns.linkKey, at: badgeLoc - 2, effectiveRange: nil) as? UInt32
+      == 3)
+  let lightPill =
+    lightAttr.attribute(MacInlineRuns.pillKey, at: badgeLoc, effectiveRange: nil) as? MacInlinePill
+  let darkPill =
+    darkAttr.attribute(MacInlineRuns.pillKey, at: badgeLoc, effectiveRange: nil) as? MacInlinePill
+  precondition(lightPill?.packed == 0xFF00_00FF && darkPill?.packed == 0x00FF_00FF)
+  precondition(
+    lightAttr.attribute(.backgroundColor, at: badgeLoc, effectiveRange: nil) == nil,
+    "rounded pill must not also set .backgroundColor")
+  // Non-link pressable badge must NOT be forced to link blue
+  precondition(
+    (lightAttr.attribute(.foregroundColor, at: badgeLoc, effectiveRange: nil) as? NSColor)
+      == fallback)
+  // Link run gets default link blue
+  let docsLoc = lightStr.range(of: "docs").location
+  let docsInk =
+    (lightAttr.attribute(.foregroundColor, at: docsLoc, effectiveRange: nil) as? NSColor)?
+    .usingColorSpace(.deviceRGB)
+  precondition(docsInk != nil && docsInk!.blueComponent > 0.7 && docsInk!.redComponent < 0.1)
+  // Flat run sets .backgroundColor and pillKey in both light and dark
+  let flatLoc = lightStr.range(of: " flat ").location
+  precondition(lightAttr.attribute(.backgroundColor, at: flatLoc, effectiveRange: nil) != nil)
+  let darkFlatBg =
+    (darkAttr.attribute(.backgroundColor, at: flatLoc, effectiveRange: nil) as? NSColor)?
+    .usingColorSpace(.deviceRGB)
+  precondition(
+    darkFlatBg != nil && darkFlatBg!.redComponent > 0.9 && darkFlatBg!.greenComponent > 0.9
+      && darkFlatBg!.blueComponent < 0.1)
+
+  // 2. Verify measureStyledTextMac horizontal padding widens layout by pad_left + pad_right
+  let unpadded = measureRuns([("See ", 0), ("badge", 0), (" flat docs", 0)])
+  let padded = measureRuns([
+    ("See ", 0), ("\u{FFFC}\u{2060}", 6), ("badge", 0), ("\u{2060}\u{FFFC}", 6), (" flat docs", 0),
+  ])
+  precondition(
+    abs((padded.width - unpadded.width) - 12.0) < 1.5,
+    "expected +12pt width, got \(padded.width - unpadded.width)")
+
+  // 3. Render SceneTextView in light & dark modes and verify pixels + hit-testing + press dispatch
+  let tv = SceneTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 40))
+  tv.appearance = NSAppearance(named: .aqua)
+  host.addSubview(tv)
+  let badgeCtrl = SceneLinkTextView(nodeId: 3, frame: .zero)
+  badgeCtrl.onPress = { _ in _ = host.performAccessiblePress(3) }
+  tv.addSubview(badgeCtrl)
+  tv.configure(
+    text: "", font: NSFont.systemFont(ofSize: 14), lightInk: 0x0000_00FF, darkInk: 0xFFFF_FFFF,
+    hasInk: true, alignment: .left, decoration: 0, spacing: 0, lineHeight: nil, clamp: 0,
+    ellipsis: false, whitespace: 0, paint: nil, runs: runs)
+  tv.updateLayer(allowDefer: false)
+  let lightImg = tv.layer?.contents as! CGImage
+  let frags = tv.inlineHits.layout(tv)
+  let badgeFrag = frags.first { $0.1 == 3 }!.0
+  precondition(badgeFrag.width > 30 && badgeFrag.height > 12)
+  // Hit-testing on badge (including left padding edge!) hits badgeCtrl; plain text returns nil
+  precondition(tv.hitTest(NSPoint(x: 4, y: badgeFrag.midY)) == nil)
+  let hitView = tv.hitTest(NSPoint(x: badgeFrag.minX + 2, y: badgeFrag.midY))
+  precondition(hitView === badgeCtrl, "expected badgeCtrl hit over pill padding")
+  // Mouse down + up dispatches press on badge node 3
+  let ptInWin = tv.convert(NSPoint(x: badgeFrag.midX, y: badgeFrag.midY), to: nil)
+  let down = NSEvent.mouseEvent(
+    with: .leftMouseDown, location: ptInWin, modifierFlags: [], timestamp: 0,
+    windowNumber: win.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+  let up = NSEvent.mouseEvent(
+    with: .leftMouseUp, location: ptInWin, modifierFlags: [], timestamp: 0.05,
+    windowNumber: win.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0)!
+  badgeCtrl.mouseDown(with: down)
+  badgeCtrl.mouseUp(with: up)
+  precondition(host.pressedIds == [3], "expected press dispatch for node 3, got \(host.pressedIds)")
+
+  // Verify light pixel inside pill left padding is opaque red (255, 0, 0, 255)
+  let scale = Int(lightImg.width / Int(tv.bounds.width))
+  let pillPxLight = rgbaPixel(
+    in: lightImg, x: Int(badgeFrag.minX + 3) * scale, y: Int(badgeFrag.midY) * scale)
+  precondition(
+    pillPxLight.r > 240 && pillPxLight.g < 15 && pillPxLight.b < 15 && pillPxLight.a > 240,
+    "light pill pixel: \(pillPxLight)")
+  // Verify outer corner pixel of rounded pill is transparent (rounded corner, not square)
+  let cornerPx = rgbaPixel(
+    in: lightImg, x: Int(badgeFrag.minX) * scale, y: Int(badgeFrag.minY) * scale)
+  precondition(cornerPx.a < 180, "expected rounded corner transparency, got \(cornerPx)")
+  // Verify flat semi-transparent run is NOT double-blended (alpha ~ 128, not ~ 192)
+  let flatPx = rgbaPixel(
+    in: lightImg, x: Int(badgeFrag.maxX + 2) * scale, y: Int(badgeFrag.midY) * scale)
+  precondition(
+    flatPx.a >= 115 && flatPx.a <= 145 && flatPx.b >= 115,
+    "flat semi-transparent pixel should not double-blend: \(flatPx)")
+
+  // Switch to dark appearance and verify pill renders opaque green (0, 255, 0, 255)
+  tv.appearance = NSAppearance(named: .darkAqua)
+  tv.updateLayer(allowDefer: false)
+  let darkImg = tv.layer?.contents as! CGImage
+  let pillPxDark = rgbaPixel(
+    in: darkImg, x: Int(badgeFrag.minX + 3) * scale, y: Int(badgeFrag.midY) * scale)
+  precondition(
+    pillPxDark.g > 240 && pillPxDark.r < 15 && pillPxDark.b < 15 && pillPxDark.a > 240,
+    "dark pill pixel: \(pillPxDark)")
+
+  // 4. Multi-line wrapping pill: verify pill wraps across 2 lines with hit fragments on both lines
+  snap.texts[3] = "long wrapping pill badge"
+  let wrapRuns = MacInlineRuns(host, snap, 1, "", &fonts)
+  let wrapTv = SceneTextView(frame: NSRect(x: 0, y: 50, width: 100, height: 80))
+  wrapTv.appearance = NSAppearance(named: .aqua)
+  host.addSubview(wrapTv)
+  wrapTv.configure(
+    text: "", font: NSFont.systemFont(ofSize: 14), lightInk: 0x0000_00FF, darkInk: 0xFFFF_FFFF,
+    hasInk: true, alignment: .left, decoration: 0, spacing: 0, lineHeight: nil, clamp: 0,
+    ellipsis: false, whitespace: 0, paint: nil, runs: wrapRuns)
+  let wrapFrags = wrapTv.inlineHits.layout(wrapTv).filter { $0.1 == 3 }
+  precondition(
+    wrapFrags.count >= 2, "expected wrapped pill across >=2 lines, got \(wrapFrags.count)")
+  precondition(wrapFrags[1].0.minY > wrapFrags[0].0.minY)
+
+  // 5. Selectable MacParagraph: pill draws, pressable badge still hits, copy strips spacers, reconfigure preserves selection
+  snap.texts[3] = "badge"
+  snap.textRows[1] = ExactSceneText(selectable: 1)
+  tv.appearance = NSAppearance(named: .aqua)
+  MacParagraph.configure(host, tv, snap, 1, true, false)
+  let reader = MacParagraph.reader(tv)!
+  precondition(
+    tv.hitTest(NSPoint(x: badgeFrag.midX, y: badgeFrag.midY)) === badgeCtrl,
+    "selectable paragraph still routes pill click to badgeCtrl")
+  precondition(
+    tv.hitTest(NSPoint(x: 4, y: badgeFrag.midY)) === reader, "plain text routes to MacParagraph")
+  // Render MacParagraph and verify rounded pill background is painted in drawBackground
+  let paraImg = renderView(reader)
+  var redCount = 0
+  for y in 0..<paraImg.height {
+    for x in 0..<paraImg.width {
+      let p = rgbaPixel(in: paraImg, x: x, y: y)
+      if p.r > 240 && p.g < 15 && p.b < 15 && p.a > 240 { redCount += 1 }
+    }
+  }
+  precondition(
+    redCount > 100,
+    "expected MacParagraph drawBackground to paint rounded pill, got \(redCount) red pixels")
+  // Selection + copy strips \u{FFFC} and \u{2060}
+  reader.setSelectedRange(NSRange(location: 0, length: (reader.string as NSString).length))
+  let pb = NSPasteboard.withUniqueName()
+  precondition(reader.writeSelection(to: pb, type: .string))
+  precondition(
+    pb.string(forType: .string) == "See badge flat docs",
+    "copied text: \(pb.string(forType: .string) ?? "nil")")
+  // Re-running configure with unchanged snapshot preserves selection without replacing storage
+  let chosen = NSRange(location: 1, length: 5)
+  reader.setSelectedRange(chosen)
+  MacParagraph.configure(host, tv, snap, 1, true, false)
+  precondition(reader.selectedRange() == chosen, "unchanged reconfigure must preserve selection")
+
+  print("INLINE_RUNS_PARITY_OK")
+}

@@ -106,6 +106,14 @@ final class TextMeasurementResources {
         mode: settings.1, spacing: run.style.spacing, direction: p.direction, useBounds: useBounds,
         hyphenate: hyphenate)
       let text = measurementText(run, bytes)
+      if text == "\u{FFFC}\u{2060}" || text == "\u{2060}\u{FFFC}", run.style.spacing > 0 {
+        var base = lineAttributes(
+          font, height, textAlignment(p.alignment), settings.1, 0,
+          rtl ? .rightToLeft : .leftToRight, hyphenate: hyphenate)
+        if useBounds, height != nil { base[.baselineOffset] = 0 }
+        return inlinePadSpacer(
+          CGFloat(run.style.spacing), leading: text.hasPrefix("\u{FFFC}"), attrs: base)
+      }
       if let hit = attributes[style] { return NSAttributedString(string: text, attributes: hit) }
       var built = lineAttributes(
         font, height, textAlignment(p.alignment), settings.1, CGFloat(run.style.spacing),
@@ -155,4 +163,21 @@ final class TextMeasurementResources {
       width: Float(ceil(measured.width)), height: mh,
       baseline: clampBaseline(baseline, height: mh))
   }
+}
+
+func inlinePadSpacer(
+  _ width: CGFloat, leading: Bool, attrs: [NSAttributedString.Key: Any]
+) -> NSAttributedString {
+  let att = NSTextAttachment()
+  (att.image, att.bounds) = (UIImage(), CGRect(x: 0, y: 0, width: width, height: 0))
+  var join = attrs
+  join.removeValue(forKey: .kern)
+  var pad = join
+  pad[.attachment] = att
+  let out = NSMutableAttributedString(
+    string: leading ? "\u{FFFC}" : "\u{2060}", attributes: leading ? pad : join)
+  out.append(
+    NSAttributedString(
+      string: leading ? "\u{2060}" : "\u{FFFC}", attributes: leading ? join : pad))
+  return out
 }

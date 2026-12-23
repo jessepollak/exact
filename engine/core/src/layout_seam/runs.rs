@@ -25,6 +25,32 @@ fn run_size_points(style: &ComputedStyle) -> f32 {
     }
 }
 
+pub(super) fn inline_edge_units(
+    value: crate::style_ir::StyleValue,
+    font_units: i32,
+    body: BodyFont,
+) -> i32 {
+    use crate::style_ir::StyleValue;
+    let px = match value {
+        StyleValue::Length(units) => return units.max(0),
+        StyleValue::Points(bits) => f32::from_bits(bits),
+        StyleValue::Em(bits) => f32::from_bits(bits) * (font_units as f32 / 64.0),
+        StyleValue::Rem(bits) => f32::from_bits(bits) * body.points(),
+        _ => return 0,
+    };
+    if px.is_finite() && px > 0.0 {
+        ((f64::from(px) * 64.0 + 0.5).min(f64::from(i32::MAX))) as i32
+    } else {
+        0
+    }
+}
+
+fn inline_horizontal_pad(style: &ComputedStyle, body: BodyFont) -> (f32, f32) {
+    let left = inline_edge_units(style.padding[3], style.font_size, body) as f32 / 64.0;
+    let right = inline_edge_units(style.padding[1], style.font_size, body) as f32 / 64.0;
+    (left, right)
+}
+
 pub fn run_decorations(style: &ComputedStyle) -> u8 {
     #[cfg(exact_typography)]
     {
@@ -106,7 +132,16 @@ impl LayoutSeam {
             let next = row.next;
             if is_text_slot(row.kind) {
                 if row.first.is_some() && !row.formatted_time {
+                    let start = out.len();
                     self.collect_descendant_runs(child, para_color, out)?;
+                    if out.len() > start {
+                        let (pad_left, pad_right) =
+                            inline_horizontal_pad(&row.style.get(), self.body);
+                        out[start].pad_left += pad_left;
+                        if let Some(last) = out.last_mut() {
+                            last.pad_right += pad_right;
+                        }
+                    }
                 } else if row.kind == LayoutKind::Text {
                     let style = row.style.get();
                     let color_rgba = if style.color != para_color {
@@ -117,6 +152,13 @@ impl LayoutSeam {
                     #[cfg(exact_markdown_runs)]
                     if row.markdown {
                         let mut runs = self.read_markdown(row)?;
+                        let (pad_left, pad_right) = inline_horizontal_pad(&style, self.body);
+                        if let Some(first) = runs.first_mut() {
+                            first.pad_left += pad_left;
+                        }
+                        if let Some(last) = runs.last_mut() {
+                            last.pad_right += pad_right;
+                        }
                         for run in &mut runs {
                             run.color_rgba = color_rgba;
                         }
@@ -140,6 +182,11 @@ impl LayoutSeam {
                         }
                     });
                     out.try_reserve(1)?;
+                    let (pad_left, pad_right) = if text.is_empty() {
+                        (0.0, 0.0)
+                    } else {
+                        inline_horizontal_pad(&style, self.body)
+                    };
                     out.push(OwnedTextRun {
                         whitespace: style.typography().whitespace,
                         text,
@@ -150,6 +197,8 @@ impl LayoutSeam {
                         letter_spacing: f32::from_bits(style.typography().spacing),
                         color_rgba,
                         decorations: run_decorations(&style),
+                        pad_left,
+                        pad_right,
                     });
                 }
             }

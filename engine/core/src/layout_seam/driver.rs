@@ -267,7 +267,9 @@ impl LayoutRefusalKey {
             Self::GridTrackLimit => "limit the grid to 4,096 tracks per axis",
             Self::ReverseScroll => "put the reversed row or column inside the scroll container",
             #[cfg(exact_layout_diagnostics)]
-            Self::UnstableInsets => "Layout did not settle. If a local inset moves the box that reads it, use the inset as padding on a stationary parent.",
+            Self::UnstableInsets => {
+                "Layout did not settle. If a local inset moves the box that reads it, use the inset as padding on a stationary parent."
+            }
             Self::FontRange => "keep each font size at or under 3,355,443 points",
             _ => "repair the plan or launch URL, or regenerate its evaluator links",
         }

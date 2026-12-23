@@ -1044,9 +1044,9 @@ impl<const SELECT: u32> Sites<SELECT> {
                 }
             }
         }
-        // UIKit can publish a text button without linking the native side tables.
+        // Apple hosts can publish a text button without linking the native side tables.
         let text_action = cfg!(exact_native)
-            || (cfg!(target_os = "ios") && SELECT & exact_core_plan::PROPERTY_WORDS != 0);
+            || (cfg!(target_vendor = "apple") && SELECT & exact_core_plan::PROPERTY_WORDS != 0);
         let activation = if text_action && kind == Kind::Text && site.press {
             exact_scene::flag::PRESSABLE | exact_scene::flag::FOCUSABLE
         } else {

@@ -274,7 +274,9 @@ private final class SelectionInput: UIView, UITextInput, UITextInteractionDelega
 
   override func copy(_ sender: Any?) {
     guard let selection, selection.length > 0 else { return }
-    UIPasteboard.general.string = document.substring(with: selection)
+    let raw = document.substring(with: selection)
+    UIPasteboard.general.string = String(
+      raw.unicodeScalars.filter { $0.value != 0xFFFC && $0.value != 0x2060 })
     clear()
   }
 

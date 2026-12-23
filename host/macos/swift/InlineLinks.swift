@@ -13,19 +13,55 @@ struct MacInlineHits {
     let content = label.contentRect(view.bounds)
     let (lines, origins) = view.textLines(label, view.readerText(label))
     for (line, origin) in zip(lines, origins) {
+      var activeId: UInt32?
+      var minX: CGFloat = 0
+      var maxX: CGFloat = 0
+      var maxAscent: CGFloat = 0
+      var maxDescent: CGFloat = 0
+      var padTop: CGFloat = 0
+      var padBottom: CGFloat = 0
+      func flush() {
+        guard let id = activeId, maxX > minX, maxAscent + maxDescent > 0 else { return }
+        let rect = CGRect(
+          x: origin.x + minX,
+          y: origin.y - maxAscent - padTop,
+          width: maxX - minX,
+          height: maxAscent + maxDescent + padTop + padBottom)
+        let visible = rect.intersection(content)
+        if !visible.isEmpty { fragments.append((visible, id)) }
+      }
       for run in CTLineGetGlyphRuns(line) as! [CTRun] where CTRunGetGlyphCount(run) > 0 {
         let attrs = CTRunGetAttributes(run) as NSDictionary
-        guard let id = attrs[MacInlineRuns.linkKey] as? UInt32 else { continue }
+        guard let id = attrs[MacInlineRuns.linkKey] as? UInt32 else {
+          flush()
+          activeId = nil
+          continue
+        }
         var start = CGPoint.zero
         CTRunGetPositions(run, CFRange(location: 0, length: 1), &start)
         var ascent: CGFloat = 0
         var descent: CGFloat = 0
-        let width = CTRunGetTypographicBounds(run, CFRange(), &ascent, &descent, nil)
-        let rect = CGRect(
-          x: origin.x + start.x, y: origin.y - ascent, width: width, height: ascent + descent)
-        let visible = rect.intersection(content)
-        if !visible.isEmpty { fragments.append((visible, id)) }
+        let width = CGFloat(CTRunGetTypographicBounds(run, CFRange(), &ascent, &descent, nil))
+        let pill = attrs[MacInlineRuns.pillKey] as? MacInlinePill
+        if activeId == id {
+          minX = min(minX, start.x)
+          maxX = max(maxX, start.x + width)
+          maxAscent = max(maxAscent, ascent)
+          maxDescent = max(maxDescent, descent)
+          padTop = max(padTop, pill?.padTop ?? 0)
+          padBottom = max(padBottom, pill?.padBottom ?? 0)
+        } else {
+          flush()
+          activeId = id
+          minX = start.x
+          maxX = start.x + width
+          maxAscent = ascent
+          maxDescent = descent
+          padTop = pill?.padTop ?? 0
+          padBottom = pill?.padBottom ?? 0
+        }
       }
+      flush()
     }
     return fragments
   }

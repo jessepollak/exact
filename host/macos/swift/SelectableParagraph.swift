@@ -11,9 +11,30 @@ import AppKit
   private var acceptsPointer = true
   let selectionWatch = MacDocumentSelection()
   private var links: ParagraphLinks?
+  private var appliedRuns = MacInlineRuns()
+  private var appliedText = ""
 
   override func hitTest(_ point: NSPoint) -> NSView? {
     acceptsPointer ? super.hitTest(point) : nil
+  }
+
+  override func drawBackground(in rect: NSRect) {
+    super.drawBackground(in: rect)
+    drawMacParagraphPills(self, in: rect)
+  }
+
+  override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+    if type == .string {
+      let full = string as NSString
+      let ranges = selectedRanges.compactMap { $0.rangeValue }.filter { $0.length > 0 }
+      let joined = ranges.map { full.substring(with: $0) }.joined()
+      let clean = macCleanInlineText(joined)
+      if clean != joined {
+        pboard.declareTypes([.string], owner: nil)
+        return pboard.setString(clean, forType: .string)
+      }
+    }
+    return super.writeSelection(to: pboard, type: type)
   }
 
   static func display(_ reader: MacParagraph, _ source: NSAttributedString) {
@@ -27,7 +48,7 @@ import AppKit
     }
   }
   static func reader(_ view: SceneTextView) -> MacParagraph? {
-    view.subviews.first as? MacParagraph
+    view.subviews.first { $0 is MacParagraph } as? MacParagraph
   }
 
   static func configure(
@@ -57,8 +78,12 @@ import AppKit
     text.acceptsPointer = !pointerNone
     if let label = view.label, let container = text.textContainer {
       let links = ParagraphLinks(snapshot, id, matching: label.text)
-      if links != text.links || !text.string.utf8.elementsEqual(label.text.utf8) {
+      if links != text.links || text.appliedRuns != label.runs
+        || !text.appliedText.utf8.elementsEqual(label.text.utf8)
+      {
         text.links = links
+        text.appliedRuns = label.runs
+        text.appliedText = label.text
         display(text, view.readerText(label))
       }
       let clamp = label.clamp

@@ -319,6 +319,7 @@ selection_flags! {
         hidden_bars: true from selection::hidden_bars(plan),
         header_search: true derived(base.nav_chrome && base.field && selection::header_search(plan)),
         hrefs: true [shown] => "macosHasHrefs" from selection::hrefs(plan),
+        inline_controls: true [shown] => "macosHasInlineControls" from exact_core_link::plan_uses_inline_controls(plan),
         drag_links: true from selection::drag_links(plan),
         local_drops: true from selection::local_drops(plan),
         spring_links: true from selection::native_property(plan, &[PropId::Springload]),

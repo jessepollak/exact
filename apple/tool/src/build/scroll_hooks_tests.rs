@@ -519,3 +519,81 @@ component App:
         assert_eq!(crate::selection::colour_scopes(&plan), expected, "{source}");
     }
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn inline_pill_and_selection_swift_typechecks_for_ios_simulator() {
+    let root = crate::root();
+    let dir = tempfile::tempdir().unwrap();
+    let (header, scene) =
+        crate::build::scene_headers::scene_headers(true, true, true, false, false, false);
+    std::fs::write(dir.path().join("Scene.h"), header).unwrap();
+    std::fs::write(dir.path().join("Scene.swift"), scene).unwrap();
+    std::fs::write(
+        dir.path().join("Stubs.swift"),
+        r#"import UIKit
+func sceneColour(_ packed: UInt32) -> UIColor { .clear }
+func clampBaseline(_ baseline: CGFloat, height: Float) -> Float { Float(baseline) }
+func sceneDark(_ host: SessionView, _ id: UInt32) -> Bool { false }
+func sceneAppearance(_ packed: UInt32, _ dark: UInt32, _ traits: UITraitCollection) -> UIColor { .clear }
+func markdownText(_ host: SessionView, _ id: UInt32, _ text: String, _ label: UILabel, _ height: CGFloat?, _ direction: NSWritingDirection, _ hyphenate: Bool, _ spacing: CGFloat, _ attrs: [NSAttributedString.Key: Any]) -> NSAttributedString? { nil }
+final class SessionView: UIView {
+  var snapshot: Snapshot?
+  var session: UnsafeMutableRawPointer?
+  var views: [UInt32: UIView] = [:]
+  var layers: [UInt32: CALayer] = [:]
+  var accessCustom: Set<UInt32> = []
+  var selectionHost: AnyObject?
+  var typographyCache: AnyObject?
+  func isDark() -> Bool { false }
+  func style(_ id: UInt32) {}
+  func platformFont(_ id: UInt32) -> UIFont { .systemFont(ofSize: 16) }
+  func testIdentifier(_ id: UInt32) -> String? { nil }
+  func textColour(_ id: UInt32) -> UIColor { .label }
+  func nodeColour(_ id: UInt32) -> UIColor? { nil }
+  func backgroundColour(_ id: UInt32) -> UIColor? { nil }
+}
+"#,
+    )
+    .unwrap();
+    for native_hints in [false, true] {
+        let mut cmd = std::process::Command::new("xcrun");
+        cmd.args(["--sdk", "iphonesimulator", "swiftc", "-typecheck"])
+            .args([
+                "-target",
+                "arm64-apple-ios16.0-simulator",
+                "-swift-version",
+                "5",
+            ]);
+        if native_hints {
+            cmd.args(["-D", "NATIVE_HINTS", "-Xcc", "-DNATIVE_HINTS"]);
+        }
+        let out = cmd
+            .args(["-import-objc-header"])
+            .arg(root.join("apple/include/Session.h"))
+            .args(["-Xcc", "-I", "-Xcc"])
+            .arg(dir.path())
+            .arg(root.join("apple/scene/SceneReads.swift"))
+            .args(
+                [
+                    "Snapshot",
+                    "TextStyle",
+                    "TextMeasurement",
+                    "TextMeasureTypography",
+                    "Typography",
+                    "TextSelectionLayout",
+                    "TextSelection",
+                    "InlineParagraph",
+                ]
+                .map(|n| root.join(format!("apple/swift/{n}.swift"))),
+            )
+            .args(["Scene.swift", "Stubs.swift"].map(|n| dir.path().join(n)))
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "iOS Simulator swiftc -typecheck (native_hints={native_hints}) failed:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}

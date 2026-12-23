@@ -299,7 +299,42 @@ final class WorkerCoreTextMeasurer {
       let ctFont = resolveFont(run.style)
       let (lh, asc) = Self.fontMetrics(ctFont, fixedLH)
       (maxNaturalLH, maxAscender) = (max(maxNaturalLH, lh), max(maxAscender, asc))
-      let part = attributed(rawText, ctFont, run.style.spacing)
+      let part: CFAttributedString
+      if rawText == "\u{FFFC}\u{2060}" || rawText == "\u{2060}\u{FFFC}", run.style.spacing > 0 {
+        let spacer = CFAttributedStringCreateMutable(kCFAllocatorDefault, 0)!
+        var callbacks = CTRunDelegateCallbacks(
+          version: kCTRunDelegateVersion1,
+          dealloc: { ptr in ptr.deallocate() },
+          getAscent: { _ in 0 },
+          getDescent: { _ in 0 },
+          getWidth: { ptr in ptr.assumingMemoryBound(to: CGFloat.self).pointee }
+        )
+        let box = UnsafeMutablePointer<CGFloat>.allocate(capacity: 1)
+        box.initialize(to: CGFloat(run.style.spacing))
+        let padAttrs: CFDictionary =
+          if let delegate = CTRunDelegateCreate(&callbacks, box) {
+            [kCTFontAttributeName: ctFont, kCTRunDelegateAttributeName: delegate] as CFDictionary
+          } else {
+            {
+              box.deallocate()
+              return [kCTFontAttributeName: ctFont] as CFDictionary
+            }()
+          }
+        let pad = CFAttributedStringCreate(nil, "\u{FFFC}" as CFString, padAttrs)!
+        let join = attributed("\u{2060}", ctFont, 0)
+        if rawText.hasPrefix("\u{FFFC}") {
+          CFAttributedStringReplaceAttributedString(spacer, CFRange(location: 0, length: 0), pad)
+          CFAttributedStringReplaceAttributedString(
+            spacer, CFRange(location: CFAttributedStringGetLength(spacer), length: 0), join)
+        } else {
+          CFAttributedStringReplaceAttributedString(spacer, CFRange(location: 0, length: 0), join)
+          CFAttributedStringReplaceAttributedString(
+            spacer, CFRange(location: CFAttributedStringGetLength(spacer), length: 0), pad)
+        }
+        part = spacer
+      } else {
+        part = attributed(rawText, ctFont, run.style.spacing)
+      }
       CFAttributedStringReplaceAttributedString(
         combined, CFRange(location: CFAttributedStringGetLength(combined), length: 0), part)
     }

@@ -393,6 +393,8 @@ fn tier2_multi_run_inline_spans_and_env_revision_invalidation() {
                     letter_spacing: 0.0,
                     color_rgba: 0x007A_FFFF,
                     decorations: 1, // underline
+                    pad_left: 0.0,
+                    pad_right: 0.0,
                 },
                 OwnedTextRun {
                     whitespace: 0,
@@ -408,6 +410,8 @@ fn tier2_multi_run_inline_spans_and_env_revision_invalidation() {
                     letter_spacing: 0.0,
                     color_rgba: 0xFF3B_30FF,
                     decorations: 2, // line-through
+                    pad_left: 0.0,
+                    pad_right: 0.0,
                 },
             ])),
         )
