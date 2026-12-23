@@ -203,7 +203,7 @@ struct MacInlineRuns: Hashable {
           // Keep a collapsed space with the run that supplied it, even when
           // the next non-space character belongs to another run.
           for scalar in source.unicodeScalars {
-            if remaining == 0 {
+            if remaining <= 0 {
               let span = spans.next()
               remaining = span?.length ?? Int.max
               current = collected.count
@@ -215,7 +215,7 @@ struct MacInlineRuns: Hashable {
                   light: ink?.light ?? (isLink ? 0x0066_CCFF : nil),
                   dark: ink?.dark ?? (isLink ? 0x409C_FFFF : nil), target: target, pill: pill))
             }
-            remaining -= 1
+            remaining -= scalar.utf16.count
             let byte = scalar.value
             let pair = afterCR && byte == 10
             afterCR = byte == 13

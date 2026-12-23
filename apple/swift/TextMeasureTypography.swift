@@ -172,6 +172,7 @@ func inlinePadSpacer(
   (att.image, att.bounds) = (UIImage(), CGRect(x: 0, y: 0, width: width, height: 0))
   var join = attrs
   join.removeValue(forKey: .kern)
+  join.removeValue(forKey: .attachment)
   join[NSAttributedString.Key("ExactInlineSpacer")] = true
   var pad = join
   pad[.attachment] = att

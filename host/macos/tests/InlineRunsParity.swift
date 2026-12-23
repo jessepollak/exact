@@ -171,7 +171,7 @@ func snapshotTextStyleExtra(_ s: ExactSceneTextStyle) -> ExactSceneTextStyle { s
 func macMarkdownRuns(
   _ host: SessionView, _ snapshot: Snapshot, _ id: UInt32, _ text: String,
   _ fonts: inout MacUpdateFonts
-) -> [MacMarkdownSpan] { [] }
+) -> [MacMarkdownSpan] { snapshot.markdownSpans[id] ?? [] }
 @MainActor func deferMacScrollText(_ view: NSView) -> Bool { false }
 @MainActor func appRowImage(
   _ view: NSView, _ label: MacLabel, _ ink: CGColor, _ scale: CGFloat, _ space: CGColorSpace,
@@ -199,6 +199,7 @@ final class Snapshot {
   var textColours: [UInt32: ExactSceneTextColour] = [:]
   var insetsMap: [UInt32: NSEdgeInsets] = [:]
   var textRows: [UInt32: ExactSceneText] = [:]
+  var markdownSpans: [UInt32: [MacMarkdownSpan]] = [:]
   func node(_ id: UInt32) -> ExactSceneNode? { nodes[id] }
   func children(_ id: UInt32) -> [UInt32] { childrenMap[id] ?? [] }
   func text(_ id: UInt32) -> String { texts[id] ?? "" }
@@ -574,6 +575,26 @@ MainActor.assumeIsolated {
     precondition(
       mixedPB.string(forType: .string) == "See\u{2060} badge flat docs",
       "mixed copy mismatch: \(mixedPB.string(forType: .string) ?? "nil")")
+
+    // 9. Emoji + bold Markdown counts UTF-16 code units so 'U' and 'p' both stay bold
+    let regularFont = NSFont.systemFont(ofSize: 14)
+    let boldFont = NSFont.boldSystemFont(ofSize: 14)
+    let mdSnap = Snapshot()
+    mdSnap.nodes[1] = ExactSceneNode(node: 1, kind: SceneKind.text.rawValue, flags: 0)
+    mdSnap.texts[1] = "\u{1F4CC} Up"
+    mdSnap.markdownSpans[1] = [
+      (length: 3, font: regularFont, decoration: 0), (length: 2, font: boldFont, decoration: 0),
+    ]
+    let mdRuns = MacInlineRuns(host, mdSnap, 1, mdSnap.texts[1]!, &fonts)
+    let mdAttr = mdRuns.attributed(style, fallback, false)!
+    precondition(mdAttr.string == "\u{1F4CC} Up", "unexpected md string: \(mdAttr.string)")
+    let pinFont = mdAttr.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+    let uFont = mdAttr.attribute(.font, at: 3, effectiveRange: nil) as? NSFont
+    let pFont = mdAttr.attribute(.font, at: 4, effectiveRange: nil) as? NSFont
+    precondition(pinFont == regularFont, "emoji prefix should stay regular")
+    precondition(
+      uFont == boldFont && pFont == boldFont, "both U and p must be bold after surrogate-pair emoji"
+    )
 
   }
   print("INLINE_RUNS_PARITY_OK")
