@@ -1048,9 +1048,9 @@ func refreshNavigationInsets(_ host: SessionView, route: UInt32? = nil) {
     }
     // A route that says navigationBar="none" draws its own way back.
     let withheld = backRoute.flatMap { snapshot.row($0, .chrome) as ExactSceneChrome? }?.bar == 2
-    let showBack = showBack && !withheld
-    let toolbar: NSToolbar? = items.isEmpty && !showBack && search == nil ? nil : th.toolbar
-    th.sync(items: items, showBack: showBack, search: search)
+    let showBackVisible = showBack && !withheld
+    let toolbar: NSToolbar? = items.isEmpty && !showBackVisible && search == nil ? nil : th.toolbar
+    th.sync(items: items, showBack: showBackVisible, search: search)
     let attached = win.toolbar === th.toolbar
     guard attached != (toolbar != nil) else { return }
     // AppKit sizes the window in points even when its content has zoomed bounds.
