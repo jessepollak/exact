@@ -1,7 +1,7 @@
 {
   "version": 1,
   "upstreamRepo": "expo/exact",
-  "base": "ab16457ea908383c97354b3bdbddd50318a88bec",
+  "base": "57ba4e4df2f4f1368a71f810646e5a088d6112e3",
   "stackRef": "roots/main-ab16457ea9",
   "patches": [
     {
@@ -9,7 +9,7 @@
       "title": "Mount the tab controller in place of a paint-free route column",
       "issue": 7741,
       "commits": [
-        "6c7ec691e42fdaed6313c0fb370fbfeca4bb87c0"
+        "687a8c19c40cd975df16611561a6bb97f020e6a1"
       ],
       "verify": null,
       "note": "Matches expo/exact#7741 (TabBarHost mounts above later scene siblings when route column is paint-free); distinct from #8338."
@@ -19,7 +19,7 @@
       "title": "Allow gated input type=file through macOS admission",
       "issue": 7749,
       "commits": [
-        "a82a2961372b46662974cba4c62bd849345db833"
+        "dee6513fdacce595720dea8e225247b3bf424816"
       ],
       "verify": null,
       "note": null
@@ -29,17 +29,7 @@
       "title": "Clear accessibilityElementsHidden when inert flips false",
       "issue": 8823,
       "commits": [
-        "8b219472ba6c8022906df48418d5e09e0bb5a7db"
-      ],
-      "verify": null,
-      "note": null
-    },
-    {
-      "id": "macos-app-menu-hide",
-      "title": "Add Hide, Hide Others, and Show All to macOS App menu",
-      "issue": 8824,
-      "commits": [
-        "8062dfc8bd25311289c01d372addaf29f7f3acb3"
+        "19069e8ab627b441f7ad2c6e2a24ba4353f50688"
       ],
       "verify": null,
       "note": null
@@ -49,17 +39,7 @@
       "title": "Withhold macOS toolbar on pushed routes with navigationBar=none",
       "issue": 8826,
       "commits": [
-        "41cd8beb330769a3a4ab2dc10818f3c2511bad6b"
-      ],
-      "verify": null,
-      "note": null
-    },
-    {
-      "id": "engine-theme-name-index",
-      "title": "Index theme names during render",
-      "issue": 8827,
-      "commits": [
-        "2dcce5e29e430a301b402b653d927510c6c0ea3b"
+        "31e085562b98745474e182c34b715662721cdb52"
       ],
       "verify": null,
       "note": null
@@ -69,41 +49,28 @@
       "title": "Retain up to 1 MiB of decompressed bytecode pages",
       "issue": 8828,
       "commits": [
-        "1aca4669eb8d617bc2cc9bb0e71f88d9ca281c47"
+        "825452a75a93da44e5fdab349ade3770c24c06df"
       ],
       "verify": null,
       "note": null
-    },
-    {
-      "id": "macos-paste-files",
-      "title": "Deliver file and image pastes to paste= on macOS text fields",
-      "issue": 8825,
-      "commits": [
-        "bd9000688020e76fa2c554a438fb7c9775390e83",
-        "c6e897b8a7f43b79276897c050a07bb1e1408eb8",
-        "f42c8136f02995495a8ee457295ce90bfb6df0bc",
-        "8959d0232f233f1f3ec39dc1ad5b3da414e1e807"
-      ],
-      "verify": null,
-      "note": "Includes 8959d0232f fixing handles(plan, &[Paste]) in host/macos/src/select.rs introduced by bd90006880."
     },
     {
       "id": "layout-pan-initial-contact",
       "title": "Report where a layout pan started",
       "issue": 8309,
       "commits": [
-        "08f30a7bb15be37e00d1ac1788b3e2da698c93e2",
-        "1153f12ab132ab677d26c3a62d41324d35d15286"
+        "27a78d9995bf186bb9bd57388be5384e57dbff7d",
+        "125b140ea26b8b0f635e26852b9aae1c85b977a3"
       ],
       "verify": null,
-      "note": "Includes 1153f12ab1 (AppKit MacPointerInput.Contact compile fix for 08f30a7bb1)."
+      "note": "Second commit is the AppKit MacPointerInput.Contact compile fix for the first."
     },
     {
       "id": "web-static-memo-budget",
       "title": "Memoize region subjects and budget id_text/finite probes in static web",
       "issue": 8873,
       "commits": [
-        "314b53584a960af94a1a46cf2ba808833d258f06"
+        "0274b79e23926dbd2c4f125919f6967afc4a8904"
       ],
       "verify": null,
       "note": null
@@ -113,7 +80,7 @@
       "title": "Accept the first mouse on a macOS control in an inactive window",
       "issue": null,
       "commits": [
-        "96b4f41469205be3eece092551565cc32ef38e14"
+        "6d7695c97725dc83fcf95dd6120bfbd61d92d31d"
       ],
       "verify": null,
       "note": "SceneControlView.acceptsFirstMouse for enabled controls in inactive windows; unfiled upstream."
@@ -123,9 +90,9 @@
       "title": "Fix outline-none macOS field editor clip, editing position, and secure caret visibility",
       "issue": null,
       "commits": [
-        "66919b32a07070f6a0a28e530f7b1d3b8b5999e6",
-        "0bcdcd74666b07d409b19dbb199801f716859f3c",
-        "26d3a5f0576e6a45ba487569bacfc7fef75c952d"
+        "3ae0973d67a7d1b00fb2e44b8d604d53db771f24",
+        "6e8a89cbfbf246fd082f88ae5d23b757668fdeb4",
+        "64fcae2158f601fcaf755d18d5bb7d34be11b122"
       ],
       "verify": null,
       "note": "Landed on roots/main-ab16457ea9 (c479e1); unfiled upstream."
@@ -135,12 +102,22 @@
       "title": "Release active macOS text fields on blank or glyph-gap presses including dialog sheets",
       "issue": null,
       "commits": [
-        "fa01529bfcc6d351bb7fc2d659cb25f3af515b25",
-        "7c612b198ff3c9f2ad43c8153f91552d69d4de1c",
-        "6aeef9103ac8469f031c311310c669edf73d913e"
+        "d5a60c1e98ddc4882ca276da01c35b59530afe86",
+        "c83c8d48ec167cc92278a0a454205ae307094aee",
+        "63b7fead4d5fb58186c61aa4f5a6e8cd55842f08"
       ],
       "verify": null,
       "note": "Landed on roots/main-ab16457ea9 (fab4a2); unfiled upstream."
+    },
+    {
+      "id": "ios-paste-admission",
+      "title": "Admit paste= on iOS without delivering it",
+      "issue": null,
+      "commits": [
+        "9c7b9aaae9c4f736a63c765b004e1c2e2ded3d56"
+      ],
+      "verify": null,
+      "note": "Upstream #8825 covers macOS only and refuses paste= on iOS; unfiled upstream."
     }
   ]
 }
