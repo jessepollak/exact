@@ -153,6 +153,7 @@ func macRetainsFocus(_ snapshot: Snapshot, _ id: UInt32) -> Bool { false }
 func forwardBoxWheelToScrollOwner(_ view: NSView, _ event: NSEvent) -> Bool { false }
 func removeAppMaterialFromBox(_ view: SceneBoxView) {}
 func macGlassContent(_ view: NSView) -> NSView? { nil }
+func macBackdropRadius(_ box: SceneBoxView) -> CGFloat? { nil }
 func appContextClick(_ box: SceneBoxView) -> Bool { false }
 func isLocalDropHit(_ box: SceneBoxView) -> Bool { false }
 func paintMacChoice(_ view: SceneControlView, _ layer: CALayer, _ pressed: Bool) {}
@@ -597,5 +598,51 @@ MainActor.assumeIsolated {
     )
 
   }
+  // 10. Inline pill row shares the exact same device-grid-snapped baseline as a plain fast-path label
+  do {
+    snap.texts[2] = "HHHH "
+    snap.texts[3] = "tag"
+    snap.childrenMap[1] = [2, 3]
+    let pillRuns = MacInlineRuns(host, snap, 1, "", &fonts)
+    let font14 = NSFont.systemFont(ofSize: 14)
+    func prefixBounds(_ img: CGImage, maxX: Int) -> (minY: Int, maxY: Int) {
+      var minY = img.height
+      var maxY = -1
+      for y in 0..<img.height {
+        for x in 0..<min(img.width, maxX) {
+          if rgbaPixel(in: img, x: x, y: y).a > 0 {
+            minY = min(minY, y)
+            maxY = max(maxY, y)
+          }
+        }
+      }
+      return (minY, maxY)
+    }
+    let plainTv = SceneTextView(frame: NSRect(x: 0, y: 0, width: 160, height: 20))
+    plainTv.appearance = NSAppearance(named: .aqua)
+    host.addSubview(plainTv)
+    plainTv.configure(
+      text: "HHHH tag", font: font14, lightInk: 0x0000_00FF, darkInk: 0xFFFF_FFFF, hasInk: true,
+      alignment: .left, decoration: 0, spacing: 0, lineHeight: nil, clamp: 1,
+      ellipsis: false, whitespace: 0)
+    plainTv.updateLayer(allowDefer: false)
+    let pillTv = SceneTextView(frame: NSRect(x: 0, y: 0, width: 160, height: 20))
+    pillTv.appearance = NSAppearance(named: .aqua)
+    host.addSubview(pillTv)
+    pillTv.configure(
+      text: "", font: font14, lightInk: 0x0000_00FF, darkInk: 0xFFFF_FFFF, hasInk: true,
+      alignment: .left, decoration: 0, spacing: 0, lineHeight: nil, clamp: 1,
+      ellipsis: false, whitespace: 0, paint: nil, runs: pillRuns)
+    pillTv.updateLayer(allowDefer: false)
+    let plainImg = plainTv.layer!.contents as! CGImage
+    let pillImg = pillTv.layer!.contents as! CGImage
+    let pxScale = max(1, pillImg.width / 160)
+    let plainRows = prefixBounds(plainImg, maxX: 30 * pxScale)
+    let pillRows = prefixBounds(pillImg, maxX: 30 * pxScale)
+    precondition(
+      plainRows == pillRows && plainRows.minY <= plainRows.maxY,
+      "inline pill baseline jump vs singleLineFit: plain=\(plainRows) pill=\(pillRows)")
+  }
+
   print("INLINE_RUNS_PARITY_OK")
 }

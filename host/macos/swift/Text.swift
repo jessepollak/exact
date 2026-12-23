@@ -475,14 +475,33 @@ func macTruncationEnd(_ lines: [CTLine], from first: Int, width: CGFloat, text: 
   return length
 }
 
+func macSnapBaseline(_ y: CGFloat, scale: CGFloat) -> CGFloat {
+  let s = max(1, scale)
+  return (y * s).rounded() / s
+}
+
 // Use the same half-leading for measurement, drawing and link fragments.
 func macLineMetrics(_ line: CTLine, _ lineHeight: CGFloat?)
   -> (width: CGFloat, height: CGFloat, baseline: CGFloat)
 {
   var (asc, desc, lead): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
   let width = CGFloat(CTLineGetTypographicBounds(line, &asc, &desc, &lead))
+  if lineHeight != nil {
+    // CTFrame clamps line bounds when minimum/maximumLineHeight is set;
+    // read run metrics so plain CTLine and CTFrame baselines match.
+    let runs = CTLineGetGlyphRuns(line) as! [CTRun]
+    if !runs.isEmpty {
+      (asc, desc, lead) = (0, 0, 0)
+      for run in runs {
+        var (a, d, l): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+        _ = CTRunGetTypographicBounds(run, CFRange(location: 0, length: 0), &a, &d, &l)
+        (asc, desc, lead) = (max(asc, a), max(desc, d), max(lead, l))
+      }
+    }
+  }
   let height = lineHeight ?? ceil(asc + desc + lead)
-  return (width, height, asc + (lineHeight.map { ($0 - asc - desc) / 2 } ?? 0))
+  let half = lineHeight.map { ($0 - asc - desc) / 2 } ?? (height - asc - desc - lead) / 2
+  return (width, height, asc + half)
 }
 
 // A single clamped line may use the whole offer for AppKit tightening.
@@ -766,7 +785,7 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
     let leading = label.alignment == .left || label.alignment == .natural
     let rect = label.contentRect(bounds)
     let center = boxPaint != nil && label.insetSize == .zero
-    let (frame, pathHeight) = macTextFrame(
+    let (frame, _) = macTextFrame(
       resolvedAttr, width: max(1, rect.width), clamp: label.clamp,
       leadingClip: label.clips && leading)
     let lines = CTFrameGetLines(frame) as! [CTLine]
@@ -776,13 +795,10 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
 
     var content = CGSize.zero
     for i in origins.indices {
-      origins[i].y = pathHeight - origins[i].y
-      if label.lineHeight != nil || center {
-        let metrics = macLineMetrics(lines[i], label.lineHeight)
-        if let height = label.lineHeight { origins[i].y = CGFloat(i) * height + metrics.baseline }
-        content.width = max(content.width, metrics.width)
-        content.height += metrics.height
-      }
+      let metrics = macLineMetrics(lines[i], label.lineHeight)
+      origins[i].y = content.height + metrics.baseline
+      content.width = max(content.width, metrics.width)
+      content.height += metrics.height
       origins[i].x += rect.minX
       origins[i].y += rect.minY
     }
@@ -813,7 +829,7 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
       ] as CFDictionary
     let line = CTLineCreateWithAttributedString(
       CFAttributedStringCreate(nil, label.text as CFString, attrs)!)
-    let (width, height, ascent) = macLineMetrics(line, nil)
+    let (width, height, baseline) = macLineMetrics(line, nil)
     let rect = label.contentRect(bounds)
     let offer = max(1, rect.width)
     guard width <= offer - 1e-4 else { return nil }
@@ -824,12 +840,12 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
     }
     let flush: Double = label.alignment == .center ? 0.5 : (label.alignment == .right ? 1 : 0)
     var x = flush == 0 ? 0 : CGFloat(CTLineGetPenOffsetForFlush(line, flush, Double(offer)))
-    var y = max(ascent, CTFontGetAscent(label.font)).rounded()
+    var y = baseline
     if boxPaint != nil && label.insetSize == .zero {
-      if label.alignment == .left || label.alignment == .natural {
+      if label.alignment == .left || label.alignment == .natural, bounds.width - width > 1 {
         x = floor((bounds.width - width) / 2)
       }
-      y += max(0, floor((bounds.height - height) / 2))
+      if bounds.height - height > 0.5 { y += floor((bounds.height - height) / 2) }
     }
     return (line, CGPoint(x: x + rect.minX, y: y + rect.minY))
   }
@@ -857,9 +873,8 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
       if trimInk == nil, let (line, origin) = singleLineFit(label, ink, ascii: ascii) {
         let right = ascii && origin.x == 0 ? CTLineGetImageBounds(line, nil).maxX : bounds.width
         guard let ctx = bitmap(right) else { return nil }
-        (ctx.textMatrix, ctx.textPosition) = (
-          .identity, CGPoint(x: origin.x, y: bounds.height - origin.y)
-        )
+        let baseline = macSnapBaseline(bounds.height - origin.y, scale: scale)
+        (ctx.textMatrix, ctx.textPosition) = (.identity, CGPoint(x: origin.x, y: baseline))
         CTLineDraw(line, ctx)
         return ctx.makeImage()
       }
@@ -881,7 +896,8 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
       guard let ctx = bitmap(right) else { return nil }
       ctx.textMatrix = .identity
       for i in 0..<limit {
-        let (line, baseline) = (lines[i], bitmapHeight - origins[i].y)
+        let line = lines[i]
+        let baseline = macSnapBaseline(bitmapHeight - origins[i].y, scale: scale)
         if i == limit - 1 && truncates {
           let start = CTLineGetStringRange(line).location
           let end = macTruncationEnd(

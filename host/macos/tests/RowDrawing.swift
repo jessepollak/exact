@@ -189,7 +189,8 @@ private func checkDrawing() {
   let ctx = macBitmapContext(pw, ph, scale, macWindowRGBSpace(view.window))!
   ctx.textMatrix = .identity
   for (line, origin) in zip(lines, origins) {
-    ctx.textPosition = CGPoint(x: origin.x, y: view.bounds.height - origin.y)
+    let baseline = macSnapBaseline(view.bounds.height - origin.y, scale: scale)
+    ctx.textPosition = CGPoint(x: origin.x, y: baseline)
     CTLineDraw(line, ctx)
   }
   return imageBytes(ctx.makeImage()!)
@@ -282,4 +283,156 @@ extension SceneTextView {
       admitted.removeFromSuperview()
     }
   }
+  checkBaselineAndSmoothingParity()
+}
+
+private func glyphVerticalStats(_ image: CGImage, maxX: Int) -> (minY: Int, maxY: Int, comY: Double)
+{
+  let bytes = imageBytes(image)
+  let w = image.width
+  let h = image.height
+  let limitX = min(w, maxX)
+  var minY = h
+  var maxY = -1
+  var sumA = 0.0
+  var sumAY = 0.0
+  for y in 0..<h {
+    for x in 0..<limitX {
+      let a = Double(bytes[(y * w + x) * 4 + 3])
+      if a > 0 {
+        minY = min(minY, y)
+        maxY = max(maxY, y)
+        sumA += a
+        sumAY += a * Double(y)
+      }
+    }
+  }
+  precondition(sumA > 0, "expected rendered glyph ink")
+  return (minY, maxY, sumAY / sumA)
+}
+
+private func glyphAlphaWeight(_ image: CGImage) -> (sumA: Double, full: Int) {
+  let bytes = imageBytes(image)
+  var sumA = 0.0
+  var full = 0
+  for i in stride(from: 3, to: bytes.count, by: 4) {
+    let a = Int(bytes[i])
+    if a > 0 {
+      sumA += Double(a) / 255.0
+      if a == 255 { full += 1 }
+    }
+  }
+  return (sumA, full)
+}
+
+@MainActor private func checkBaselineAndSmoothingParity() {
+  // 1. Fast path (singleLineFit) vs slow paths (explicit natural lineHeight, macNeedsTextFrame
+  //    line separator, drawTruncatedTail) must render identical device-grid-snapped baselines.
+  let darkInk: UInt32 = 0xFFFF_FFFF
+  let lightInk: UInt32 = 0x0000_00FF
+  for scale in [CGFloat(1.0), CGFloat(2.0)] {
+    let win = DrawingWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 260, height: 60), styleMask: [.titled],
+      backing: .buffered, defer: false)
+    win.scale = scale
+    win.appearance = NSAppearance(named: .aqua)
+    let host = SessionView(frame: NSRect(x: 0, y: 0, width: 260, height: 60))
+    win.contentView = host
+    let sizes: [(CGFloat, CGFloat)] = [(12, 15), (13, 16), (14, 17), (15, 18), (16, 19)]
+    let ink = packedNSColor(lightInk).cgColor
+    for (size, naturalLH) in sizes {
+      let font = resolveMacFont(size: size, weight: 400, slant: 0, numeric: 0)
+      let prefixWidthPx = Int(floor(32 * scale))
+      func render(
+        _ text: String, width: CGFloat = 200, lineHeight: CGFloat? = nil, ellipsis: Bool = false
+      ) -> (SceneTextView, CGImage) {
+        let tv = SceneTextView(frame: NSRect(x: 0, y: 0, width: width, height: naturalLH))
+        host.addSubview(tv)
+        tv.configure(
+          text: text, font: font, lightInk: lightInk, darkInk: darkInk, hasInk: true,
+          alignment: .left, decoration: 0, spacing: 0, lineHeight: lineHeight, clamp: 1,
+          ellipsis: ellipsis, whitespace: 0)
+        tv.updateLayer()
+        return (tv, tv.layer!.contents as! CGImage)
+      }
+      let (fastView, fastImg) = render("HHHH status")
+      precondition(fastView.usesSingleLine(ink), "expected singleLineFit for SF \(size)")
+      let fastStats = glyphVerticalStats(fastImg, maxX: prefixWidthPx)
+      let (lhView, lhImg) = render("HHHH status", lineHeight: naturalLH)
+      precondition(!lhView.usesSingleLine(ink), "explicit lineHeight must take textLines")
+      let lhStats = glyphVerticalStats(lhImg, maxX: prefixWidthPx)
+      let (frameView, frameImg) = render("HHHH status\u{2028}second")
+      precondition(
+        !frameView.usesSingleLine(ink),
+        "macNeedsTextFrame trigger must reject singleLineFit and take textLines")
+      let frameStats = glyphVerticalStats(frameImg, maxX: prefixWidthPx)
+      let (truncView, truncImg) = render(
+        "HHHH status long tail that truncates", width: 80, ellipsis: true)
+      precondition(!truncView.usesSingleLine(ink), "truncated label must take drawTruncatedTail")
+      let truncStats = glyphVerticalStats(truncImg, maxX: prefixWidthPx)
+      for (tag, st) in [
+        ("lineHeight", lhStats), ("textFrame", frameStats), ("truncTail", truncStats),
+      ] {
+        precondition(
+          st.minY == fastStats.minY && st.maxY == fastStats.maxY
+            && abs(st.comY - fastStats.comY) < 0.05,
+          "baseline jump for SF \(size) @ \(scale)x (\(tag)): \(st) vs fast \(fastStats)")
+      }
+      fastView.removeFromSuperview()
+      lhView.removeFromSuperview()
+      frameView.removeFromSuperview()
+      truncView.removeFromSuperview()
+    }
+  }
+
+  // 2. Crisp bitmap rendering in light (#ffffff bg / #000000 ink) and dark (#0c0e12 bg / #ffffff ink)
+  //    at 2x Retina: disabling CG font smoothing yields symmetric grayscale glyph weight across
+  //    appearances without dark-mode stem dilation.
+  let win = DrawingWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 220, height: 40), styleMask: [.titled],
+    backing: .buffered, defer: false)
+  win.scale = 2.0
+  let host = SessionView(frame: NSRect(x: 0, y: 0, width: 220, height: 40))
+  win.contentView = host
+  let font = resolveMacFont(size: 13, weight: 400, slant: 0, numeric: 0)
+  func renderAppearance(_ dark: Bool) -> (sumA: Double, full: Int) {
+    win.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    let tv = SceneTextView(frame: NSRect(x: 0, y: 0, width: 180, height: 20))
+    host.addSubview(tv)
+    tv.configure(
+      text: "Hello world 123", font: font, lightInk: lightInk, darkInk: darkInk, hasInk: true,
+      alignment: .left, decoration: 0, spacing: 0, lineHeight: nil, clamp: 1,
+      ellipsis: false, whitespace: 0)
+    tv.updateLayer()
+    let stats = glyphAlphaWeight(tv.layer!.contents as! CGImage)
+    tv.removeFromSuperview()
+    return stats
+  }
+  let lightWeight = renderAppearance(false)
+  let darkWeight = renderAppearance(true)
+  let relDiff = abs(darkWeight.sumA - lightWeight.sumA) / max(1, lightWeight.sumA)
+  precondition(
+    relDiff < 0.01 && abs(darkWeight.full - lightWeight.full) <= 2,
+    "light/dark glyph alpha parity failed: light=\(lightWeight) dark=\(darkWeight)")
+  // Verify font smoothing is actually off by comparing against an explicitly smoothed white draw.
+  let smoothedCtx = CGContext(
+    data: nil, width: 360, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
+    space: macWindowRGBSpace(win),
+    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+      | CGBitmapInfo.byteOrder32Little.rawValue)!
+  smoothedCtx.setAllowsFontSmoothing(true)
+  smoothedCtx.setShouldSmoothFonts(true)
+  smoothedCtx.scaleBy(x: 2, y: 2)
+  let whiteLine = CTLineCreateWithAttributedString(
+    NSAttributedString(
+      string: "Hello world 123",
+      attributes: [.font: font, .foregroundColor: packedNSColor(darkInk)]))
+  smoothedCtx.textMatrix = .identity
+  smoothedCtx.textPosition = CGPoint(x: 0, y: 7)
+  CTLineDraw(whiteLine, smoothedCtx)
+  let smoothedDark = glyphAlphaWeight(smoothedCtx.makeImage()!)
+  precondition(
+    darkWeight.sumA < smoothedDark.sumA * 0.90,
+    "expected crisp unsmoothed dark text (<90% of smoothed dilation): crisp=\(darkWeight) smoothed=\(smoothedDark)"
+  )
 }

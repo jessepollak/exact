@@ -98,17 +98,8 @@ final class WorkerCoreTextMeasurer {
     } else {
       var values: [CFString: Any] = [kCTFontAttributeName: font]
       if spacing != 0 { values[kCTKernAttributeName] = CGFloat(spacing) }
-      if var height = lineHeight {
-        let style = withUnsafePointer(to: &height) { ptr in
-          let settings = [
-            CTParagraphStyleSetting(
-              spec: .minimumLineHeight, valueSize: MemoryLayout<CGFloat>.size, value: ptr),
-            CTParagraphStyleSetting(
-              spec: .maximumLineHeight, valueSize: MemoryLayout<CGFloat>.size, value: ptr),
-          ]
-          return CTParagraphStyleCreate(settings, settings.count)
-        }
-        values[kCTParagraphStyleAttributeName] = style
+      if let height = lineHeight {
+        values[kCTParagraphStyleAttributeName] = Self.paragraphStyle(height)
       }
       attrs = values as CFDictionary
       if attributes.count >= 64 { attributes.removeAll(keepingCapacity: true) }
@@ -282,23 +273,27 @@ final class WorkerCoreTextMeasurer {
           fixedLH != nil ? attributed(text, ctFont, run.style.spacing, lineHeight: fixedLH) : label
         let result = measureMultilineAttr(
           combined: multiLabel, width: measureWidth, clamp: clamp,
-          fixedLH: fixedLH, naturalLH: naturalLH, baseAscender: baseAscender)
+          fixedLH: fixedLH, naturalLH: naturalLH, baseAscender: baseAscender,
+          emptyAscent: CTFontGetAscent(ctFont))
         return store(result)
       }
     }
 
     // Multi-run fallback using pure CoreText CTFramesetter.
     let combined = CFAttributedStringCreateMutable(kCFAllocatorDefault, 0)!
-    var maxAscender: CGFloat = 0
-    var maxNaturalLH: CGFloat = 0
+    var fallbackNaturalLH: CGFloat = 0
+    var fallbackBaseAscender: CGFloat = 0
+    var fallbackEmptyAscent: CGFloat = 0
     for run in runs {
       let start = Int(run.text_offset)
       let len = Int(run.text_count)
       guard len > 0, start + len <= bytes.count else { continue }
       let rawText = String(decoding: bytes[start..<(start + len)], as: UTF8.self)
       let ctFont = resolveFont(run.style)
-      let (lh, asc) = Self.fontMetrics(ctFont, fixedLH)
-      (maxNaturalLH, maxAscender) = (max(maxNaturalLH, lh), max(maxAscender, asc))
+      if fallbackNaturalLH == 0 {
+        (fallbackNaturalLH, fallbackBaseAscender) = Self.fontMetrics(ctFont, fixedLH)
+        fallbackEmptyAscent = CTFontGetAscent(ctFont)
+      }
       let part: CFAttributedString
       if rawText == "\u{FFFC}\u{2060}" || rawText == "\u{2060}\u{FFFC}", run.style.spacing > 0 {
         let spacer = CFAttributedStringCreateMutable(kCFAllocatorDefault, 0)!
@@ -311,17 +306,15 @@ final class WorkerCoreTextMeasurer {
         )
         let box = UnsafeMutablePointer<CGFloat>.allocate(capacity: 1)
         box.initialize(to: CGFloat(run.style.spacing))
-        let padAttrs: CFDictionary =
-          if let delegate = CTRunDelegateCreate(&callbacks, box) {
-            [kCTFontAttributeName: ctFont, kCTRunDelegateAttributeName: delegate] as CFDictionary
-          } else {
-            {
-              box.deallocate()
-              return [kCTFontAttributeName: ctFont] as CFDictionary
-            }()
-          }
-        let pad = CFAttributedStringCreate(nil, "\u{FFFC}" as CFString, padAttrs)!
-        let join = attributed("\u{2060}", ctFont, 0)
+        var padValues: [CFString: Any] = [kCTFontAttributeName: ctFont]
+        if let fixedLH { padValues[kCTParagraphStyleAttributeName] = Self.paragraphStyle(fixedLH) }
+        if let delegate = CTRunDelegateCreate(&callbacks, box) {
+          padValues[kCTRunDelegateAttributeName] = delegate
+        } else {
+          box.deallocate()
+        }
+        let pad = CFAttributedStringCreate(nil, "\u{FFFC}" as CFString, padValues as CFDictionary)!
+        let join = attributed("\u{2060}", ctFont, 0, lineHeight: fixedLH)
         if rawText.hasPrefix("\u{FFFC}") {
           CFAttributedStringReplaceAttributedString(spacer, CFRange(location: 0, length: 0), pad)
           CFAttributedStringReplaceAttributedString(
@@ -333,24 +326,63 @@ final class WorkerCoreTextMeasurer {
         }
         part = spacer
       } else {
-        part = attributed(rawText, ctFont, run.style.spacing)
+        part = attributed(rawText, ctFont, run.style.spacing, lineHeight: fixedLH)
       }
       CFAttributedStringReplaceAttributedString(
         combined, CFRange(location: CFAttributedStringGetLength(combined), length: 0), part)
     }
     return measureMultilineAttr(
       combined: combined, width: measureWidth, clamp: clamp, fixedLH: fixedLH,
-      naturalLH: maxNaturalLH, baseAscender: maxAscender)
+      naturalLH: fallbackNaturalLH, baseAscender: fallbackBaseAscender,
+      emptyAscent: fallbackEmptyAscent)
   }
 
   private static func fontMetrics(_ font: CTFont, _ fixedLH: CGFloat?) -> (CGFloat, CGFloat) {
     let (a, d, l) = (CTFontGetAscent(font), CTFontGetDescent(font), CTFontGetLeading(font))
-    return (ceil(a + d + l), a + (fixedLH.map { ($0 - a - d) * 0.5 } ?? 0))
+    let h = ceil(a + d + l)
+    return (h, a + (fixedLH.map { ($0 - a - d) * 0.5 } ?? (h - a - d - l) * 0.5))
+  }
+
+  private static func paragraphStyle(_ lineHeight: CGFloat) -> CTParagraphStyle {
+    var height = lineHeight
+    return withUnsafePointer(to: &height) { ptr in
+      let settings = [
+        CTParagraphStyleSetting(
+          spec: .minimumLineHeight, valueSize: MemoryLayout<CGFloat>.size, value: ptr),
+        CTParagraphStyleSetting(
+          spec: .maximumLineHeight, valueSize: MemoryLayout<CGFloat>.size, value: ptr),
+      ]
+      return CTParagraphStyleCreate(settings, settings.count)
+    }
+  }
+
+  // Mirror macLineMetrics: read unmutated run bounds when lineHeight clamps CTFrame line metrics.
+  private static func lineMetrics(_ line: CTLine, _ fixedLH: CGFloat?)
+    -> (width: CGFloat, height: CGFloat, baseline: CGFloat)
+  {
+    var (asc, desc, lead): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+    let width = CGFloat(CTLineGetTypographicBounds(line, &asc, &desc, &lead))
+    if fixedLH != nil {
+      let runs = CTLineGetGlyphRuns(line)
+      let runCount = CFArrayGetCount(runs)
+      if runCount > 0 {
+        (asc, desc, lead) = (0, 0, 0)
+        for i in 0..<runCount {
+          let run = unsafeBitCast(CFArrayGetValueAtIndex(runs, i), to: CTRun.self)
+          var (a, d, l): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+          _ = CTRunGetTypographicBounds(run, CFRange(location: 0, length: 0), &a, &d, &l)
+          (asc, desc, lead) = (max(asc, a), max(desc, d), max(lead, l))
+        }
+      }
+    }
+    let height = fixedLH ?? ceil(asc + desc + lead)
+    let half = fixedLH.map { ($0 - asc - desc) / 2 } ?? (height - asc - desc - lead) / 2
+    return (width, height, asc + half)
   }
 
   private func measureMultilineAttr(
     combined: CFAttributedString, width: Float, clamp: Int, fixedLH: CGFloat?,
-    naturalLH: CGFloat, baseAscender: CGFloat
+    naturalLH: CGFloat, baseAscender: CGFloat, emptyAscent: CGFloat
   ) -> ExactSceneMetrics {
     let maxW: CGFloat = width.isFinite ? CGFloat(width) : 1_000_000.0
     if clamp == 0 {
@@ -363,36 +395,51 @@ final class WorkerCoreTextMeasurer {
           $0 > 0 && fit.height > 0 ? $0 * max(1, (fit.height / $0).rounded()) : nil
         } ?? fit.height
       let mh = Float(ceil(rawH))
+      let ts = CTFramesetterGetTypesetter(framesetter)
+      let firstLen = CTTypesetterSuggestLineBreak(ts, 0, Double(maxW))
+      let firstBaseline =
+        firstLen > 0
+        ? Self.lineMetrics(
+          CTTypesetterCreateLine(ts, CFRange(location: 0, length: firstLen)), fixedLH
+        ).baseline
+        : baseAscender
       return ExactSceneMetrics(
         width: Float(workerTextAdvance(self, fit.width)), height: mh,
-        baseline: clampBaseline(baseAscender, height: mh))
+        baseline: clampBaseline(firstBaseline, height: mh))
     }
     let frame = workerTextFrame(self, combined, maxW, clamp)
     return measureFrame(
       frame, maxW: maxW, clamp: clamp, fixedLH: fixedLH, naturalLH: naturalLH,
-      baseAscender: baseAscender)
+      emptyAscent: emptyAscent)
   }
 
   private func measureFrame(
-    _ frame: CTFrame, maxW: CGFloat, clamp: Int, fixedLH: CGFloat?,
-    naturalLH: CGFloat, baseAscender: CGFloat
+    _ frame: CTFrame, maxW: CGFloat, clamp: Int, fixedLH: CGFloat?, naturalLH: CGFloat,
+    emptyAscent: CGFloat
   ) -> ExactSceneMetrics {
     let cfLines = CTFrameGetLines(frame)
-    let n = min(clamp, CFArrayGetCount(cfLines))
-    guard n > 0 else { return ExactSceneMetrics() }
+    let lineCount = CFArrayGetCount(cfLines)
+    let n = clamp > 0 ? min(clamp, lineCount) : lineCount
+    guard n > 0 else {
+      guard naturalLH > 0 else { return ExactSceneMetrics() }
+      let mh = Float(ceil(fixedLH ?? naturalLH))
+      return ExactSceneMetrics(
+        width: 0, height: mh, baseline: clampBaseline(emptyAscent, height: mh))
+    }
     var maxLineW: CGFloat = 0
     var totalH: CGFloat = 0
+    var firstBaseline: CGFloat = 0
     for i in 0..<n {
       let line = unsafeBitCast(CFArrayGetValueAtIndex(cfLines, i), to: CTLine.self)
-      var m = (ascent: CGFloat.zero, descent: CGFloat.zero, leading: CGFloat.zero)
-      let lw = CGFloat(CTLineGetTypographicBounds(line, &m.ascent, &m.descent, &m.leading))
-      maxLineW = max(maxLineW, lw)
-      totalH += fixedLH ?? ceil(m.ascent + m.descent + m.leading)
+      let m = Self.lineMetrics(line, fixedLH)
+      maxLineW = max(maxLineW, m.width)
+      totalH += m.height
+      if i == 0 { firstBaseline = m.baseline }
     }
-    let mh = Float(ceil(totalH > 0 ? totalH : naturalLH * CGFloat(n)))
+    let mh = Float(ceil(totalH))
     return ExactSceneMetrics(
       width: Float(workerTextAdvance(self, min(maxLineW, maxW))), height: mh,
-      baseline: clampBaseline(baseAscender, height: mh))
+      baseline: clampBaseline(firstBaseline, height: mh))
   }
 
   private func storeCache(_ key: LabelKey, _ entry: Entry) {

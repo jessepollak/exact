@@ -119,7 +119,10 @@ extension ExactMacAppDelegate {
             var l: CGFloat = 0
             w = max(w, CGFloat(CTLineGetTypographicBounds(line, &a, &d, &l)))
             h += height > 0 ? height : ceil(a + d + l)
-            if i == 0 { baseline = a + (height > 0 ? (height - a - d) / 2 : 0) }
+            let lineH = height > 0 ? height : ceil(a + d + l)
+            if i == 0 {
+              baseline = a + (height > 0 ? (height - a - d) / 2 : (lineH - a - d - l) / 2)
+            }
           }
           if clamp == 1 && !text.contains("\n") {
             let line = CTLineCreateWithAttributedString(label)

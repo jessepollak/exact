@@ -310,6 +310,152 @@ macLabelCalls = 0
 fillLabels()
 assert(macLabelCalls > 0, "retained more than 4,096 short labels")
 
+// Multi-run measurement must derive baseline from the first shaped CTLine
+// (matching macLineMetrics / textLines), not the max across later runs.
+func runMulti(
+  _ measurer: WorkerCoreTextMeasurer,
+  _ segments: [(text: String, size: Float)],
+  lh: Float?, clamp: UInt32, offer: Float, spacing: [Float] = []
+) -> (worker: ExactSceneMetrics, mac: ExactSceneMetrics) {
+  var bytes: [UInt8] = []
+  var runs: [ExactSceneMeasureRun] = []
+  for (idx, seg) in segments.enumerated() {
+    let offset = UInt32(bytes.count)
+    let utf8 = Array(seg.text.utf8)
+    bytes.append(contentsOf: utf8)
+    var style = ExactSceneResolvedStyle()
+    style.size = seg.size
+    style.weight = 400
+    if idx < spacing.count { style.spacing = spacing[idx] }
+    if let lh {
+      style.line_height = lh
+      style.line_height_set = 1
+    }
+    var run = ExactSceneMeasureRun()
+    run.style = style
+    run.text_offset = offset
+    run.text_count = UInt32(utf8.count)
+    runs.append(run)
+  }
+  var para = ExactSceneMeasureParagraph()
+  para.strut = runs[0].style
+  para.clamp = clamp
+  let worker = bytes.withUnsafeBufferPointer { bbuf in
+    runs.withUnsafeBufferPointer { rbuf in
+      measurer.measure(rbuf, para, bbuf, offer)
+    }
+  }
+  var mac = ExactSceneMetrics()
+  let macOffer: Float = offer == 0 ? .infinity : offer
+  bytes.withUnsafeBufferPointer { bbuf in
+    runs.withUnsafeBufferPointer { rbuf in
+      measureStyledTextMac(
+        rbuf.baseAddress, rbuf.count, &para, bbuf.baseAddress, bbuf.count, macOffer, &mac)
+    }
+  }
+  return (worker, mac)
+}
+
+let multiMeasurer = WorkerCoreTextMeasurer()
+let firstLine14 = CTLineCreateWithAttributedString(
+  NSAttributedString(
+    string: "First line",
+    attributes: [.font: resolveMacFont(size: 14, weight: 400, slant: 0, numeric: 0)]))
+let expectedFirstBaseline36 = Float(macLineMetrics(firstLine14, 36).baseline)
+let secondLine28 = CTLineCreateWithAttributedString(
+  NSAttributedString(
+    string: "Second line",
+    attributes: [.font: resolveMacFont(size: 28, weight: 400, slant: 0, numeric: 0)]))
+let secondBaseline36 = Float(macLineMetrics(secondLine28, 36).baseline)
+precondition(
+  secondBaseline36 - expectedFirstBaseline36 > 5.0,
+  "expected distinct 14pt vs 28pt baselines at 36pt lineHeight")
+
+// 1. Explicit newline: 14pt line 1 + 28pt line 2 with 36pt lineHeight.
+for clamp in [UInt32(0), 1, 2] {
+  for offer in [Float(0), 200] {
+    let (w, m) = runMulti(
+      multiMeasurer, [("First line\n", 14), ("Second line", 28)],
+      lh: 36, clamp: clamp, offer: offer)
+    precondition(
+      bitsEq(w, m),
+      "multi-run newline mismatch clamp=\(clamp) offer=\(offer): worker=\(w) mac=\(m)")
+    precondition(
+      abs(w.baseline - expectedFirstBaseline36) < 0.001,
+      "expected 14pt first-line baseline \(expectedFirstBaseline36), got \(w.baseline)")
+    let expectedH: Float = clamp == 1 ? 36 : 72
+    precondition(w.height == expectedH, "expected height \(expectedH), got \(w.height)")
+  }
+}
+
+// 2. Soft-wrapped multi-run: 14pt fits on line 1, 28pt wraps to line 2 with 36pt lineHeight.
+for clamp in [UInt32(0), 2] {
+  let (w, m) = runMulti(
+    multiMeasurer, [("First line text ", 14), ("Second line", 28)],
+    lh: 36, clamp: clamp, offer: 150)
+  precondition(
+    bitsEq(w, m),
+    "multi-run wrapped mismatch clamp=\(clamp): worker=\(w) mac=\(m)")
+  precondition(
+    abs(w.baseline - expectedFirstBaseline36) < 0.001,
+    "wrapped multi-run baseline drift: got \(w.baseline), expected \(expectedFirstBaseline36)")
+  precondition(w.height == 72, "expected 2 wrapped lines at 36pt, got \(w.height)")
+}
+
+// 3. Single-line multi-run: both 14pt and 28pt share line 1 -> 28pt dominates first line.
+for clamp in [UInt32(0), 1] {
+  let (w, m) = runMulti(
+    multiMeasurer, [("First ", 14), ("Second", 28)],
+    lh: 36, clamp: clamp, offer: 400)
+  precondition(
+    bitsEq(w, m),
+    "multi-run single-line mismatch clamp=\(clamp): worker=\(w) mac=\(m)")
+  precondition(
+    abs(w.baseline - secondBaseline36) < 0.001,
+    "single-line multi-run should use max run on line 1 (\(secondBaseline36)), got \(w.baseline)")
+}
+
+// 4. Natural lineHeight (nil): 14pt line 1 + 28pt line 2 uses first-line natural baseline.
+let expectedNatural14 = Float(macLineMetrics(firstLine14, nil).baseline)
+for clamp in [UInt32(0), 2] {
+  let (w, m) = runMulti(
+    multiMeasurer, [("First line\n", 14), ("Second line", 28)],
+    lh: nil, clamp: clamp, offer: 200)
+  precondition(
+    bitsEq(w, m),
+    "multi-run natural-lh mismatch clamp=\(clamp): worker=\(w) mac=\(m)")
+  precondition(
+    abs(w.baseline - expectedNatural14) < 0.001,
+    "expected natural 14pt baseline \(expectedNatural14), got \(w.baseline)")
+}
+
+// 5. Unclamped tall multi-run block (> 100,000pt) must stay unbounded and keep first-line baseline.
+let tallTail = String(repeating: "x\n", count: 3000) + "end"
+let (tallW, tallM) = runMulti(
+  multiMeasurer, [("First line\n", 14), (tallTail, 28)],
+  lh: 36, clamp: 0, offer: 200)
+precondition(
+  tallW.height > 100_000 && tallW.height == Float(3002 * 36),
+  "unclamped multi-run must not cap at 100,000pt: got \(tallW.height)")
+precondition(
+  bitsEq(tallW, tallM),
+  "unclamped tall multi-run mismatch: worker=\(tallW) mac=\(tallM)")
+precondition(
+  abs(tallW.baseline - expectedFirstBaseline36) < 0.001,
+  "unclamped tall multi-run baseline drift: got \(tallW.baseline), expected \(expectedFirstBaseline36)")
+
+// 6. Clamped 1-line natural-height zero-height U+FFFC leading spacer must not fall back to naturalLH.
+let (spacerW, spacerM) = runMulti(
+  multiMeasurer, [("\u{FFFC}\u{2060}", 14), ("badge", 14)],
+  lh: nil, clamp: 1, offer: 8, spacing: [8, 0])
+precondition(
+  spacerW.height == 0 && spacerM.height == 0 && spacerW.baseline == 0,
+  "zero-height clamped spacer must measure 0pt: worker=\(spacerW) mac=\(spacerM)")
+precondition(
+  bitsEq(spacerW, spacerM),
+  "zero-height clamped spacer mismatch: worker=\(spacerW) mac=\(spacerM)")
+print("Verified multi-run first-line baseline parity: 14pt=\(expectedFirstBaseline36) vs 28pt=\(secondBaseline36)")
+
 print("Verified \(checked) CoreText width-toggle parity cases + cache hit invariants")
 "#;
     fs::write(dir.join("main.swift"), harness).expect("write main.swift");

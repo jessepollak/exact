@@ -51,6 +51,14 @@ func macBitmapContext(
       bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
         | CGBitmapInfo.byteOrder32Little.rawValue)
   else { return nil }
+  ctx.setAllowsAntialiasing(true)
+  ctx.setShouldAntialias(true)
+  ctx.setAllowsFontSmoothing(false)
+  ctx.setShouldSmoothFonts(false)
+  ctx.setAllowsFontSubpixelPositioning(true)
+  ctx.setShouldSubpixelPositionFonts(true)
+  ctx.setAllowsFontSubpixelQuantization(true)
+  ctx.setShouldSubpixelQuantizeFonts(true)
   if scale != 1 { ctx.scaleBy(x: scale, y: scale) }
   return ctx
 }

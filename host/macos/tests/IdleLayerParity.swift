@@ -258,11 +258,7 @@ private func makeWire(_ text: String, font: CTFont) -> String {
 private func fullBitmap(_ bounds: CGRect, scale: CGFloat, space: CGColorSpace) -> CGContext {
   let w = Int(ceil(bounds.width * scale))
   let h = Int(ceil(bounds.height * scale))
-  return CGContext(
-    data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
-    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
-      | CGBitmapInfo.byteOrder32Little.rawValue
-  )!
+  return macBitmapContext(w, h, 1, space)!
 }
 
 private func pixels(_ view: NSView, scale: CGFloat, space: CGColorSpace, direct: Bool = false)
@@ -301,12 +297,10 @@ private func renderUncroppedTextRGBA(
   var origins = [CGPoint](repeating: .zero, count: lines.count)
   CTFrameGetLineOrigins(frame, CFRange(location: 0, length: lines.count), &origins)
   for i in lines.indices {
-    var asc: CGFloat = 0
-    var desc: CGFloat = 0
-    var lead: CGFloat = 0
-    _ = CTLineGetTypographicBounds(lines[i], &asc, &desc, &lead)
-    let yFromTop = CGFloat(i) * lineHeight + (lineHeight - (asc + desc)) * 0.5 + asc
-    ctx.textPosition = CGPoint(x: origins[i].x, y: bounds.height - yFromTop)
+    let metrics = macLineMetrics(lines[i], lineHeight)
+    let yFromTop = CGFloat(i) * lineHeight + metrics.baseline
+    let baseline = macSnapBaseline(bounds.height - yFromTop, scale: scale)
+    ctx.textPosition = CGPoint(x: origins[i].x, y: baseline)
     CTLineDraw(lines[i], ctx)
   }
   return Data(bytes: ctx.data!, count: ctx.bytesPerRow * ctx.height)
