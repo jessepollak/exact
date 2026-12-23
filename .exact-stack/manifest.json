@@ -1,7 +1,7 @@
 {
   "version": 1,
   "upstreamRepo": "expo/exact",
-  "base": "57ba4e4df2f4f1368a71f810646e5a088d6112e3",
+  "base": "4ddfb767aaae31739a14557948b4c83542a26552",
   "stackRef": "roots/main-ab16457ea9",
   "patches": [
     {
@@ -9,7 +9,7 @@
       "title": "Mount the tab controller in place of a paint-free route column",
       "issue": 7741,
       "commits": [
-        "687a8c19c40cd975df16611561a6bb97f020e6a1"
+        "494f5a44c2e48adb93cca1496d155012ae017848"
       ],
       "verify": null,
       "note": "Matches expo/exact#7741 (TabBarHost mounts above later scene siblings when route column is paint-free); distinct from #8338."
@@ -19,7 +19,7 @@
       "title": "Allow gated input type=file through macOS admission",
       "issue": 7749,
       "commits": [
-        "dee6513fdacce595720dea8e225247b3bf424816"
+        "1a56446cd8107b6594e6ae436ba0b2f15bafca2f"
       ],
       "verify": null,
       "note": null
@@ -29,7 +29,7 @@
       "title": "Clear accessibilityElementsHidden when inert flips false",
       "issue": 8823,
       "commits": [
-        "19069e8ab627b441f7ad2c6e2a24ba4353f50688"
+        "8ca0f6e6877ebed6336307263442ddadc88937a9"
       ],
       "verify": null,
       "note": null
@@ -39,17 +39,7 @@
       "title": "Withhold macOS toolbar on pushed routes with navigationBar=none",
       "issue": 8826,
       "commits": [
-        "31e085562b98745474e182c34b715662721cdb52"
-      ],
-      "verify": null,
-      "note": null
-    },
-    {
-      "id": "plan-bytecode-hot-page-cache",
-      "title": "Retain up to 1 MiB of decompressed bytecode pages",
-      "issue": 8828,
-      "commits": [
-        "825452a75a93da44e5fdab349ade3770c24c06df"
+        "7d85d3559edc3bb2c4e18d2beb2eee8e017d4e0a"
       ],
       "verify": null,
       "note": null
@@ -59,28 +49,18 @@
       "title": "Report where a layout pan started",
       "issue": 8309,
       "commits": [
-        "27a78d9995bf186bb9bd57388be5384e57dbff7d",
-        "125b140ea26b8b0f635e26852b9aae1c85b977a3"
+        "5cd4942c87c192311b9fdda5cecfb747256519df",
+        "cb63dfc4734f5414b49d34644e48127a41f90d88"
       ],
       "verify": null,
       "note": "Second commit is the AppKit MacPointerInput.Contact compile fix for the first."
-    },
-    {
-      "id": "web-static-memo-budget",
-      "title": "Memoize region subjects and budget id_text/finite probes in static web",
-      "issue": 8873,
-      "commits": [
-        "0274b79e23926dbd2c4f125919f6967afc4a8904"
-      ],
-      "verify": null,
-      "note": null
     },
     {
       "id": "macos-control-first-mouse",
       "title": "Accept the first mouse on a macOS control in an inactive window",
       "issue": null,
       "commits": [
-        "6d7695c97725dc83fcf95dd6120bfbd61d92d31d"
+        "9037ded9a2b3d2b8ce28220a9e2f2f3f0af7f3f6"
       ],
       "verify": null,
       "note": "SceneControlView.acceptsFirstMouse for enabled controls in inactive windows; unfiled upstream."
@@ -90,9 +70,9 @@
       "title": "Fix outline-none macOS field editor clip, editing position, and secure caret visibility",
       "issue": null,
       "commits": [
-        "3ae0973d67a7d1b00fb2e44b8d604d53db771f24",
-        "6e8a89cbfbf246fd082f88ae5d23b757668fdeb4",
-        "64fcae2158f601fcaf755d18d5bb7d34be11b122"
+        "8fef8c73e0c272da205662448ae30830d1af05ba",
+        "9e1f5074f124490b7e697c4817515980f098b017",
+        "a348eae1fc2166ba7610cb862c12a3ffec9ca9bf"
       ],
       "verify": null,
       "note": "Landed on roots/main-ab16457ea9 (c479e1); unfiled upstream."
@@ -102,9 +82,9 @@
       "title": "Release active macOS text fields on blank or glyph-gap presses including dialog sheets",
       "issue": null,
       "commits": [
-        "d5a60c1e98ddc4882ca276da01c35b59530afe86",
-        "c83c8d48ec167cc92278a0a454205ae307094aee",
-        "63b7fead4d5fb58186c61aa4f5a6e8cd55842f08"
+        "0779046b5704e58c6d798e015501e4b6b76265ab",
+        "ebfd328c3598dd35e5529aaa088d2afac41e24f7",
+        "5d885c8a01f7d190cbf98fc602f2e06ae541eac6"
       ],
       "verify": null,
       "note": "Landed on roots/main-ab16457ea9 (fab4a2); unfiled upstream."
@@ -114,7 +94,7 @@
       "title": "Admit paste= on iOS without delivering it",
       "issue": null,
       "commits": [
-        "9c7b9aaae9c4f736a63c765b004e1c2e2ded3d56"
+        "818e9c793c665d44c830b4749b0e91fb53909538"
       ],
       "verify": null,
       "note": "Upstream #8825 covers macOS only and refuses paste= on iOS; unfiled upstream."

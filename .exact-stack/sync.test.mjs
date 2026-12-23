@@ -49,20 +49,20 @@ function worktreeCount(dir) {
     .stdout.split('\n').filter((l) => l.startsWith('worktree ')).length;
 }
 
-test('live manifest parses and validates with 11 patches and 16 commits from roots/main-ab16457ea9', () => {
+test('live manifest parses and validates with 9 patches and 14 commits from roots/main-ab16457ea9', () => {
   const manifest = loadManifest(path.join(HERE, 'manifest.json'));
   assert.equal(manifest.version, 1);
   assert.equal(manifest.upstreamRepo, 'expo/exact');
-  assert.equal(manifest.patches.length, 11);
+  assert.equal(manifest.patches.length, 9);
   const commitTotal = manifest.patches.reduce((n, p) => n + p.commits.length, 0);
-  assert.equal(commitTotal, 16);
+  assert.equal(commitTotal, 14);
   const pan = manifest.patches.find((p) => p.issue === 8309);
-  assert.ok(pan.commits.some((c) => c.startsWith('125b140ea2')));
-  assert.ok(manifest.patches.some((p) => p.commits.some((c) => c.startsWith('6d7695c977'))));
+  assert.ok(pan.commits.some((c) => c.startsWith('cb63dfc473')));
+  assert.ok(manifest.patches.some((p) => p.commits.some((c) => c.startsWith('9037ded9a2'))));
   const clip = manifest.patches.find((p) => p.id === 'macos-outline-none-field-clip');
-  assert.deepEqual(clip.commits.map((c) => c.slice(0, 10)), ['3ae0973d67', '6e8a89cbfb', '64fcae2158']);
+  assert.deepEqual(clip.commits.map((c) => c.slice(0, 10)), ['8fef8c73e0', '9e1f5074f1', 'a348eae1fc']);
   const blank = manifest.patches.find((p) => p.id === 'macos-blank-press-field-release');
-  assert.deepEqual(blank.commits.map((c) => c.slice(0, 10)), ['d5a60c1e98', 'c83c8d48ec', '63b7fead4d']);
+  assert.deepEqual(blank.commits.map((c) => c.slice(0, 10)), ['0779046b57', 'ebfd328c35', '5d885c8a01']);
   for (const p of manifest.patches) {
     assert.equal(p.verify, null);
   }
