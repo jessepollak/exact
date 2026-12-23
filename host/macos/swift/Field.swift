@@ -151,14 +151,14 @@ extension NSTextField {
     }
     // Without a focus ring, AppKit insets the editor and offsets the clip by the ring's
     // margin, which shifts and crops the text. Remove the margin but keep the scroll offset:
-    // long text scrolls horizontally, and a secure field wraps it and scrolls by line.
+    // long text scrolls horizontally, and a secure field wraps it and scrolls vertically.
     let old = editor.frame
     let scrollX = max(0, clip.bounds.minX - old.minX)
-    let lines = rect.height > 0 ? ((clip.bounds.minY - old.minY) / rect.height).rounded() : 0
+    let lineTop = (editor as? NSTextView)?.macSelectedLineTop(near: clip.bounds.minY - old.minY)
     let size = NSSize(
       width: old.width > clip.frame.width + 0.5 ? max(rect.width, old.width) : rect.width,
       height: old.height > clip.frame.height + 0.5 ? max(rect.height, old.height) : rect.height)
-    let scrollY = min(max(0, lines * rect.height), size.height - rect.height)
+    let scrollY = min(max(0, lineTop ?? 0), size.height - rect.height)
     if clip.frame != rect { clip.frame = rect }
     let frame = NSRect(origin: rect.origin, size: size)
     if editor.frame != frame { editor.frame = frame }
@@ -635,6 +635,26 @@ class SceneTextAreaView: NSTextView {
 }
 
 extension NSTextView {
+  /// The top of the line at the end of the selection nearest `y`, or nil under TextKit 2, where
+  /// a field keeps one line. AppKit scrolls up to a line's bottom and down to its top, so in a
+  /// field shorter than a line the scroll offset alone does not identify the line.
+  fileprivate func macSelectedLineTop(near y: CGFloat) -> CGFloat? {
+    // Reading `layoutManager` would switch a TextKit 2 editor to TextKit 1.
+    guard textLayoutManager == nil, let layout = layoutManager, layout.numberOfGlyphs > 0
+    else { return nil }
+    let selection = selectedRange()
+    // A caret at a soft wrap belongs to the line above when its affinity is upstream.
+    let last =
+      selection.length > 0 || selectionAffinity == .upstream
+      ? NSMaxRange(selection) - 1 : selection.location
+    let first = selection.length > 0 ? selection.location : last
+    let tops = [first, last].map { index in
+      let glyph = min(layout.glyphIndexForCharacter(at: max(0, index)), layout.numberOfGlyphs - 1)
+      return layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+    }
+    return tops.min { abs($0 - y) < abs($1 - y) }
+  }
+
   fileprivate var utf16TextLength: Int {
     (textContentStorage?.textStorage ?? textStorage)?.length ?? string.utf16.count
   }

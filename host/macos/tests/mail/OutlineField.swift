@@ -1,5 +1,6 @@
 struct MacFieldHints {
   let correctionOff, substitutionsOff, spellingOff: UInt32
+  let paste: UInt8 = 0
 }
 struct ExactSceneFieldHints { let content: UInt32 }
 enum SnapshotTable { case fieldhints }
@@ -25,6 +26,7 @@ struct MacBorderLayers {
   func readsField(_ id: UInt32) -> Bool { true }
   func prepareFieldTraversal(_ command: Selector, editor: NSTextView) {}
   func deliverFieldSubmit(nodeId: UInt32) {}
+  func deliverFieldPaste(nodeId: UInt32) -> Bool { false }
 }
 
 NSApplication.shared.setActivationPolicy(.prohibited)
@@ -41,6 +43,8 @@ struct Step {
   let name: String
   /// Where long text rests after the step. Short text always rests at the start.
   let long: Offset
+  /// Where wrapped secure text rests, when that differs.
+  var wrapped: Offset? = nil
   let run: @MainActor (NSTextView) -> Void
 }
 
@@ -61,9 +65,13 @@ let steps = [
     $0.insertText("g", replacementRange: $0.selectedRange())
   },
   Step(name: "delete", long: .scrolled) { $0.deleteBackward(nil) },
+  Step(name: "select to start", long: .start) {
+    $0.moveToBeginningOfDocumentAndModifySelection(nil)
+  },
   Step(name: "move to start", long: .start) {
     $0.moveToBeginningOfDocument(nil)
   },
+  Step(name: "move to line end", long: .scrolled, wrapped: .start) { $0.moveToEndOfLine(nil) },
   Step(name: "replace all", long: .scrolled) {
     let text = $0.string
     $0.insertText(text, replacementRange: NSRange(location: 0, length: text.utf16.count))
@@ -84,7 +92,10 @@ let kinds: [(name: String, make: @MainActor () -> NSTextField)] = [
   ("recipients", { SceneRecipientField.mount(7, in: host).0 as! NSTextField }),
 ]
 
-for kind in kinds {
+// The second padding leaves less than a line of height.
+let paddings: [(top: CGFloat, bottom: CGFloat)] = [(2, 2), (8, 12)]
+
+for (kind, padding) in kinds.flatMap({ kind in paddings.map { (kind, $0) } }) {
   for (long, text) in [(false, "gyp"), (true, String(repeating: "gyp ", count: 30))] {
     // AppKit does not scroll a token field to long unfinished text.
     if long && kind.name == "recipients" { continue }
@@ -95,7 +106,7 @@ for kind in kinds {
     field.isBordered = false
     field.focusRingType = .none
     let cell = field.cell as! any MacInsetCell
-    cell.edges = NSEdgeInsets(top: 2, left: 10, bottom: 2, right: 4)
+    cell.edges = NSEdgeInsets(top: padding.top, left: 10, bottom: padding.bottom, right: 4)
     window.contentView!.addSubview(field)
     settle()
     precondition(window.makeFirstResponder(field))
@@ -107,7 +118,7 @@ for kind in kinds {
       let selection = editor.selectedRange()
       let marked = editor.hasMarkedText()
       settle()
-      let stage = "\(kind.name), \(long ? "long" : "short"), \(step.name)"
+      let stage = "\(kind.name), top \(padding.top), \(long ? "long" : "short"), \(step.name)"
       let clip = editor.superview as! NSClipView
       let rect = cell.contentRect(field.bounds)
       let visible = editor.visibleRect
@@ -116,9 +127,9 @@ for kind in kinds {
       precondition(
         clip.bounds.origin == NSPoint(x: rect.minX + visible.minX, y: rect.minY + visible.minY),
         "\(stage): clip origin \(clip.bounds.origin) for \(visible) in \(rect)")
-      let scrolled = long && step.long == .scrolled
       // Secure input wraps long text and scrolls it by line.
       let wraps = kind.name == "secure"
+      let scrolled = long && (wraps ? step.wrapped ?? step.long : step.long) == .scrolled
       precondition(
         scrolled && !wraps ? visible.minX > 0 : visible.minX == 0, "\(stage): x \(visible.minX)")
       precondition(
