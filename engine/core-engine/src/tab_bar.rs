@@ -354,7 +354,8 @@ fn publish(
             | (u32::from(tab.disabled) << 1)
             | (u32::from(tab.is_search) << 2)
             | (u32::from(tab.untitled) << 3)
-            | (u32::from(tab.inert) << 4);
+            | (u32::from(tab.inert) << 4)
+            | (u32::from(tab.has_menu) << 5);
         let spec = encode_tab_spec(&tab.title, &tab.symbol, &tab.badge);
         insert(
             &mut tables.sides,
@@ -396,6 +397,7 @@ struct TabSpec {
     selected: bool,
     disabled: bool,
     is_search: bool,
+    has_menu: bool,
     untitled: bool,
     inert: bool,
     #[cfg(exact_tab_images)]
@@ -440,6 +442,11 @@ fn collect_tabs(
             }))
         });
 
+        let has_menu = matches!(
+            prop(PropId::AccessibilityHasPopup),
+            Some(Value::Str(s)) if s.with_str(|w| w.eq_ignore_ascii_case("menu"))
+        );
+
         #[cfg(exact_tab_images)]
         let mut image = None;
         let (title, symbol, badge, untitled) = extract_tab_parts(
@@ -459,6 +466,7 @@ fn collect_tabs(
             selected,
             disabled,
             is_search,
+            has_menu,
             untitled,
             inert: inert || tables.items[*item_index.get(&cid)?].node.flags & AUTHOREDINERT != 0,
             #[cfg(exact_tab_images)]
