@@ -117,6 +117,30 @@
       ],
       "verify": null,
       "note": "SceneControlView.acceptsFirstMouse for enabled controls in inactive windows; unfiled upstream."
+    },
+    {
+      "id": "macos-outline-none-field-clip",
+      "title": "Fix outline-none macOS field editor clip, editing position, and secure caret visibility",
+      "issue": null,
+      "commits": [
+        "66919b32a07070f6a0a28e530f7b1d3b8b5999e6",
+        "0bcdcd74666b07d409b19dbb199801f716859f3c",
+        "26d3a5f0576e6a45ba487569bacfc7fef75c952d"
+      ],
+      "verify": null,
+      "note": "Landed on roots/main-ab16457ea9 (c479e1); unfiled upstream."
+    },
+    {
+      "id": "macos-blank-press-field-release",
+      "title": "Release active macOS text fields on blank or glyph-gap presses including dialog sheets",
+      "issue": null,
+      "commits": [
+        "fa01529bfcc6d351bb7fc2d659cb25f3af515b25",
+        "7c612b198ff3c9f2ad43c8153f91552d69d4de1c",
+        "6aeef9103ac8469f031c311310c669edf73d913e"
+      ],
+      "verify": null,
+      "note": "Landed on roots/main-ab16457ea9 (fab4a2); unfiled upstream."
     }
   ]
 }

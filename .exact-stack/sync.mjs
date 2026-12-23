@@ -22,7 +22,7 @@ export function runGit(args, { cwd, allowFailure = false, input } = {}) {
 }
 
 function getVerifyCmd(patch) {
-  if (patch.verify !== undefined && patch.verify !== null) return patch.verify;
+  if (Object.hasOwn(patch, 'verify')) return patch.verify ?? null;
   if (patch.testCmd !== undefined && patch.testCmd !== null) return patch.testCmd;
   return null;
 }
@@ -137,8 +137,8 @@ function batchLookupViaGraphql(repo, issueNumbers) {
 
 function defaultTestRunner(cmd, cwd) {
   const res = spawnSync('sh', ['-c', cmd], { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
-  if (res.error) return { ok: false, code: -1, output: res.error.message };
-  return { ok: res.status === 0, code: res.status, output: (res.stdout || '') + (res.stderr || '') };
+  if (res.error) return { ok: false, code: -1, signal: null, spawnError: true, output: res.error.message };
+  return { ok: res.status === 0, code: res.status, signal: res.signal || null, spawnError: false, output: (res.stdout || '') + (res.stderr || '') };
 }
 
 function resolveIssueStates(manifest, issueLookup, { tolerateErrors = false } = {}) {
@@ -199,6 +199,12 @@ function assertRefUpdatable(repoRoot, ref) {
   }
   runGit(['check-ref-format', ref], { cwd: repoRoot });
   const normalized = ref.startsWith('refs/') ? ref : 'refs/heads/' + ref;
+  for (const candidate of new Set([ref, normalized])) {
+    const sym = runGit(['symbolic-ref', '-q', candidate], { cwd: repoRoot, allowFailure: true });
+    if (sym.ok) {
+      throw new Error('Refusing to update symbolic ref "' + ref + '" (-> ' + sym.stdout.trim() + ')');
+    }
+  }
   if (PROTECTED_REFS.has(ref) || PROTECTED_REFS.has(normalized)) {
     throw new Error('Refusing to update protected ref "' + ref + '"');
   }
@@ -225,10 +231,23 @@ function assertPinTargetWritable(outPath) {
   }
 }
 
+function isWorktreeRegistered(repoRoot, wtRoot, wtDir) {
+  const list = runGit(['worktree', 'list', '--porcelain'], { cwd: repoRoot, allowFailure: true });
+  if (!list.ok) return false;
+  const targets = new Set([wtDir, path.resolve(wtDir)]);
+  if (fs.existsSync(wtRoot)) {
+    targets.add(path.join(fs.realpathSync(wtRoot), path.basename(wtDir)));
+  }
+  return parseWorktrees(list.stdout).some((wt) => targets.has(wt.path) || targets.has(path.resolve(wt.path)));
+}
+
 function removeTempWorktree(repoRoot, wtRoot, wtDir, wasAdded) {
   const errors = [];
-  if (wasAdded) {
-    runGit(['cherry-pick', '--abort'], { cwd: wtDir, allowFailure: true });
+  const registered = wasAdded || isWorktreeRegistered(repoRoot, wtRoot, wtDir);
+  if (registered) {
+    if (fs.existsSync(wtDir)) {
+      runGit(['cherry-pick', '--abort'], { cwd: wtDir, allowFailure: true });
+    }
     const rm = runGit(['worktree', 'remove', '--force', wtDir], { cwd: repoRoot, allowFailure: true });
     if (!rm.ok) {
       errors.push('git worktree remove --force ' + wtDir + ' failed: ' + (rm.stderr || rm.stdout).trim());
@@ -363,8 +382,19 @@ export function syncStack({
         continue;
       }
       const unpatchedRes = testRunner(verifyCmd, ensureUnpatchedWorktree());
-      if (unpatchedRes.ok) {
-        retainedClosedUnverified.push({ id: patch.id, issue: patch.issue, testCmd: verifyCmd, reason: 'non-discriminating' });
+      const invalidNegativeControl = unpatchedRes.ok
+        || unpatchedRes.spawnError === true
+        || unpatchedRes.code === 126
+        || unpatchedRes.code === 127
+        || unpatchedRes.code === null
+        || unpatchedRes.code < 0;
+      if (invalidNegativeControl) {
+        retainedClosedUnverified.push({
+          id: patch.id,
+          issue: patch.issue,
+          testCmd: verifyCmd,
+          reason: unpatchedRes.ok ? 'non-discriminating' : 'broken-verifier',
+        });
         kept.push({ patch, reason: 'closed-unverified' });
         continue;
       }
@@ -456,7 +486,7 @@ export function syncStack({
           }
           if (updateRef) {
             assertRefUpdatable(repoRoot, updateRef);
-            runGit(['update-ref', updateRef, headSha, expectedOldOid], { cwd: repoRoot });
+            runGit(['update-ref', '--no-deref', updateRef, headSha, expectedOldOid], { cwd: repoRoot });
             refUpdated = true;
           }
           if (stagedPinPath) {
@@ -470,8 +500,8 @@ export function syncStack({
           }
           if (refUpdated && updateRef) {
             const rbArgs = expectedOldOid === ZERO_OID
-              ? ['update-ref', '-d', updateRef, headSha]
-              : ['update-ref', updateRef, expectedOldOid, headSha];
+              ? ['update-ref', '--no-deref', '-d', updateRef, headSha]
+              : ['update-ref', '--no-deref', updateRef, expectedOldOid, headSha];
             const rb = runGit(rbArgs, { cwd: repoRoot, allowFailure: true });
             if (!rb.ok) {
               throw new Error(pubErr.message + ' (ref rollback also failed: ' + (rb.stderr || rb.stdout).trim() + ')');
@@ -663,30 +693,31 @@ export function getPruneReport({ repoRoot, manifestPath, base = DEFAULT_BASE, st
   const worktrees = wtEntries.map((wt, idx) => {
     const exists = fs.existsSync(wt.path);
     const realPath = exists ? fs.realpathSync(wt.path) : wt.path;
+    const missing = !exists || wt.prunable;
     let status = 'active';
     if (idx === 0 || realPath === currentTop) {
       status = 'protected';
-    } else if (!exists || wt.prunable) {
-      status = 'prunable-missing';
     } else if (wt.head && isAncestor(repoRoot, wt.head, baseSha)) {
       status = 'merged-into-base';
     } else if (wt.head && stackSha && isAncestor(repoRoot, wt.head, stackSha)) {
       status = 'superseded-by-stack';
+    } else if (missing) {
+      status = 'missing-unmerged';
     } else if (wt.head && isPatchIdCandidate(wt.head)) {
       status = 'patch-id-candidate';
     }
-    const checkDirty = exists && (status === 'merged-into-base' || status === 'superseded-by-stack' || status === 'prunable-missing');
+    const checkDirty = exists && (status === 'merged-into-base' || status === 'superseded-by-stack');
     const dirty = checkDirty
       ? runGit(['--no-optional-locks', 'status', '--porcelain'], { cwd: wt.path, allowFailure: true }).stdout.trim().length > 0
       : null;
-    return { ...wt, exists, dirty, status };
+    return { ...wt, exists, missing, dirty, status };
   });
 
   return { base, baseSha, stackRef: resolvedStackRef, stackSha, branches, worktrees };
 }
 
 export function formatPruneReport(report) {
-  const isPrunable = (s) => s === 'merged-into-base' || s === 'superseded-by-stack' || s === 'prunable-missing';
+  const isPrunable = (s) => s === 'merged-into-base' || s === 'superseded-by-stack';
   const lines = [
     'Exact stack prune report (read-only)',
     '  base     : ' + report.base + ' (' + report.baseSha.slice(0, 10) + ')',
@@ -712,12 +743,18 @@ export function formatPruneReport(report) {
   }
   const fmtWt = (w) => {
     const label = w.branch || '(detached)';
+    const missingTag = w.missing ? ', missing' : '';
     const dirtyTag = w.dirty === null ? '' : (w.dirty ? ', DIRTY' : ', clean');
-    return '  - ' + w.path + ' [' + label + ', ' + (w.head || '').slice(0, 10) + dirtyTag + '] [' + w.status + ']';
+    return '  - ' + w.path + ' [' + label + ', ' + (w.head || '').slice(0, 10) + missingTag + dirtyTag + '] [' + w.status + ']';
   };
   const prunableWts = report.worktrees.filter((w) => isPrunable(w.status));
   lines.push('', 'Prunable worktrees (ancestry-verified, ' + prunableWts.length + ' / ' + report.worktrees.length + '):');
   for (const w of prunableWts) lines.push(fmtWt(w));
+  const missingWts = report.worktrees.filter((w) => w.status === 'missing-unmerged');
+  if (missingWts.length) {
+    lines.push('', 'Missing/offline worktrees (unmerged — verify before pruning, ' + missingWts.length + '):');
+    for (const w of missingWts) lines.push(fmtWt(w));
+  }
   const candidateWts = report.worktrees.filter((w) => w.status === 'patch-id-candidate');
   if (candidateWts.length) {
     lines.push('', 'Unverified patch-id worktree candidates (manual diff review required, ' + candidateWts.length + '):');

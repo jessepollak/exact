@@ -49,16 +49,20 @@ function worktreeCount(dir) {
     .stdout.split('\n').filter((l) => l.startsWith('worktree ')).length;
 }
 
-test('live manifest parses and validates with 11 patches and 15 commits including #8309 fixup and first-mouse', () => {
+test('live manifest parses and validates with 13 patches and 21 commits from roots/main-ab16457ea9', () => {
   const manifest = loadManifest(path.join(HERE, 'manifest.json'));
   assert.equal(manifest.version, 1);
   assert.equal(manifest.upstreamRepo, 'expo/exact');
-  assert.equal(manifest.patches.length, 11);
+  assert.equal(manifest.patches.length, 13);
   const commitTotal = manifest.patches.reduce((n, p) => n + p.commits.length, 0);
-  assert.equal(commitTotal, 15);
+  assert.equal(commitTotal, 21);
   const pan = manifest.patches.find((p) => p.issue === 8309);
   assert.ok(pan.commits.some((c) => c.startsWith('1153f12ab1')));
   assert.ok(manifest.patches.some((p) => p.commits.some((c) => c.startsWith('96b4f41469'))));
+  const clip = manifest.patches.find((p) => p.id === 'macos-outline-none-field-clip');
+  assert.deepEqual(clip.commits.map((c) => c.slice(0, 10)), ['66919b32a0', '0bcdcd7466', '26d3a5f057']);
+  const blank = manifest.patches.find((p) => p.id === 'macos-blank-press-field-release');
+  assert.deepEqual(blank.commits.map((c) => c.slice(0, 10)), ['fa01529bfc', '7c612b198f', '6aeef9103a']);
   for (const p of manifest.patches) {
     assert.equal(p.verify, null);
   }
@@ -459,6 +463,149 @@ test('prune-report uses ancestry only for prunable and isolates whitespace-colli
   } finally {
     runGit(['worktree', 'remove', '--force', linkedPath], { cwd: repo, allowFailure: true });
     fs.rmSync(wtDir, { recursive: true, force: true });
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('--update-ref refuses symbolic refs pointing to protected or checked-out branches', () => {
+  const repo = makeTempRepo();
+  try {
+    const baseSha = commitFile(repo, 'base.txt', 'v1\n', 'base');
+    runGit(['checkout', '-b', 'stack'], { cwd: repo });
+    const c1 = commitFile(repo, 'feat.txt', 'feat\n', 'Feature');
+    runGit(['checkout', 'main'], { cwd: repo });
+    const mainSha = commitFile(repo, 'up.txt', 'up\n', 'Upstream');
+    runGit(['symbolic-ref', 'refs/heads/alias-main', 'refs/heads/main'], { cwd: repo });
+
+    const manifestPath = writeManifest(repo, {
+      version: 1, upstreamRepo: 'expo/exact', base: baseSha,
+      patches: [{ id: 'p1', title: 'P1', issue: 1, commits: [c1], verify: null }],
+    });
+
+    assert.throws(() => syncStack({
+      repoRoot: repo, manifestPath, base: 'main', updateRef: 'refs/heads/alias-main',
+      issueLookup: () => ({ number: 1, state: 'OPEN' }),
+    }), /symbolic ref/);
+    assert.equal(runGit(['rev-parse', 'refs/heads/main'], { cwd: repo }).stdout.trim(), mainSha);
+    assert.equal(worktreeCount(repo), 1);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('failing post-checkout hook during worktree add cleans up registered temp worktree', () => {
+  const repo = makeTempRepo();
+  try {
+    const baseSha = commitFile(repo, 'base.txt', 'v1\n', 'base');
+    const hookPath = path.join(repo, '.git', 'hooks', 'post-checkout');
+    fs.mkdirSync(path.dirname(hookPath), { recursive: true });
+    fs.writeFileSync(hookPath, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+
+    const manifestPath = writeManifest(repo, {
+      version: 1, upstreamRepo: 'expo/exact', base: baseSha, patches: [],
+    });
+
+    assert.throws(() => syncStack({
+      repoRoot: repo, manifestPath, base: 'main', dryRun: true,
+      issueLookup: () => ({ number: 1, state: 'OPEN' }),
+    }));
+    assert.equal(worktreeCount(repo), 1);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('explicit verify: null skips legacy testCmd and broken negative controls (126/127/spawnError) stay closed-unverified', () => {
+  const repo = makeTempRepo();
+  try {
+    const baseSha = commitFile(repo, 'base.txt', 'v1\n', 'base');
+    runGit(['checkout', '-b', 'stack'], { cwd: repo });
+    const cExplicitNull = commitFile(repo, 'p1.txt', '1\n', 'Patch explicit null');
+    const cExit127 = commitFile(repo, 'p2.txt', '2\n', 'Patch exit 127');
+    const cExit126 = commitFile(repo, 'p3.txt', '3\n', 'Patch exit 126');
+    const cSpawnErr = commitFile(repo, 'p4.txt', '4\n', 'Patch spawn err');
+    runGit(['checkout', 'main'], { cwd: repo });
+    const mainSha = commitFile(repo, 'up.txt', 'up\n', 'Upstream advance');
+
+    const manifestPath = writeManifest(repo, {
+      version: 1, upstreamRepo: 'expo/exact', base: baseSha,
+      patches: [
+        { id: 'explicit-null', title: 'Explicit null', issue: 401, commits: [cExplicitNull], verify: null, testCmd: 'legacy-cmd' },
+        { id: 'cmd-127', title: 'Cmd 127', issue: 402, commits: [cExit127], verify: 'cmd-127' },
+        { id: 'cmd-126', title: 'Cmd 126', issue: 403, commits: [cExit126], verify: 'cmd-126' },
+        { id: 'cmd-spawn', title: 'Cmd spawn', issue: 404, commits: [cSpawnErr], verify: 'cmd-spawn' },
+      ],
+    });
+
+    const ranCmds = [];
+    const runner = (cmd, cwd) => {
+      ranCmds.push(cmd);
+      const head = runGit(['rev-parse', 'HEAD'], { cwd }).stdout.trim();
+      if (head === mainSha) return { ok: true, code: 0, signal: null, spawnError: false, output: 'ok' };
+      if (cmd === 'cmd-127') return { ok: false, code: 127, signal: null, spawnError: false, output: 'not found' };
+      if (cmd === 'cmd-126') return { ok: false, code: 126, signal: null, spawnError: false, output: 'not executable' };
+      return { ok: false, code: -1, signal: null, spawnError: true, output: 'ENOENT' };
+    };
+
+    const res = syncStack({
+      repoRoot: repo, manifestPath, base: 'main', dryRun: true, runTests: true,
+      issueLookup: (_r, n) => ({ number: n, state: 'CLOSED' }),
+      testRunner: runner,
+    });
+
+    assert.equal(res.ok, true);
+    assert.equal(res.dropped.length, 0);
+    assert.equal(ranCmds.includes('legacy-cmd'), false);
+    assert.deepEqual(
+      res.retainedClosedUnverified.map((r) => [r.id, r.reason]),
+      [
+        ['explicit-null', 'no-verifier'],
+        ['cmd-127', 'broken-verifier'],
+        ['cmd-126', 'broken-verifier'],
+        ['cmd-spawn', 'broken-verifier'],
+      ]
+    );
+    assert.equal(res.applied.length, 4);
+    assert.equal(worktreeCount(repo), 1);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('prune-report separates missing/offline unmerged worktrees from ancestry-verified prunable worktrees', () => {
+  const repo = makeTempRepo();
+  const holder = fs.mkdtempSync(path.join(os.tmpdir(), 'exact-stack-missing-wt-'));
+  try {
+    const baseSha = commitFile(repo, 'base.txt', 'v1\n', 'base');
+    runGit(['checkout', '-b', 'unmerged-offline'], { cwd: repo });
+    const unmergedSha = commitFile(repo, 'wip.txt', 'wip\n', 'Unmerged offline work');
+    runGit(['checkout', 'main'], { cwd: repo });
+
+    const mergedMissing = path.join(holder, 'merged-missing');
+    const unmergedMissing = path.join(holder, 'unmerged-missing');
+    runGit(['worktree', 'add', '--detach', mergedMissing, baseSha], { cwd: repo });
+    runGit(['worktree', 'add', '--detach', unmergedMissing, unmergedSha], { cwd: repo });
+    fs.rmSync(mergedMissing, { recursive: true, force: true });
+    fs.rmSync(unmergedMissing, { recursive: true, force: true });
+
+    const manifestPath = writeManifest(repo, {
+      version: 1, upstreamRepo: 'expo/exact', base: baseSha, patches: [],
+    });
+
+    const rep = getPruneReport({ repoRoot: repo, manifestPath, base: 'main' });
+    const wtMerged = rep.worktrees.find((w) => w.path.endsWith('merged-missing'));
+    const wtUnmerged = rep.worktrees.find((w) => w.path.endsWith('unmerged-missing'));
+    assert.equal(wtMerged.status, 'merged-into-base');
+    assert.equal(wtMerged.missing, true);
+    assert.equal(wtUnmerged.status, 'missing-unmerged');
+    assert.equal(wtUnmerged.missing, true);
+
+    const formatted = formatPruneReport(rep);
+    assert.match(formatted, /Prunable worktrees \(ancestry-verified, 1 \//);
+    assert.match(formatted, /Missing\/offline worktrees \(unmerged — verify before pruning, 1\):/);
+    assert.match(formatted, /unmerged-missing.*\[missing-unmerged\]/);
+  } finally {
+    fs.rmSync(holder, { recursive: true, force: true });
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
