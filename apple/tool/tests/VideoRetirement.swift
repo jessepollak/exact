@@ -7,6 +7,7 @@ struct Snapshot {
   let media: ExactSceneVideoMedia
   func row(_ id: UInt32, _ table: SceneTable) -> ExactSceneVideoMedia? { media }
   func name(_ id: UInt32) -> String { "" }
+  func node(_ id: UInt32) -> (generation: UInt32, flags: UInt32)? { nil }
 }
 
 func exact_snapshot_side_text(
@@ -18,6 +19,10 @@ func stringBytes(_ read: (UnsafeMutablePointer<Int>) -> UnsafePointer<UInt8>?) -
   var snapshot: Snapshot?
   var views: [UInt32: UIView] = [:]
 }
+
+@MainActor func videoFailureHook(
+  _ host: SessionView, _ id: UInt32, _ generation: UInt32, _ source: String, _ view: SceneVideoView
+) {}
 
 extension SceneVideoView {
   private func waitFor(_ message: String, _ ready: () -> Bool) {
