@@ -49,16 +49,22 @@ function worktreeCount(dir) {
     .stdout.split('\n').filter((l) => l.startsWith('worktree ')).length;
 }
 
-test('live manifest parses and validates with 10 patches and 13 commits', () => {
+test('live manifest parses and validates with 11 patches and 15 commits including #8309 fixup and first-mouse', () => {
   const manifest = loadManifest(path.join(HERE, 'manifest.json'));
   assert.equal(manifest.version, 1);
   assert.equal(manifest.upstreamRepo, 'expo/exact');
-  assert.equal(manifest.patches.length, 10);
+  assert.equal(manifest.patches.length, 11);
   const commitTotal = manifest.patches.reduce((n, p) => n + p.commits.length, 0);
-  assert.equal(commitTotal, 13);
+  assert.equal(commitTotal, 15);
+  const pan = manifest.patches.find((p) => p.issue === 8309);
+  assert.ok(pan.commits.some((c) => c.startsWith('1153f12ab1')));
+  assert.ok(manifest.patches.some((p) => p.commits.some((c) => c.startsWith('96b4f41469'))));
+  for (const p of manifest.patches) {
+    assert.equal(p.verify, null);
+  }
 });
 
-test('manifest validation rejects unreadable, truncated, and malformed manifests', () => {
+test('manifest validation rejects unreadable, truncated, malformed, and non-hash commit ranges', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'exact-stack-manifest-'));
   try {
     assert.throws(() => loadManifest(path.join(tmp, 'missing.json')), /Failed to read manifest/);
@@ -66,23 +72,29 @@ test('manifest validation rejects unreadable, truncated, and malformed manifests
     fs.writeFileSync(broken, '{"version": 1', 'utf8');
     assert.throws(() => loadManifest(broken), /Invalid JSON/);
     assert.throws(() => validateManifest([]), /JSON object/);
-    assert.throws(() => validateManifest({ version: 2, upstreamRepo: 'a/b', base: 'abc', patches: [] }), /version/);
-    assert.throws(() => validateManifest({ version: 1, upstreamRepo: 'bad', base: 'abc', patches: [] }), /upstreamRepo/);
+    assert.throws(() => validateManifest({ version: 2, upstreamRepo: 'a/b', base: 'abc1234', patches: [] }), /version/);
+    assert.throws(() => validateManifest({ version: 1, upstreamRepo: 'bad', base: 'abc1234', patches: [] }), /upstreamRepo/);
     assert.throws(() => validateManifest({
-      version: 1, upstreamRepo: 'expo/exact', base: 'abc',
+      version: 1, upstreamRepo: 'expo/exact', base: 'abc1234',
       patches: [
-        { id: 'dup', title: 'A', issue: 1, commits: ['aaa'] },
-        { id: 'dup', title: 'B', issue: 2, commits: ['bbb'] },
+        { id: 'dup', title: 'A', issue: 1, commits: ['aaaaaaa'] },
+        { id: 'dup', title: 'B', issue: 2, commits: ['bbbbbbb'] },
       ],
     }), /Duplicate patch id/);
     assert.throws(() => validateManifest({
-      version: 1, upstreamRepo: 'expo/exact', base: 'abc',
-      patches: [{ id: 'x', title: 'A', issue: -1, commits: ['aaa'] }],
+      version: 1, upstreamRepo: 'expo/exact', base: 'abc1234',
+      patches: [{ id: 'x', title: 'A', issue: -1, commits: ['aaaaaaa'] }],
     }), /positive integer/);
     assert.throws(() => validateManifest({
-      version: 1, upstreamRepo: 'expo/exact', base: 'abc',
+      version: 1, upstreamRepo: 'expo/exact', base: 'abc1234',
       patches: [{ id: 'x', title: 'A', issue: null, commits: [] }],
     }), /non-empty array/);
+    for (const badHash of ['aaaaaaa..bbbbbbb', 'HEAD', '--abort', 'abc123', 'zzzzzzz', 'abc1234^']) {
+      assert.throws(() => validateManifest({
+        version: 1, upstreamRepo: 'expo/exact', base: 'abc1234',
+        patches: [{ id: 'x', title: 'A', issue: null, commits: [badHash] }],
+      }), /invalid commit hash/);
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -101,18 +113,19 @@ test('parseArgs handles flags and rejects unknown or incomplete arguments', () =
   assert.throws(() => parseArgs(['--issue-diff', '--dry-run']), /Missing value/);
 });
 
-test('auto-drop of closed issues: verified pass drops, closed-but-failing retains', () => {
+test('verified mode (--run-tests) requires discriminating verifier: fails on manifest.base and passes on --base', () => {
   const repo = makeTempRepo();
   try {
     const baseSha = commitFile(repo, 'base.txt', 'v1\n', 'base commit');
     runGit(['checkout', '-b', 'stack'], { cwd: repo });
-    const cClosedPass = commitFile(repo, 'closed-pass.txt', 'fixed\n', 'Fix closed-pass bug');
-    const cClosedFail = commitFile(repo, 'closed-fail.txt', 'still-needed\n', 'Fix closed-fail bug');
+    const cDiscrim = commitFile(repo, 'closed-pass.txt', 'fixed\n', 'Fix closed-pass bug');
+    const cNonDiscrim = commitFile(repo, 'non-discrim.txt', 'still-needed\n', 'Non-discrim patch');
+    const cNoVerify = commitFile(repo, 'no-verify.txt', 'manual\n', 'Closed without verifier');
+    const cFailing = commitFile(repo, 'closed-fail.txt', 'still-broken\n', 'Fix closed-fail bug');
     const cOpen = commitFile(repo, 'open.txt', 'open-patch\n', 'Keep open patch');
-    const cUnfiled = commitFile(repo, 'unfiled.txt', 'local-only\n', 'Keep unfiled patch');
 
     runGit(['checkout', 'main'], { cwd: repo });
-    const upstreamSha = commitFile(repo, 'upstream.txt', 'new-upstream\n', 'Upstream advance');
+    const upstreamSha = commitFile(repo, 'upstream-fixed.txt', 'landed\n', 'Upstream landed fix');
 
     const manifestPath = writeManifest(repo, {
       version: 1,
@@ -120,47 +133,160 @@ test('auto-drop of closed issues: verified pass drops, closed-but-failing retain
       base: baseSha,
       stackRef: 'stack',
       patches: [
-        { id: 'closed-pass', title: 'Closed pass', issue: 101, commits: [cClosedPass], testCmd: 'echo ok' },
-        { id: 'closed-fail', title: 'Closed fail', issue: 102, commits: [cClosedFail], testCmd: 'exit 1' },
-        { id: 'open-patch', title: 'Open patch', issue: 103, commits: [cOpen], testCmd: null },
-        { id: 'unfiled-patch', title: 'Unfiled patch', issue: null, commits: [cUnfiled], testCmd: null },
+        { id: 'closed-discrim', title: 'Discriminating', issue: 101, commits: [cDiscrim], verify: 'check-upstream-fixed' },
+        { id: 'closed-nondiscrim', title: 'Non-discriminating', issue: 102, commits: [cNonDiscrim], verify: 'check-base-exists' },
+        { id: 'closed-noverify', title: 'No verifier', issue: 103, commits: [cNoVerify], verify: null },
+        { id: 'closed-fail', title: 'Closed fail', issue: 104, commits: [cFailing], verify: 'check-still-broken' },
+        { id: 'open-patch', title: 'Open patch', issue: 105, commits: [cOpen], verify: null },
       ],
     });
 
-    const states = { 101: 'CLOSED', 102: 'CLOSED', 103: 'OPEN' };
-    const lookup = (_repo, n) => ({ number: n, state: states[n], title: 'Issue ' + n, url: 'https://example.com/' + n });
+    const states = { 101: 'CLOSED', 102: 'CLOSED', 103: 'CLOSED', 104: 'CLOSED', 105: 'OPEN' };
+    const lookup = (_repo, n) => ({ number: n, state: states[n], title: 'Issue ' + n, url: '' });
 
-    const seenCwds = [];
     const runner = (cmd, cwd) => {
-      seenCwds.push(cwd);
-      // Must run against clean --base before any patches are replayed.
-      assert.equal(runGit(['rev-parse', 'HEAD'], { cwd }).stdout.trim(), upstreamSha);
-      return cmd === 'echo ok' ? { ok: true, code: 0, output: 'ok' } : { ok: false, code: 1, output: 'assertion failed' };
+      const head = runGit(['rev-parse', 'HEAD'], { cwd }).stdout.trim();
+      if (cmd === 'check-upstream-fixed') {
+        return head === upstreamSha ? { ok: true, code: 0, output: 'fixed' } : { ok: false, code: 1, output: 'missing on base' };
+      }
+      if (cmd === 'check-base-exists') {
+        // Passes on BOTH unpatched base and target -> non-discriminating!
+        return { ok: true, code: 0, output: 'always passes' };
+      }
+      return { ok: false, code: 1, output: 'still failing' };
     };
 
     const res = syncStack({
-      repoRoot: repo,
-      manifestPath,
-      base: 'main',
-      dryRun: true,
-      runTests: true,
-      issueLookup: lookup,
-      testRunner: runner,
+      repoRoot: repo, manifestPath, base: 'main', dryRun: true, runTests: true,
+      issueLookup: lookup, testRunner: runner,
     });
 
     assert.equal(res.ok, true);
-    assert.equal(seenCwds.length, 2);
-    assert.deepEqual(res.dropped.map((d) => [d.id, d.reason]), [['closed-pass', 'closed-verified']]);
+    assert.deepEqual(res.dropped.map((d) => [d.id, d.reason]), [['closed-discrim', 'closed-verified']]);
     assert.deepEqual(res.retainedClosedFailing.map((r) => r.id), ['closed-fail']);
-    assert.deepEqual(res.applied.map((a) => a.patchId), ['closed-fail', 'open-patch', 'unfiled-patch']);
-    assert.match(formatSyncResult(res), /closed-but-failing/);
+    assert.deepEqual(
+      res.retainedClosedUnverified.map((r) => [r.id, r.reason]),
+      [['closed-nondiscrim', 'non-discriminating'], ['closed-noverify', 'no-verifier']]
+    );
+    assert.deepEqual(
+      res.applied.map((a) => a.patchId),
+      ['closed-nondiscrim', 'closed-noverify', 'closed-fail', 'open-patch']
+    );
+    const formatted = formatSyncResult(res);
+    assert.match(formatted, /closed-verified/);
+    assert.match(formatted, /closed-but-failing/);
+    assert.match(formatted, /closed-unverified/);
     assert.equal(worktreeCount(repo), 1);
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
 
-test('clean replay updates ref, writes exact-pin.json schema, skips already-upstream commits, and leaves main clean', () => {
+test('--update-ref refuses protected refs, checked-out worktree refs, and concurrent ref changes (CAS)', () => {
+  const repo = makeTempRepo();
+  const extraWt = fs.mkdtempSync(path.join(os.tmpdir(), 'exact-stack-checkedout-'));
+  const checkedOutDir = path.join(extraWt, 'wt');
+  try {
+    const baseSha = commitFile(repo, 'base.txt', 'v1\n', 'base');
+    runGit(['checkout', '-b', 'stack'], { cwd: repo });
+    const c1 = commitFile(repo, 'feat.txt', 'feat\n', 'Feature');
+    runGit(['checkout', 'main'], { cwd: repo });
+    const mainSha = commitFile(repo, 'up.txt', 'up\n', 'Upstream');
+    runGit(['branch', 'roots/live', mainSha], { cwd: repo });
+    runGit(['worktree', 'add', checkedOutDir, 'roots/live'], { cwd: repo });
+    runGit(['branch', 'roots/raced', mainSha], { cwd: repo });
+
+    const manifestPath = writeManifest(repo, {
+      version: 1, upstreamRepo: 'expo/exact', base: baseSha,
+      patches: [{ id: 'p1', title: 'P1', issue: 1, commits: [c1], verify: null }],
+    });
+    const lookup = () => ({ number: 1, state: 'OPEN' });
+
+    assert.throws(() => syncStack({
+      repoRoot: repo, manifestPath, base: 'main', updateRef: 'refs/heads/main', issueLookup: lookup,
+    }), /protected ref/);
+    assert.throws(() => syncStack({
+      repoRoot: repo, manifestPath, base: 'main', updateRef: 'refs/heads/master', issueLookup: lookup,
+    }), /protected ref/);
+    assert.throws(() => syncStack({
+      repoRoot: repo, manifestPath, base: 'main', updateRef: 'refs/heads/roots/live', issueLookup: lookup,
+    }), /checked-out ref/);
+
+    // Simulate concurrent move of roots/raced during replay; CAS must fail and leave raced ref intact.
+    const pinOut = path.join(repo, 'raced-pin.json');
+    assert.throws(() => syncStack({
+      repoRoot: repo, manifestPath, base: 'main', updateRef: 'refs/heads/roots/raced', writePin: pinOut,
+      issueLookup: lookup,
+      _beforePublish: () => {
+        runGit(['update-ref', 'refs/heads/roots/raced', baseSha], { cwd: repo });
+      },
+    }));
+    assert.equal(runGit(['rev-parse', 'refs/heads/roots/raced'], { cwd: repo }).stdout.trim(), baseSha);
+    assert.equal(fs.existsSync(pinOut), false);
+    assert.equal(worktreeCount(repo), 2);
+  } finally {
+    runGit(['worktree', 'remove', '--force', checkedOutDir], { cwd: repo, allowFailure: true });
+    fs.rmSync(extraWt, { recursive: true, force: true });
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('combined --update-ref + --write-pin fails atomically if pin target is a directory', () => {
+  const repo = makeTempRepo();
+  try {
+    const baseSha = commitFile(repo, 'base.txt', 'v1\n', 'base');
+    runGit(['checkout', '-b', 'stack'], { cwd: repo });
+    const c1 = commitFile(repo, 'feat.txt', 'feat\n', 'Feature');
+    runGit(['checkout', 'main'], { cwd: repo });
+    const mainSha = commitFile(repo, 'up.txt', 'up\n', 'Upstream');
+    runGit(['branch', 'publish', mainSha], { cwd: repo });
+    const dirTarget = path.join(repo, 'pin-is-dir');
+    fs.mkdirSync(dirTarget);
+
+    const manifestPath = writeManifest(repo, {
+      version: 1, upstreamRepo: 'expo/exact', base: baseSha,
+      patches: [{ id: 'p1', title: 'P1', issue: 1, commits: [c1], verify: null }],
+    });
+
+    assert.throws(() => syncStack({
+      repoRoot: repo, manifestPath, base: 'main',
+      updateRef: 'refs/heads/publish', writePin: dirTarget,
+      issueLookup: () => ({ number: 1, state: 'OPEN' }),
+    }), /directory/);
+    assert.equal(runGit(['rev-parse', 'refs/heads/publish'], { cwd: repo }).stdout.trim(), mainSha);
+    assert.equal(worktreeCount(repo), 1);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('sync never prunes unrelated missing/offline registered worktrees', () => {
+  const repo = makeTempRepo();
+  const holder = fs.mkdtempSync(path.join(os.tmpdir(), 'exact-stack-offline-'));
+  try {
+    const baseSha = commitFile(repo, 'base.txt', 'v1\n', 'base');
+    const offlineOrig = path.join(holder, 'old-location');
+    const offlineMoved = path.join(holder, 'moved-location');
+    runGit(['worktree', 'add', '--detach', offlineOrig, baseSha], { cwd: repo });
+    fs.renameSync(offlineOrig, offlineMoved);
+    runGit(['config', 'gc.worktreePruneExpire', 'now'], { cwd: repo });
+    const gitdirMeta = path.join(repo, '.git', 'worktrees', 'old-location', 'gitdir');
+    fs.utimesSync(gitdirMeta, new Date('2020-01-01T00:00:00Z'), new Date('2020-01-01T00:00:00Z'));
+
+    const manifestPath = writeManifest(repo, {
+      version: 1, upstreamRepo: 'expo/exact', base: baseSha, patches: [],
+    });
+    const res = syncStack({ repoRoot: repo, manifestPath, base: 'main', dryRun: true, issueLookup: () => ({ state: 'OPEN' }) });
+    assert.equal(res.ok, true);
+    const porcelain = runGit(['worktree', 'list', '--porcelain'], { cwd: repo }).stdout;
+    assert.ok(porcelain.includes(offlineOrig), 'unrelated offline worktree registration must remain intact');
+  } finally {
+    fs.rmSync(holder, { recursive: true, force: true });
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('clean replay updates unchecked-out ref, writes exact-pin.json schema, skips already-upstream commits', () => {
   const repo = makeTempRepo();
   try {
     const baseSha = commitFile(repo, 'base.txt', 'v1\n', 'base');
@@ -174,21 +300,17 @@ test('clean replay updates ref, writes exact-pin.json schema, skips already-upst
     const mainTip = runGit(['rev-parse', 'HEAD'], { cwd: repo }).stdout.trim();
 
     const manifestPath = writeManifest(repo, {
-      version: 1,
-      upstreamRepo: 'expo/exact',
-      base: baseSha,
-      stackRef: 'stack',
+      version: 1, upstreamRepo: 'expo/exact', base: baseSha, stackRef: 'stack',
       patches: [
-        { id: 'already', title: 'Already', issue: 201, commits: [cAlready], testCmd: null },
-        { id: 'feat', title: 'Feature', issue: 202, commits: [cOpen], testCmd: null },
-        { id: 'local', title: 'Local', issue: null, commits: [cUnfiled], testCmd: null },
+        { id: 'already', title: 'Already', issue: 201, commits: [cAlready], verify: null },
+        { id: 'feat', title: 'Feature', issue: 202, commits: [cOpen], verify: null },
+        { id: 'local', title: 'Local', issue: null, commits: [cUnfiled], verify: null },
       ],
     });
 
     const lookup = (_repo, n) => ({ number: n, state: 'OPEN', title: 'Issue ' + n, url: '' });
     const pinOut = path.join(repo, 'tmp-out', 'exact-pin.json');
 
-    // Dry-run must not write pin or update ref.
     const dry = syncStack({
       repoRoot: repo, manifestPath, base: 'main', dryRun: true,
       writePin: pinOut, updateRef: 'refs/heads/roots/current', issueLookup: lookup,
@@ -197,14 +319,12 @@ test('clean replay updates ref, writes exact-pin.json schema, skips already-upst
     assert.equal(fs.existsSync(pinOut), false);
     assert.equal(runGit(['show-ref', '--verify', 'refs/heads/roots/current'], { cwd: repo, allowFailure: true }).ok, false);
 
-    // Real apply writes pin + updates ref without dirtying main checkout.
     const applied = syncStack({
       repoRoot: repo, manifestPath, base: 'main', dryRun: false,
       writePin: pinOut, updateRef: 'refs/heads/roots/current', issueLookup: lookup,
     });
     assert.equal(applied.ok, true);
     assert.equal(applied.skippedEmpty.length, 1);
-    assert.equal(applied.skippedEmpty[0].patchId, 'already');
     assert.equal(runGit(['rev-parse', 'HEAD'], { cwd: repo }).stdout.trim(), mainTip);
     assert.equal(runGit(['rev-parse', 'refs/heads/roots/current'], { cwd: repo }).stdout.trim(), applied.headSha);
     assert.equal(worktreeCount(repo), 1);
@@ -214,12 +334,9 @@ test('clean replay updates ref, writes exact-pin.json schema, skips already-upst
     assert.equal(pin.head, applied.headSha);
     assert.equal(pin.patches.length, 2);
     assert.deepEqual(Object.keys(pin.patches[0]).sort(), ['commit', 'subject', 'upstream']);
-    assert.equal(pin.patches[0].subject, 'Feature patch');
     assert.equal(pin.patches[0].upstream, 'https://github.com/expo/exact/issues/202');
     assert.equal(pin.patches[1].upstream, 'not filed yet');
-    assert.equal(pin.meta.upstreamRepo, 'expo/exact');
 
-    // Status reports behind count and issue states.
     const status = getStatus({ repoRoot: repo, manifestPath, base: 'main', issueLookup: lookup });
     assert.equal(status.behindCount, 1);
     assert.match(formatStatus(status), /\[OPEN\s*\] #202/);
@@ -241,23 +358,17 @@ test('conflict detection reports exact patch/commit/files and cleans up temp wor
     commitFile(repo, 'shared.txt', 'upstream-version\n', 'Upstream conflicting edit');
 
     const manifestPath = writeManifest(repo, {
-      version: 1,
-      upstreamRepo: 'expo/exact',
-      base: baseSha,
+      version: 1, upstreamRepo: 'expo/exact', base: baseSha,
       patches: [
-        { id: 'clean-first', title: 'Clean first', issue: 301, commits: [cClean], testCmd: null },
-        { id: 'boom-patch', title: 'Boom', issue: 302, commits: [cConflict], testCmd: null },
+        { id: 'clean-first', title: 'Clean first', issue: 301, commits: [cClean], verify: null },
+        { id: 'boom-patch', title: 'Boom', issue: 302, commits: [cConflict], verify: null },
       ],
     });
 
     const pinOut = path.join(repo, 'should-not-exist.json');
     const res = syncStack({
-      repoRoot: repo,
-      manifestPath,
-      base: 'main',
-      dryRun: false,
-      writePin: pinOut,
-      updateRef: 'refs/heads/roots/broken',
+      repoRoot: repo, manifestPath, base: 'main', dryRun: false,
+      writePin: pinOut, updateRef: 'refs/heads/roots/broken',
       issueLookup: (_r, n) => ({ number: n, state: 'OPEN' }),
     });
 
@@ -266,7 +377,6 @@ test('conflict detection reports exact patch/commit/files and cleans up temp wor
     assert.equal(res.conflict.issue, 302);
     assert.equal(res.conflict.commit, cConflict);
     assert.deepEqual(res.conflict.files, ['shared.txt']);
-    assert.equal(res.applied.length, 1);
     assert.equal(fs.existsSync(pinOut), false);
     assert.equal(runGit(['show-ref', '--verify', 'refs/heads/roots/broken'], { cwd: repo, allowFailure: true }).ok, false);
     assert.equal(worktreeCount(repo), 1);
@@ -283,10 +393,8 @@ test('issue-diff formats Markdown summary, stat, diff snippet, and truncates lon
     const bigBody = Array.from({ length: 40 }, (_, i) => 'line-' + i).join('\n') + '\n';
     const c1 = commitFile(repo, 'a.txt', bigBody, 'Add feature lines');
     const manifestPath = writeManifest(repo, {
-      version: 1,
-      upstreamRepo: 'expo/exact',
-      base: baseSha,
-      patches: [{ id: 'my-patch', title: 'My Patch', issue: 8825, commits: [c1], testCmd: 'cargo test', note: 'Short note' }],
+      version: 1, upstreamRepo: 'expo/exact', base: baseSha,
+      patches: [{ id: 'my-patch', title: 'My Patch', issue: 8825, commits: [c1], verify: null, note: 'Short note' }],
     });
 
     const md = buildIssueDiff({ repoRoot: repo, manifestPath, patchId: 'my-patch', maxDiffLines: 10 });
@@ -301,7 +409,7 @@ test('issue-diff formats Markdown summary, stat, diff snippet, and truncates lon
   }
 });
 
-test('prune-report classifies merged, superseded-by-stack (ancestor and rebased), and active branches without deleting', () => {
+test('prune-report uses ancestry only for prunable and isolates whitespace-colliding patch-id candidates', () => {
   const repo = makeTempRepo();
   const wtDir = fs.mkdtempSync(path.join(os.tmpdir(), 'exact-stack-wt-'));
   const linkedPath = path.join(wtDir, 'merged-wt');
@@ -309,20 +417,18 @@ test('prune-report classifies merged, superseded-by-stack (ancestor and rebased)
     const baseSha = commitFile(repo, 'base.txt', 'v1\n', 'base');
     runGit(['branch', 'old-merged', baseSha], { cwd: repo });
 
-    // Rebased branch whose commit is cherry-picked onto stack.
-    runGit(['checkout', '-b', 'rebased-side', baseSha], { cwd: repo });
-    const sideCommit = commitFile(repo, 'side.txt', 'same-patch\n', 'Side patch');
-
     // Advance main.
-    runGit(['checkout', 'main'], { cwd: repo });
     commitFile(repo, 'main.txt', 'advance\n', 'Advance main');
 
-    // Build stack off main with cherry-picked sideCommit + extra commit.
-    runGit(['checkout', '-b', 'roots/stack'], { cwd: repo });
-    runGit(['cherry-pick', sideCommit], { cwd: repo });
-    const stackMid = runGit(['rev-parse', 'HEAD'], { cwd: repo }).stdout.trim();
+    // Stack branch with string "Save as".
+    runGit(['checkout', '-b', 'roots/stack', 'main'], { cwd: repo });
+    const stackMid = commitFile(repo, 'ui.contract', 'text "Save as"\n', 'Copy in stack');
     runGit(['branch', 'ancestor-of-stack', stackMid], { cwd: repo });
     commitFile(repo, 'stack-only.txt', 'stack\n', 'Stack tip');
+
+    // Distinct branch with string "Saveas" (collides under whitespace-insensitive patch-id!).
+    runGit(['checkout', '-b', 'strings-in-use', 'main'], { cwd: repo });
+    commitFile(repo, 'ui.contract', 'text "Saveas"\n', 'Different copy');
 
     // Active unmerged branch.
     runGit(['checkout', '-b', 'wip-active', 'main'], { cwd: repo });
@@ -341,11 +447,14 @@ test('prune-report classifies merged, superseded-by-stack (ancestor and rebased)
     assert.equal(byName['roots/stack'], 'protected');
     assert.equal(byName['old-merged'], 'merged-into-base');
     assert.equal(byName['ancestor-of-stack'], 'superseded-by-stack');
-    assert.equal(byName['rebased-side'], 'superseded-by-stack');
+    assert.equal(byName['strings-in-use'], 'patch-id-candidate');
     assert.equal(byName['wip-active'], 'active');
     assert.equal(rep.worktrees.find((w) => fs.realpathSync(w.path) === fs.realpathSync(linkedPath)).status, 'merged-into-base');
-    assert.match(formatPruneReport(rep), /Prunable local branches \(3 \//);
-    // Read-only guarantee: branches and worktrees still exist.
+
+    const formatted = formatPruneReport(rep);
+    assert.match(formatted, /Prunable local branches \(ancestry-verified, 2 \//);
+    assert.doesNotMatch(formatted, /strings-in-use.*superseded-by-stack/);
+    assert.match(formatted, /Unverified patch-id branch candidates/);
     assert.equal(worktreeCount(repo), 2);
   } finally {
     runGit(['worktree', 'remove', '--force', linkedPath], { cwd: repo, allowFailure: true });

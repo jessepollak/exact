@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url';
 
 const DEFAULT_MANIFEST_REL = '.exact-stack/manifest.json';
 const DEFAULT_BASE = 'origin/main';
+const ZERO_OID = '0000000000000000000000000000000000000000';
+const COMMIT_HASH_RE = /^[0-9a-f]{7,40}$/i;
+const PROTECTED_REFS = new Set(['refs/heads/main', 'refs/heads/master', 'main', 'master', 'HEAD']);
 
 export function runGit(args, { cwd, allowFailure = false, input } = {}) {
   const res = spawnSync('git', args, { cwd, input, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -16,6 +19,12 @@ export function runGit(args, { cwd, allowFailure = false, input } = {}) {
     throw new Error(msg);
   }
   return { ok: res.status === 0, code: res.status, stdout: res.stdout || '', stderr: res.stderr || '' };
+}
+
+function getVerifyCmd(patch) {
+  if (patch.verify !== undefined && patch.verify !== null) return patch.verify;
+  if (patch.testCmd !== undefined && patch.testCmd !== null) return patch.testCmd;
+  return null;
 }
 
 export function validateManifest(data) {
@@ -28,8 +37,8 @@ export function validateManifest(data) {
   if (typeof data.upstreamRepo !== 'string' || !/^[^/\s]+\/[^/\s]+$/.test(data.upstreamRepo)) {
     throw new Error('Manifest upstreamRepo must be "owner/repo"');
   }
-  if (typeof data.base !== 'string' || !data.base.trim()) {
-    throw new Error('Manifest base must be a non-empty string');
+  if (typeof data.base !== 'string' || !data.base.trim() || data.base.trim().startsWith('-')) {
+    throw new Error('Manifest base must be a non-empty commit or ref');
   }
   if (!Array.isArray(data.patches)) {
     throw new Error('Manifest patches must be an array');
@@ -46,11 +55,18 @@ export function validateManifest(data) {
     if (p.issue !== null && (!Number.isInteger(p.issue) || p.issue <= 0)) {
       throw new Error(ctx + '.issue must be null or a positive integer');
     }
-    if (!Array.isArray(p.commits) || p.commits.length === 0 || p.commits.some((c) => typeof c !== 'string' || !c.trim())) {
+    if (!Array.isArray(p.commits) || p.commits.length === 0) {
       throw new Error(ctx + '.commits must be a non-empty array of commit hashes');
     }
-    if (p.testCmd !== undefined && p.testCmd !== null && (typeof p.testCmd !== 'string' || !p.testCmd.trim())) {
-      throw new Error(ctx + '.testCmd must be null or a non-empty string');
+    for (const c of p.commits) {
+      if (typeof c !== 'string' || !COMMIT_HASH_RE.test(c)) {
+        throw new Error(ctx + '.commits contains invalid commit hash: ' + String(c));
+      }
+    }
+    for (const field of ['verify', 'testCmd']) {
+      if (p[field] !== undefined && p[field] !== null && (typeof p[field] !== 'string' || !p[field].trim())) {
+        throw new Error(ctx + '.' + field + ' must be null or a non-empty string');
+      }
     }
     if (p.note !== undefined && p.note !== null && typeof p.note !== 'string') {
       throw new Error(ctx + '.note must be null or a string');
@@ -132,7 +148,7 @@ function resolveIssueStates(manifest, issueLookup, { tolerateErrors = false } = 
     try {
       return batchLookupViaGraphql(manifest.upstreamRepo, unique);
     } catch {
-      // Fall back to per-issue gh issue view so partial errors or offline auth report per issue.
+      // Fall back to per-issue gh issue view so partial errors report per issue.
     }
   }
   const cache = new Map();
@@ -150,6 +166,80 @@ function resolveIssueStates(manifest, issueLookup, { tolerateErrors = false } = 
     }
   }
   return cache;
+}
+
+function parseWorktrees(porcelain) {
+  const entries = [];
+  let cur = null;
+  for (const line of porcelain.split('\n')) {
+    if (!line.trim()) {
+      if (cur) { entries.push(cur); cur = null; }
+      continue;
+    }
+    if (line.startsWith('worktree ')) {
+      cur = { path: line.slice(9), head: null, branchRef: null, branch: null, detached: false, prunable: false };
+    } else if (cur && line.startsWith('HEAD ')) {
+      cur.head = line.slice(5);
+    } else if (cur && line.startsWith('branch ')) {
+      cur.branchRef = line.slice(7);
+      cur.branch = cur.branchRef.replace(/^refs\/heads\//, '');
+    } else if (cur && line === 'detached') {
+      cur.detached = true;
+    } else if (cur && line.startsWith('prunable')) {
+      cur.prunable = true;
+    }
+  }
+  if (cur) entries.push(cur);
+  return entries;
+}
+
+function assertRefUpdatable(repoRoot, ref) {
+  if (typeof ref !== 'string' || !ref.trim() || ref.startsWith('-')) {
+    throw new Error('Invalid --update-ref value: ' + String(ref));
+  }
+  runGit(['check-ref-format', ref], { cwd: repoRoot });
+  const normalized = ref.startsWith('refs/') ? ref : 'refs/heads/' + ref;
+  if (PROTECTED_REFS.has(ref) || PROTECTED_REFS.has(normalized)) {
+    throw new Error('Refusing to update protected ref "' + ref + '"');
+  }
+  const wts = parseWorktrees(runGit(['worktree', 'list', '--porcelain'], { cwd: repoRoot }).stdout);
+  for (const wt of wts) {
+    if (wt.branchRef && (wt.branchRef === ref || wt.branchRef === normalized)) {
+      throw new Error('Refusing to update checked-out ref "' + ref + '" (worktree: ' + wt.path + ')');
+    }
+  }
+}
+
+function readCurrentRefOid(repoRoot, ref) {
+  const res = runGit(['show-ref', '--verify', '--hash', ref], { cwd: repoRoot, allowFailure: true });
+  return res.ok ? res.stdout.trim() : ZERO_OID;
+}
+
+function assertPinTargetWritable(outPath) {
+  try {
+    if (fs.lstatSync(outPath).isDirectory()) {
+      throw new Error('Cannot write pin file: destination "' + outPath + '" is a directory');
+    }
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
+}
+
+function removeTempWorktree(repoRoot, wtRoot, wtDir, wasAdded) {
+  const errors = [];
+  if (wasAdded) {
+    runGit(['cherry-pick', '--abort'], { cwd: wtDir, allowFailure: true });
+    const rm = runGit(['worktree', 'remove', '--force', wtDir], { cwd: repoRoot, allowFailure: true });
+    if (!rm.ok) {
+      errors.push('git worktree remove --force ' + wtDir + ' failed: ' + (rm.stderr || rm.stdout).trim());
+    }
+  }
+  try {
+    fs.rmSync(wtRoot, { recursive: true, force: true });
+  } catch (err) {
+    errors.push('rmSync ' + wtRoot + ' failed: ' + err.message);
+  }
+  return errors;
 }
 
 export function getStatus({ repoRoot, manifestPath, base = DEFAULT_BASE, issueLookup = defaultIssueLookup }) {
@@ -197,23 +287,47 @@ export function syncStack({
   updateRef = null,
   issueLookup = defaultIssueLookup,
   testRunner = defaultTestRunner,
+  _beforePublish = null,
 }) {
   const manifest = loadManifest(manifestPath);
+  const manifestBaseSha = runGit(['rev-parse', '--verify', manifest.base + '^{commit}'], { cwd: repoRoot }).stdout.trim();
   const baseSha = runGit(['rev-parse', '--verify', base + '^{commit}'], { cwd: repoRoot }).stdout.trim();
+  let expectedOldOid = null;
   if (updateRef) {
-    runGit(['check-ref-format', updateRef], { cwd: repoRoot });
+    assertRefUpdatable(repoRoot, updateRef);
+    expectedOldOid = readCurrentRefOid(repoRoot, updateRef);
+  }
+  const pinOutPath = writePin ? path.resolve(repoRoot, writePin) : null;
+  if (pinOutPath && !dryRun) {
+    assertPinTargetWritable(pinOutPath);
   }
   const states = resolveIssueStates(manifest, issueLookup, { tolerateErrors: false });
 
   const wtRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'exact-stack-sync-'));
   const wtDir = path.join(wtRoot, 'wt');
   let worktreeAdded = false;
+  let unpatchedRoot = null;
+  let unpatchedDir = null;
+  let unpatchedAdded = false;
+  let primaryError = null;
+  let result = null;
+
+  const ensureUnpatchedWorktree = () => {
+    if (unpatchedAdded) return unpatchedDir;
+    unpatchedRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'exact-stack-base-'));
+    unpatchedDir = path.join(unpatchedRoot, 'wt');
+    runGit(['worktree', 'add', '--detach', unpatchedDir, manifestBaseSha], { cwd: repoRoot });
+    unpatchedAdded = true;
+    return unpatchedDir;
+  };
+
   try {
     runGit(['worktree', 'add', '--detach', wtDir, baseSha], { cwd: repoRoot });
     worktreeAdded = true;
 
     const dropped = [];
     const retainedClosedFailing = [];
+    const retainedClosedUnverified = [];
     const kept = [];
 
     for (const patch of manifest.patches) {
@@ -226,18 +340,35 @@ export function syncStack({
         kept.push({ patch, reason: 'open' });
         continue;
       }
-      if (runTests && patch.testCmd) {
-        const tRes = testRunner(patch.testCmd, wtDir);
-        if (tRes.ok) {
-          dropped.push({ id: patch.id, issue: patch.issue, reason: 'closed-verified', testCmd: patch.testCmd });
-        } else {
-          const excerpt = (tRes.output || '').trim().split('\n').slice(-5).join('\n');
-          retainedClosedFailing.push({ id: patch.id, issue: patch.issue, testCmd: patch.testCmd, code: tRes.code, excerpt });
-          kept.push({ patch, reason: 'closed-but-failing' });
-        }
-      } else {
-        dropped.push({ id: patch.id, issue: patch.issue, reason: runTests ? 'closed-no-test' : 'closed' });
+      if (!runTests) {
+        dropped.push({ id: patch.id, issue: patch.issue, reason: 'closed' });
+        continue;
       }
+      const verifyCmd = getVerifyCmd(patch);
+      if (!verifyCmd) {
+        retainedClosedUnverified.push({ id: patch.id, issue: patch.issue, reason: 'no-verifier' });
+        kept.push({ patch, reason: 'closed-unverified' });
+        continue;
+      }
+      const targetRes = testRunner(verifyCmd, wtDir);
+      if (!targetRes.ok) {
+        const excerpt = (targetRes.output || '').trim().split('\n').slice(-5).join('\n');
+        retainedClosedFailing.push({ id: patch.id, issue: patch.issue, testCmd: verifyCmd, code: targetRes.code, excerpt });
+        kept.push({ patch, reason: 'closed-but-failing' });
+        continue;
+      }
+      if (baseSha === manifestBaseSha) {
+        retainedClosedUnverified.push({ id: patch.id, issue: patch.issue, testCmd: verifyCmd, reason: 'non-discriminating' });
+        kept.push({ patch, reason: 'closed-unverified' });
+        continue;
+      }
+      const unpatchedRes = testRunner(verifyCmd, ensureUnpatchedWorktree());
+      if (unpatchedRes.ok) {
+        retainedClosedUnverified.push({ id: patch.id, issue: patch.issue, testCmd: verifyCmd, reason: 'non-discriminating' });
+        kept.push({ patch, reason: 'closed-unverified' });
+        continue;
+      }
+      dropped.push({ id: patch.id, issue: patch.issue, reason: 'closed-verified', testCmd: verifyCmd });
     }
 
     const applied = [];
@@ -256,13 +387,14 @@ export function syncStack({
             continue;
           }
           runGit(['cherry-pick', '--abort'], { cwd: wtDir, allowFailure: true });
-          return {
+          result = {
             ok: false,
             dryRun,
             base,
             baseSha,
             dropped,
             retainedClosedFailing,
+            retainedClosedUnverified,
             applied,
             skippedEmpty,
             conflict: {
@@ -273,6 +405,7 @@ export function syncStack({
               stderr: pick.stderr.trim(),
             },
           };
+          break;
         }
         const newSha = runGit(['rev-parse', 'HEAD'], { cwd: wtDir }).stdout.trim();
         const subject = runGit(['log', '-1', '--format=%s', 'HEAD'], { cwd: wtDir }).stdout.trim();
@@ -288,58 +421,101 @@ export function syncStack({
             : 'https://github.com/' + manifest.upstreamRepo + '/issues/' + patch.issue,
         });
       }
+      if (result) break;
     }
 
-    const headSha = runGit(['rev-parse', 'HEAD'], { cwd: wtDir }).stdout.trim();
-    const pinData = {
-      base: baseSha,
-      head: headSha,
-      patches: applied.map(({ commit, subject, upstream }) => ({ commit, subject, upstream })),
-      meta: {
-        stackVersion: manifest.version,
-        upstreamRepo: manifest.upstreamRepo,
-        syncedAt: new Date().toISOString(),
+    if (!result) {
+      const headSha = runGit(['rev-parse', 'HEAD'], { cwd: wtDir }).stdout.trim();
+      const pinData = {
+        base: baseSha,
+        head: headSha,
+        patches: applied.map(({ commit, subject, upstream }) => ({ commit, subject, upstream })),
+        meta: {
+          stackVersion: manifest.version,
+          upstreamRepo: manifest.upstreamRepo,
+          syncedAt: new Date().toISOString(),
+          dropped,
+          retainedClosedFailing: retainedClosedFailing.map(({ id, issue, testCmd }) => ({ id, issue, testCmd })),
+          retainedClosedUnverified: retainedClosedUnverified.map(({ id, issue, reason }) => ({ id, issue, reason })),
+          skippedEmpty,
+        },
+      };
+
+      if (!dryRun) {
+        if (_beforePublish) _beforePublish({ headSha, pinOutPath, updateRef });
+        let stagedPinPath = null;
+        let refUpdated = false;
+        try {
+          // Stage and validate pin file before advancing any git ref.
+          if (pinOutPath) {
+            assertPinTargetWritable(pinOutPath);
+            fs.mkdirSync(path.dirname(pinOutPath), { recursive: true });
+            assertPinTargetWritable(pinOutPath);
+            stagedPinPath = pinOutPath + '.tmp.' + process.pid + '.' + Date.now();
+            fs.writeFileSync(stagedPinPath, JSON.stringify(pinData, null, 2) + '\n', 'utf8');
+          }
+          if (updateRef) {
+            assertRefUpdatable(repoRoot, updateRef);
+            runGit(['update-ref', updateRef, headSha, expectedOldOid], { cwd: repoRoot });
+            refUpdated = true;
+          }
+          if (stagedPinPath) {
+            assertPinTargetWritable(pinOutPath);
+            fs.renameSync(stagedPinPath, pinOutPath);
+            stagedPinPath = null;
+          }
+        } catch (pubErr) {
+          if (stagedPinPath) {
+            try { fs.unlinkSync(stagedPinPath); } catch {}
+          }
+          if (refUpdated && updateRef) {
+            const rbArgs = expectedOldOid === ZERO_OID
+              ? ['update-ref', '-d', updateRef, headSha]
+              : ['update-ref', updateRef, expectedOldOid, headSha];
+            const rb = runGit(rbArgs, { cwd: repoRoot, allowFailure: true });
+            if (!rb.ok) {
+              throw new Error(pubErr.message + ' (ref rollback also failed: ' + (rb.stderr || rb.stdout).trim() + ')');
+            }
+          }
+          throw pubErr;
+        }
+      }
+
+      result = {
+        ok: true,
+        dryRun,
+        base,
+        baseSha,
+        headSha,
         dropped,
-        retainedClosedFailing: retainedClosedFailing.map(({ id, issue, testCmd }) => ({ id, issue, testCmd })),
+        retainedClosedFailing,
+        retainedClosedUnverified,
+        applied,
         skippedEmpty,
-      },
-    };
-
-    if (!dryRun) {
-      if (updateRef) {
-        runGit(['update-ref', updateRef, headSha], { cwd: repoRoot });
-      }
-      if (writePin) {
-        const outPath = path.resolve(repoRoot, writePin);
-        fs.mkdirSync(path.dirname(outPath), { recursive: true });
-        const tmpPath = outPath + '.tmp.' + process.pid;
-        fs.writeFileSync(tmpPath, JSON.stringify(pinData, null, 2) + '\n', 'utf8');
-        fs.renameSync(tmpPath, outPath);
-      }
+        pinData,
+        updatedRef: !dryRun ? updateRef : null,
+        wrotePin: !dryRun ? writePin : null,
+      };
     }
-
-    return {
-      ok: true,
-      dryRun,
-      base,
-      baseSha,
-      headSha,
-      dropped,
-      retainedClosedFailing,
-      applied,
-      skippedEmpty,
-      pinData,
-      updatedRef: !dryRun ? updateRef : null,
-      wrotePin: !dryRun ? writePin : null,
-    };
+  } catch (err) {
+    primaryError = err;
   } finally {
-    if (worktreeAdded) {
-      runGit(['cherry-pick', '--abort'], { cwd: wtDir, allowFailure: true });
-      runGit(['worktree', 'remove', '--force', wtDir], { cwd: repoRoot, allowFailure: true });
+    const cleanupErrors = [];
+    if (unpatchedRoot) {
+      cleanupErrors.push(...removeTempWorktree(repoRoot, unpatchedRoot, unpatchedDir, unpatchedAdded));
     }
-    fs.rmSync(wtRoot, { recursive: true, force: true });
-    runGit(['worktree', 'prune'], { cwd: repoRoot, allowFailure: true });
+    cleanupErrors.push(...removeTempWorktree(repoRoot, wtRoot, wtDir, worktreeAdded));
+    if (cleanupErrors.length) {
+      const msg = 'Temp worktree cleanup failed: ' + cleanupErrors.join('; ');
+      if (primaryError) {
+        primaryError = new Error(primaryError.message + ' | ' + msg);
+      } else {
+        primaryError = new Error(msg);
+      }
+    }
   }
+  if (primaryError) throw primaryError;
+  return result;
 }
 
 export function formatSyncResult(res) {
@@ -354,6 +530,12 @@ export function formatSyncResult(res) {
     lines.push('Retained closed-but-failing (' + res.retainedClosedFailing.length + '):');
     for (const r of res.retainedClosedFailing) {
       lines.push('  - ' + r.id + ' (#' + r.issue + ', exit ' + r.code + ', cmd: ' + r.testCmd + ')');
+    }
+  }
+  if (res.retainedClosedUnverified && res.retainedClosedUnverified.length) {
+    lines.push('Retained closed-unverified (' + res.retainedClosedUnverified.length + '):');
+    for (const r of res.retainedClosedUnverified) {
+      lines.push('  - ' + r.id + ' (#' + r.issue + ', ' + r.reason + ', manual drop required)');
     }
   }
   if (res.skippedEmpty.length) {
@@ -388,6 +570,7 @@ export function buildIssueDiff({ repoRoot, manifestPath, patchId, maxDiffLines =
   const issueLink = patch.issue === null
     ? 'Unfiled'
     : 'https://github.com/' + manifest.upstreamRepo + '/issues/' + patch.issue + ' (#' + patch.issue + ')';
+  const verifyCmd = getVerifyCmd(patch);
   const out = [
     '## ' + patch.title,
     '',
@@ -396,7 +579,7 @@ export function buildIssueDiff({ repoRoot, manifestPath, patchId, maxDiffLines =
     '- **Commits:** ' + patch.commits.map((c) => '`' + c.slice(0, 10) + '`').join(', '),
   ];
   if (patch.note) out.push('- **Note:** ' + patch.note);
-  if (patch.testCmd) out.push('- **Verify:** `' + patch.testCmd + '`');
+  if (verifyCmd) out.push('- **Verify:** `' + verifyCmd + '`');
   for (const commit of patch.commits) {
     const meta = runGit(['show', '-s', '--format=%H%n%s%n%b', commit], { cwd: repoRoot }).stdout;
     const [sha, subject, ...bodyLines] = meta.split('\n');
@@ -426,39 +609,13 @@ function patchIdsInRange(repoRoot, rangeSpec) {
   return pids.stdout.trim().split('\n').filter(Boolean).map((l) => l.split(/\s+/)[0]);
 }
 
-function isSupersededBy(repoRoot, refSha, baseSha, stackSha, stackPatchIds) {
-  if (!stackSha) return false;
-  if (isAncestor(repoRoot, refSha, stackSha)) return true;
+function matchesStackPatchIds(repoRoot, refSha, baseSha, stackPatchIds) {
   if (!stackPatchIds || stackPatchIds.size === 0) return false;
   const countRes = runGit(['rev-list', '--no-merges', '--count', baseSha + '..' + refSha], { cwd: repoRoot, allowFailure: true });
   const count = countRes.ok ? Number(countRes.stdout.trim()) : 0;
   if (count <= 0 || count > 50) return false;
   const ids = patchIdsInRange(repoRoot, baseSha + '..' + refSha);
   return ids.length > 0 && ids.every((id) => stackPatchIds.has(id));
-}
-
-function parseWorktrees(porcelain) {
-  const entries = [];
-  let cur = null;
-  for (const line of porcelain.split('\n')) {
-    if (!line.trim()) {
-      if (cur) { entries.push(cur); cur = null; }
-      continue;
-    }
-    if (line.startsWith('worktree ')) {
-      cur = { path: line.slice(9), head: null, branch: null, detached: false, prunable: false };
-    } else if (cur && line.startsWith('HEAD ')) {
-      cur.head = line.slice(5);
-    } else if (cur && line.startsWith('branch ')) {
-      cur.branch = line.slice(7).replace(/^refs\/heads\//, '');
-    } else if (cur && line === 'detached') {
-      cur.detached = true;
-    } else if (cur && line.startsWith('prunable')) {
-      cur.prunable = true;
-    }
-  }
-  if (cur) entries.push(cur);
-  return entries;
 }
 
 export function getPruneReport({ repoRoot, manifestPath, base = DEFAULT_BASE, stackRef = null }) {
@@ -473,12 +630,12 @@ export function getPruneReport({ repoRoot, manifestPath, base = DEFAULT_BASE, st
     if (r.ok) stackSha = r.stdout.trim();
   }
   const stackPatchIds = stackSha ? new Set(patchIdsInRange(repoRoot, baseSha + '..' + stackSha)) : null;
-  const supersededCache = new Map();
-  const checkSuperseded = (sha) => {
-    if (!supersededCache.has(sha)) {
-      supersededCache.set(sha, isSupersededBy(repoRoot, sha, baseSha, stackSha, stackPatchIds));
+  const patchIdCache = new Map();
+  const isPatchIdCandidate = (sha) => {
+    if (!patchIdCache.has(sha)) {
+      patchIdCache.set(sha, matchesStackPatchIds(repoRoot, sha, baseSha, stackPatchIds));
     }
-    return supersededCache.get(sha);
+    return patchIdCache.get(sha);
   };
   const currentBranch = runGit(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoRoot }).stdout.trim();
   const currentTop = fs.realpathSync(runGit(['rev-parse', '--show-toplevel'], { cwd: repoRoot }).stdout.trim());
@@ -490,12 +647,14 @@ export function getPruneReport({ repoRoot, manifestPath, base = DEFAULT_BASE, st
   const branches = branchOut ? branchOut.split('\n').map((line) => {
     const [name, sha, date] = line.split('\t');
     let status = 'active';
-    if (name === 'main' || name === currentBranch || name === resolvedStackRef) {
+    if (name === 'main' || name === 'master' || name === currentBranch || name === resolvedStackRef) {
       status = 'protected';
     } else if (isAncestor(repoRoot, sha, baseSha)) {
       status = 'merged-into-base';
-    } else if (checkSuperseded(sha)) {
+    } else if (stackSha && isAncestor(repoRoot, sha, stackSha)) {
       status = 'superseded-by-stack';
+    } else if (isPatchIdCandidate(sha)) {
+      status = 'patch-id-candidate';
     }
     return { name, sha, date, status };
   }) : [];
@@ -511,10 +670,12 @@ export function getPruneReport({ repoRoot, manifestPath, base = DEFAULT_BASE, st
       status = 'prunable-missing';
     } else if (wt.head && isAncestor(repoRoot, wt.head, baseSha)) {
       status = 'merged-into-base';
-    } else if (wt.head && checkSuperseded(wt.head)) {
+    } else if (wt.head && stackSha && isAncestor(repoRoot, wt.head, stackSha)) {
       status = 'superseded-by-stack';
+    } else if (wt.head && isPatchIdCandidate(wt.head)) {
+      status = 'patch-id-candidate';
     }
-    const checkDirty = exists && status !== 'active' && status !== 'protected';
+    const checkDirty = exists && (status === 'merged-into-base' || status === 'superseded-by-stack' || status === 'prunable-missing');
     const dirty = checkDirty
       ? runGit(['--no-optional-locks', 'status', '--porcelain'], { cwd: wt.path, allowFailure: true }).stdout.trim().length > 0
       : null;
@@ -525,36 +686,46 @@ export function getPruneReport({ repoRoot, manifestPath, base = DEFAULT_BASE, st
 }
 
 export function formatPruneReport(report) {
+  const isPrunable = (s) => s === 'merged-into-base' || s === 'superseded-by-stack' || s === 'prunable-missing';
   const lines = [
     'Exact stack prune report (read-only)',
     '  base     : ' + report.base + ' (' + report.baseSha.slice(0, 10) + ')',
     '  stack ref: ' + (report.stackRef ? report.stackRef + (report.stackSha ? ' (' + report.stackSha.slice(0, 10) + ')' : ' (not found)') : 'none'),
     '',
   ];
-  const prunableBranches = report.branches.filter((b) => b.status === 'merged-into-base' || b.status === 'superseded-by-stack');
-  lines.push('Prunable local branches (' + prunableBranches.length + ' / ' + report.branches.length + '):');
+  const prunableBranches = report.branches.filter((b) => isPrunable(b.status));
+  lines.push('Prunable local branches (ancestry-verified, ' + prunableBranches.length + ' / ' + report.branches.length + '):');
   for (const b of prunableBranches) {
     lines.push('  - ' + b.name + ' (' + b.sha.slice(0, 10) + ', ' + b.date + ') [' + b.status + ']');
+  }
+  const candidateBranches = report.branches.filter((b) => b.status === 'patch-id-candidate');
+  if (candidateBranches.length) {
+    lines.push('', 'Unverified patch-id branch candidates (manual diff review required, ' + candidateBranches.length + '):');
+    for (const b of candidateBranches) {
+      lines.push('  - ' + b.name + ' (' + b.sha.slice(0, 10) + ', ' + b.date + ') [patch-id-candidate]');
+    }
   }
   const activeBranches = report.branches.filter((b) => b.status === 'active' || b.status === 'protected');
   lines.push('', 'Active / protected branches (' + activeBranches.length + '):');
   for (const b of activeBranches) {
     lines.push('  - ' + b.name + ' (' + b.sha.slice(0, 10) + ', ' + b.date + ') [' + b.status + ']');
   }
-  const prunableWts = report.worktrees.filter((w) => w.status !== 'active' && w.status !== 'protected');
-  lines.push('', 'Prunable worktrees (' + prunableWts.length + ' / ' + report.worktrees.length + '):');
-  for (const w of prunableWts) {
+  const fmtWt = (w) => {
     const label = w.branch || '(detached)';
     const dirtyTag = w.dirty === null ? '' : (w.dirty ? ', DIRTY' : ', clean');
-    lines.push('  - ' + w.path + ' [' + label + ', ' + (w.head || '').slice(0, 10) + dirtyTag + '] [' + w.status + ']');
+    return '  - ' + w.path + ' [' + label + ', ' + (w.head || '').slice(0, 10) + dirtyTag + '] [' + w.status + ']';
+  };
+  const prunableWts = report.worktrees.filter((w) => isPrunable(w.status));
+  lines.push('', 'Prunable worktrees (ancestry-verified, ' + prunableWts.length + ' / ' + report.worktrees.length + '):');
+  for (const w of prunableWts) lines.push(fmtWt(w));
+  const candidateWts = report.worktrees.filter((w) => w.status === 'patch-id-candidate');
+  if (candidateWts.length) {
+    lines.push('', 'Unverified patch-id worktree candidates (manual diff review required, ' + candidateWts.length + '):');
+    for (const w of candidateWts) lines.push(fmtWt(w));
   }
   const activeWts = report.worktrees.filter((w) => w.status === 'active' || w.status === 'protected');
   lines.push('', 'Active / protected worktrees (' + activeWts.length + '):');
-  for (const w of activeWts) {
-    const label = w.branch || '(detached)';
-    const dirtyTag = w.dirty === null ? '' : (w.dirty ? ', DIRTY' : ', clean');
-    lines.push('  - ' + w.path + ' [' + label + ', ' + (w.head || '').slice(0, 10) + dirtyTag + '] [' + w.status + ']');
-  }
+  for (const w of activeWts) lines.push(fmtWt(w));
   return lines.join('\n');
 }
 
@@ -603,14 +774,14 @@ function usage() {
     '  --status                    Show base, commits behind, and live GitHub issue states',
     '  --sync                      Replay open/unfiled patches in a temp detached worktree',
     '  --issue-diff <patch-id>     Print Markdown summary and diff snippet for a patch',
-    '  --prune-report              Read-only report of merged/superseded branches and worktrees',
+    '  --prune-report              Read-only report of ancestry-merged/superseded branches and worktrees',
     '',
     'Options:',
     '  --base <ref>                Target base ref (default: origin/main)',
     '  --dry-run                   Simulate --sync without updating refs or writing pin files',
-    '  --run-tests                 Verify testCmd on --base before dropping CLOSED issues',
+    '  --run-tests                 Require discriminating verifier (fails on manifest.base, passes on --base) before dropping CLOSED issues',
     '  --write-pin <path>          Write exact-pin.json-compatible output when --sync succeeds',
-    '  --update-ref <ref>          Update local git ref (e.g. refs/heads/roots/current) on success',
+    '  --update-ref <ref>          Atomically update an unchecked-out non-protected git ref on success',
     '  --manifest <path>           Path to manifest.json (default: .exact-stack/manifest.json)',
     '  --stack-ref <ref>           Override stack ref used by --prune-report',
   ].join('\n');
