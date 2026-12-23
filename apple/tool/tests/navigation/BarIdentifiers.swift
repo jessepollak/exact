@@ -126,6 +126,9 @@ func stringBytes(_ read: (UnsafeMutablePointer<Int>) -> UnsafePointer<UInt8>?) -
   return String(decoding: UnsafeBufferPointer(start: ptr, count: count), as: UTF8.self)
 }
 
+struct NativeTarget { let node: UInt32 }
+enum SceneNativeEvent { case contextmenu }
+
 final class Snapshot {
   var entries: [ExactSceneEntry] = []
   func text(_ id: UInt32) -> String { "" }
@@ -155,6 +158,7 @@ final class Snapshot {
   }
   func children(_ id: UInt32) -> [UInt32] { kids[id] ?? [] }
   func node(_ id: UInt32) -> ExactSceneNode? { nodes[id] }
+  func nativeTarget(_ id: UInt32) -> NativeTarget? { NativeTarget(node: id) }
   func parent(_ id: UInt32) -> Int32 { -1 }
   func role(_ id: UInt32) -> SceneRole { .button }
   func acceptsTarget(_ node: UInt32, generation: UInt32) -> Bool { true }
@@ -214,6 +218,7 @@ final class SessionView: UIView {
   func placement(_ id: UInt32) -> (UIView, CGRect)? { (self, bounds) }
   func mount(_ id: UInt32, ordering: Bool, framing: Bool) {}
   func frameView(_ view: UIView, _ frame: CGRect) { view.frame = frame }
+  func nativeInput(_ target: NativeTarget, _ kind: SceneNativeEvent) {}
   func hostViewController() -> UIViewController? { ownerVC }
   func worked(_ name: String, _ id: UInt32) {}
   func allowZeroScrollSeed() -> Bool { false }
