@@ -4,6 +4,7 @@ pub(super) mod clipboard;
 mod dialog;
 mod load;
 mod network;
+mod outline_field;
 mod placement;
 mod probe;
 mod retained;

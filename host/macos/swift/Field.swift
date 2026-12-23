@@ -141,10 +141,31 @@ extension NSTextField {
     // AppKit retains the clip installed at selection time across padding
     // changes. Resize it in place so marked text and selection stay intact.
     guard let cell = cell as? MacInsetCell,
-      let clip = currentEditor()?.superview as? NSClipView, clip.superview === self
+      let editor = currentEditor(), let clip = editor.superview as? NSClipView,
+      clip.superview === self
     else { return }
     let rect = cell.drawingRect(forBounds: bounds)
+    if isBezeled || isBordered {
+      if clip.frame != rect { clip.frame = rect }
+      return
+    }
+    // Finish any pending editor layout before restoring its frame.
+    if editor.needsLayout { editor.layoutSubtreeIfNeeded() }
+    // Suppressing the focus ring makes AppKit inset the editor by the ring
+    // and offset the clip's bounds origin, shifting and clipping the text.
+    // Resize the editor and pin the clip's origin while keeping horizontal
+    // scrolling for text wider than the field.
+    let scrollX = max(0, clip.bounds.minX - editor.frame.minX)
+    let textWidth =
+      clip.frame.width > 0 && editor.frame.width > clip.frame.width + 0.5
+      ? editor.frame.width : 0
     if clip.frame != rect { clip.frame = rect }
+    let frame = NSRect(
+      origin: rect.origin,
+      size: NSSize(width: max(rect.width, textWidth), height: rect.height))
+    if editor.frame != frame { editor.frame = frame }
+    let origin = NSPoint(x: rect.minX + scrollX, y: rect.minY)
+    if clip.bounds.origin != origin { clip.bounds.origin = origin }
   }
 }
 
