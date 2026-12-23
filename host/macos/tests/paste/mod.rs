@@ -61,7 +61,7 @@ fn mac_editor_reports_a_paste_only_where_it_can() {
                 assert!(refusal.guidance.is_some());
             }
         }
-        assert!(exact_core_link::admit_ios(&plan, false).is_err());
+        assert!(exact_core_link::admit_ios(&plan, false).is_ok(), "{field}");
     }
     let area = app(r#"textarea aria-label="Note" paste=pasted"#);
     let refusals = admit_plan(&area, dir.path(), true).err().unwrap();
