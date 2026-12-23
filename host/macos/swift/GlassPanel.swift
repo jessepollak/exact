@@ -20,6 +20,9 @@ private final class MacGlassPanel: NSPanel {
       cancelOperation(nil)
       return
     }
+    if event.type == .leftMouseDown, let host = dialogs?.host {
+      host.releaseFieldOnBlankPress(event, from: self)
+    }
     super.sendEvent(event)
   }
 }

@@ -234,15 +234,53 @@ extension SessionView {
     return forwardMacWorldKey(self, event: event, down: true)
   }
 
-  // Blank presses and painted glyph gaps end editing; controls and focused editors keep it.
-  func releaseFieldOnBlankPress(_ hit: NSView?) {
-    guard let hit, let owner = macInputWindow(self), let focus = fieldFocus, !focus.ending,
-      activeFocusedMacNodeId() == focus.node,
-      releasesFieldOnPress(
-        hit, from: owner.firstResponder,
-        in: views[focus.node] ?? appSearchField(self, focus.node))
-    else { return }
-    _ = blurMacNode(focus.node)
+  // Window delivery releases an active field on blank or non-editable glyph presses.
+  @discardableResult
+  func releaseFieldOnBlankPress(_ event: NSEvent, from owner: NSWindow) -> Bool {
+    guard event.type == .leftMouseDown, event.belongs(to: owner), macInputWindow(self) === owner
+    else { return false }
+    return releaseFieldOnBlankPress(fieldPressHit(event, in: owner), in: owner)
+  }
+
+  @discardableResult
+  func releaseFieldOnBlankPress(_ hit: NSView?, in owner: NSWindow) -> Bool {
+    guard let hit else { return false }
+    if let focus = fieldFocus, !focus.ending, activeFocusedMacNodeId() == focus.node {
+      let field = views[focus.node] ?? appSearchField(self, focus.node)
+      guard releasesFieldOnPress(hit, from: owner.firstResponder, in: field) else { return false }
+      return blurMacNode(focus.node)
+    }
+    guard fieldFocus == nil, let editor = activeFieldEditor(owner),
+      releasesFieldOnPress(hit, from: owner.firstResponder, in: fieldForEditor(editor))
+    else { return false }
+    let root: NSResponder? = owner === window ? self : nil
+    return owner.makeFirstResponder(root)
+  }
+
+  private func fieldPressHit(_ event: NSEvent, in owner: NSWindow) -> NSView? {
+    if owner === window || activePointerRoot(in: owner) != nil {
+      return contentHit(at: event.locationInWindow)
+    }
+    guard let content = owner.contentView else { return nil }
+    var root = content
+    while let parent = root.superview { root = parent }
+    return root.hitTest(event.locationInWindow)
+  }
+
+  private func activeFieldEditor(_ owner: NSWindow) -> NSTextView? {
+    guard let editor = owner.firstResponder as? NSTextView else { return nil }
+    return editor.isFieldEditor || fieldForEditor(editor) != nil ? editor : nil
+  }
+
+  private func fieldForEditor(_ editor: NSTextView) -> NSView? {
+    var view: NSView? = editor
+    while let current = view {
+      if let id = macFieldNodeId(current) {
+        return views[id] ?? appSearchField(self, id) ?? current
+      }
+      view = current.superview
+    }
+    return nil
   }
 
   // Hidden commands have no layout. AppKit sizes native toolbar items separately.

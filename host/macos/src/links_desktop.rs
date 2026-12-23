@@ -947,7 +947,8 @@ struct MacPointerInput {
 "#
     ]);
     swift.push_str(
-        r#"    if let host = sessionView, handleContentTab(event, host, from: host) { return }
+        r#"    if let host = sessionView { host.releaseFieldOnBlankPress(event, from: self) }
+    if let host = sessionView, handleContentTab(event, host, from: host) { return }
     super.sendEvent(event)
   }
 }
