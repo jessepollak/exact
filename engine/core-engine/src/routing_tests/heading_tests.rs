@@ -234,3 +234,63 @@ component App:
         }
     }
 }
+
+/// A covered tab still takes a long press. Seed: the engine admitting only presses for native
+/// chrome drops the hold, and a tab without `aria-haspopup="menu"` marked as having a menu.
+#[test]
+fn a_covered_tab_with_a_menu_is_marked_and_takes_a_native_contextmenu() {
+    use super::super::*;
+    let source = r#"routes nav:
+  tab chats "/"
+  tab settings "/settings"
+component App:
+  state held = false
+  action pick(name: string):
+    nav = select(nav, name)
+  action hold:
+    held = true
+  view:
+    main navigationKey=`${top(nav).id}` navigationBack="back" width="100%" height="100%":
+      column flex=1 navigationKey=`${top(nav).id}` navigationBar="auto":
+        text "body"
+        if held:
+          text "Menu" testId="menu"
+      row role="tablist" testId="tabs" height=56:
+        button role="tab" aria-selected=(nav.tab == "chats") press=pick("chats") flex=1 testId="plain":
+          image "symbol:home" width=22 height=22
+          text "Chats"
+        button role="tab" aria-selected=(nav.tab == "settings") aria-haspopup="menu" contextmenu=hold press=pick("settings") flex=1 testId="menu-tab":
+          image "symbol:gear" width=22 height=22
+          text "Settings"
+"#;
+    let plan = contract::compile(source).unwrap();
+    let mut h = crate::failure_tests::Host::new(&plan);
+    h.engine.set_drawn_bars(false);
+    h.engine.open("/").unwrap();
+    h.apply(&Op::Present);
+    for (name, menu) in [("plain", 0), ("menu-tab", 1 << 4)] {
+        let id = h.node(name);
+        let row = h.scene.row::<exact_scene::TabBarItem>(id);
+        assert_eq!(row.unwrap().0.flags & (1 << 4), menu, "{name}");
+    }
+    let id = h.node("menu-tab");
+    assert!(h.scene.inert(id));
+    let target = Target::new(
+        h.scene.header.revision,
+        id,
+        h.scene.item(id).unwrap().node.generation,
+    );
+    let menu = exact_scene::NativeEvent::Contextmenu;
+    assert!(h.engine.navigable(target, menu).is_some());
+    let hold = Event::Native {
+        target,
+        kind: menu,
+        request: 0,
+        value: String::new(),
+    };
+    assert_eq!(h.engine.post(hold), Verdict::Queued);
+    assert_eq!(h.engine.run(), Verdict::Accepted);
+    h.apply(&Op::Present);
+    h.node("menu");
+    assert_eq!(h.engine.url(), "/");
+}

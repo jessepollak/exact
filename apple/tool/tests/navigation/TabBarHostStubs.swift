@@ -88,6 +88,9 @@ func exact_snapshot_side_text(
   return UnsafePointer(buf)
 }
 
+struct NativeTarget { let node: UInt32 }
+enum SceneNativeEvent { case contextmenu }
+
 final class Snapshot {
   let sideTexts = FakeSideTextStore()
   var raw: UnsafeMutableRawPointer? { Unmanaged.passUnretained(sideTexts).toOpaque() }
@@ -100,6 +103,7 @@ final class Snapshot {
   var inertNodes: Set<UInt32> = []
   var barCovered: Set<UInt32> = []
 
+  func nativeTarget(_ id: UInt32) -> NativeTarget? { NativeTarget(node: id) }
   func parent(_ id: UInt32) -> Int64 { parents[id] ?? -1 }
   func children(_ id: UInt32) -> [UInt32] { kids[id] ?? [] }
   func inert(_ id: UInt32) -> Bool { inertNodes.contains(id) || barCovered.contains(id) }
@@ -136,6 +140,7 @@ final class SessionView: UIView {
   var owner: UIViewController?
   var pressedNodes: [UInt32] = []
   var switchedCount: Int = 0
+  func nativeInput(_ target: NativeTarget, _ kind: SceneNativeEvent) {}
   func hostViewController() -> UIViewController? { owner }
   func mount(_ id: UInt32, ordering: Bool, framing: Bool) {}
   func frameView(_ v: UIView, _ r: CGRect) { v.frame = r }

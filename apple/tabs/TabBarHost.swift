@@ -258,9 +258,9 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
       tbc.setTabBarHidden(true, animated: false)
       tbc.setTabBarHidden(false, animated: false)
     }
-    syncMenuPress(tbc: tbc)
     syncHidden(tbc: tbc, isHidden: bar.hidden != 0)
     syncAccessory(accessoryId: bar.accessory, tbc: tbc, on: session)
+    syncMenuPress(tbc: tbc)
     layout(on: session)
     if !wasActive || wasHidden != hidden || hadAccessory != (accessoryNode != 0) {
       notifyViewportIfNeeded(on: session)
@@ -532,7 +532,8 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
   }
 
   private func menuTab(at point: CGPoint) -> ItemSpec? {
-    guard let tbc = tabController, let barItems = authoredItems(in: tbc) else { return nil }
+    guard #available(iOS 17.0, *), let tbc = tabController, let barItems = authoredItems(in: tbc)
+    else { return nil }
     for (item, barItem) in zip(currentItems, barItems) where item.hasMenu && !item.disabled {
       if barItem.frame(in: tbc.tabBar)?.contains(point) == true { return item }
     }
