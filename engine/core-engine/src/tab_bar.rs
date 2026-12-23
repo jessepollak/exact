@@ -270,7 +270,8 @@ fn publish(
         let flags = u32::from(tab.selected)
             | (u32::from(tab.disabled) << 1)
             | (u32::from(tab.is_search) << 2)
-            | (u32::from(tab.untitled) << 3);
+            | (u32::from(tab.untitled) << 3)
+            | (u32::from(tab.has_menu) << 4);
         let spec = encode_tab_spec(&tab.title, &tab.symbol, &tab.badge);
         insert(
             &mut tables.sides,
@@ -299,6 +300,7 @@ struct TabSpec {
     selected: bool,
     disabled: bool,
     is_search: bool,
+    has_menu: bool,
     untitled: bool,
 }
 
@@ -338,6 +340,11 @@ fn collect_tabs(
             }))
         });
 
+        let has_menu = matches!(
+            prop(PropId::AccessibilityHasPopup),
+            Some(Value::Str(s)) if s.with_str(|w| w.eq_ignore_ascii_case("menu"))
+        );
+
         let (title, symbol, badge, untitled) =
             extract_tab_parts(cid, reader, numbers, item_index, tables);
         out.push(TabSpec {
@@ -348,6 +355,7 @@ fn collect_tabs(
             selected,
             disabled,
             is_search,
+            has_menu,
             untitled,
         });
     }
