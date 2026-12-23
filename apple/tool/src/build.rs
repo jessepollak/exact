@@ -106,7 +106,9 @@ pub use core_product::{
 pub mod dev_host;
 pub(crate) mod images;
 pub mod module_pack;
-pub use images::{image_data_swift, plan_uses_image_load, uses_image_data, ImageEvents};
+pub use images::{
+    image_data_swift, plan_uses_image_load, uses_image_data, ImageEvents, NO_IMAGE_RESULTS,
+};
 mod origin;
 pub use origin::{admit_ios_collection, collection_declaration_range, fixed_answers};
 mod list_placement;
@@ -1056,9 +1058,10 @@ fn build_at(
             registry += &image_swift;
         }
         sources.swift(images || media, "image-pipeline/ExactAppFiles");
-        if images {
-            images::attach_sources(&mut sources, image_events.any());
-        }
+        images::attach_sources(&mut sources, images);
+        sources.swift(image_events.any(), "swift/ImageLoad");
+        sources.swift(images && image_events.any(), "swift/ImageLoadSource");
+        sources.swift(hooks.video && image_events.error, "video/VideoFailure");
         if !is_resident && captured && !worker_engine {
             let measure_type = swift(text_styles, "ExactStyledMeasure", "ExactMeasure");
             header += &format!(

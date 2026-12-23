@@ -5,7 +5,8 @@ import QuartzCore
 
 /// Native macOS `<video>` player view (`LLP 1042`, `LLP 1252` Slice 3, `P9` opt-in, `P12` session-owned).
 /// Hosts an `AVPlayerLayer` sublayer preserving `object-fit` `fill`, `contain`, `cover`, `none`,
-/// and `scale-down`, and loading bundled `.mp4`/`.m4v` from `Contents/Resources/`.
+/// and `scale-down`, and loading bundled `.mp4`/`.m4v` from `Contents/Resources/` or a file
+/// the app wrote under `app:/`.
 /// A plan that can show `controls` links AVKit's inline transport through `Links.swift`.
 final class SceneVideoView: NSView, MacBorderSurface {
   var edgeLayers: MacBorderLayers?
@@ -21,6 +22,10 @@ final class SceneVideoView: NSView, MacBorderSurface {
   private var looper: AVPlayerLooper?
   private var currentItemObserver: NSKeyValueObservation?
   private var sizeObserver: NSKeyValueObservation?
+  private var statusObserver: NSKeyValueObservation?
+  /// Called when the source cannot be opened or played.
+  var onFailure: (() -> Void)?
+  private var failed = false
   /// The playhead to give the next current item after a change to `loop` or `src`.
   private var resumeAt: CMTime?
   private(set) var source = ""
@@ -86,6 +91,7 @@ final class SceneVideoView: NSView, MacBorderSurface {
     lastLabel = nil
     applyBoxChrome()
     playback = Playback()
+    onFailure = nil
     axHidden = false
     setAccessibilityLabel(nil)
     setAccessibilityIdentifier("")
@@ -102,6 +108,9 @@ final class SceneVideoView: NSView, MacBorderSurface {
     currentItemObserver = nil
     sizeObserver?.invalidate()
     sizeObserver = nil
+    statusObserver?.invalidate()
+    statusObserver = nil
+    failed = false
     looper?.disableLooping()
     looper = nil
     player?.pause()
@@ -131,6 +140,8 @@ final class SceneVideoView: NSView, MacBorderSurface {
       rebuildPlayer()
       return
     }
+    // A refused scene drops its queued results. The queue ignores a failure it delivered.
+    if failed { onFailure?() }
     if previous.looping != playback.looping { requeue() }
     if layoutChanged { updateVideoLayout() }
     // The transport owns play state and volume between authored changes.
@@ -207,6 +218,8 @@ final class SceneVideoView: NSView, MacBorderSurface {
   private func observeItem(_ item: AVPlayerItem?) {
     sizeObserver?.invalidate()
     sizeObserver = nil
+    statusObserver?.invalidate()
+    statusObserver = nil
     guard let item else { return }
     if let resumeAt {
       self.resumeAt = nil
@@ -215,12 +228,25 @@ final class SceneVideoView: NSView, MacBorderSurface {
     sizeObserver = item.observe(\.presentationSize, options: [.initial, .new]) { [weak self] _, _ in
       DispatchQueue.main.async { self?.updateVideoLayout() }
     }
+    statusObserver = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+      guard item.status == .failed else { return }
+      DispatchQueue.main.async {
+        guard let self, self.player?.currentItem === item else { return }
+        self.fail()
+      }
+    }
+  }
+
+  private func fail() {
+    guard !source.isEmpty else { return }
+    failed = true
+    onFailure?()
   }
 
   private func rebuildPlayer() {
     stopPlayback()
     resolvedAssetURL = resolveURL()
-    guard let url = resolvedAssetURL else { return }
+    guard let url = resolvedAssetURL else { return fail() }
     let queuePlayer = AVQueuePlayer()
     queuePlayer.isMuted = playback.muted
     queuePlayer.volume = playback.volume

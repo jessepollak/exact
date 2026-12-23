@@ -5,6 +5,17 @@ use exact_core_plan::{handles, BindingKey};
 use exact_plan::Plan;
 use exact_schema::StyleId::{FontFamily, FontSize, LineHeight, TextBoxTrim};
 
+/// Bind a video's failure to its shown node and source.
+const VIDEO_FAILED: &str = "\
+@MainActor func videoFailureHook(_ host: SessionView, _ id: UInt32, _ generation: UInt32, _ source: String, _ view: SceneVideoView) {
+  ImageLoadHost.syncVideo(host, id: id, generation: generation, source: source)
+  view.onFailure = { [weak host, weak view] in
+    guard let host, let view else { return }
+    ImageLoadHost.videoFailed(host, id: id, generation: generation, source: source, view: view)
+  }
+}
+";
+
 impl swift_hooks::SwiftHooks {
     pub(super) fn emit_media_hooks(&self, out: &mut String) {
         use std::fmt::Write;
@@ -32,6 +43,11 @@ impl swift_hooks::SwiftHooks {
                 on_video("view.resetRecycledVideoView(child)")).unwrap();
         }
         if self.video {
+            crate::swift_sources! { out;
+                self.image_events.error && !self.images => [super::NO_IMAGE_RESULTS];
+                self.image_events.error => [VIDEO_FAILED]
+                    else "@MainActor @inline(__always) func videoFailureHook(_ host: SessionView, _ id: UInt32, _ generation: UInt32, _ source: String, _ view: SceneVideoView) {}\n";
+            }
             out.push_str(
                 "@MainActor @inline(__always) func clipVideoCornersHook(_ view: SessionView, _ id: UInt32, _ layer: CALayer?) { view.clipVideoCorners(id, layer) }\n\
                  @MainActor @inline(__always) func isVideoViewHook(_ view: SessionView, _ child: UIView) -> Bool { child is SceneVideoView }\n",

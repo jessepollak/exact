@@ -1044,7 +1044,12 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32>(
                 {
                     Some("handlers.error-target")
                 }
-                E::Error if has_error && name != Some("Image") && !listening => {
+                E::Error
+                    if has_error
+                        && name != Some("Image")
+                        && !listening
+                        && !(apple && name == Some("Video") && !native_tables::is_audio(p, &n)) =>
+                {
                     Some("handlers.error-target")
                 }
                 E::Scrolldragstart if has_drag_start && !is_refresh_owner(n.node_type) => {

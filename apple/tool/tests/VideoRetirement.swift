@@ -202,6 +202,37 @@ extension SceneVideoView {
   }
 
   /// A video the app keeps plays from its folders, and its name cannot leave them.
+  fileprivate func checkFiles(_ clip: URL) throws {
+    let files = FileManager.default
+    let folder = UUID().uuidString
+    let root = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("tmp/\(folder)")
+    try files.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: root) }
+    try files.copyItem(at: clip, to: root.appendingPathComponent("clip.mp4"))
+    try Data("not a movie".utf8).write(to: root.appendingPathComponent("damaged.mp4"))
+    try files.createSymbolicLink(
+      at: root.appendingPathComponent("linked.mp4"),
+      withDestinationURL: root.appendingPathComponent("clip.mp4"))
+    var failures = 0
+    onFailure = { failures += 1 }
+    func show(_ name: String) {
+      failures = 0
+      configure(source: "app:/tmp/\(folder)/\(name)", flags: 5, fit: 0, label: "")
+    }
+    show("clip.mp4")
+    waitFor("the app file did not load") {
+      player?.currentItem?.status == .readyToPlay && playerLayer.isReadyForDisplay
+    }
+    precondition(failures == 0, "a good file failed")
+    for name in ["missing.mp4", "linked.mp4"] {
+      show(name)
+      precondition(failures == 1 && player == nil, "\(name) was not refused")
+    }
+    show("damaged.mp4")
+    waitFor("the damaged file did not fail") { failures == 1 }
+    resetRecycledVideo()
+  }
+
   fileprivate func checkKeptFile(_ clip: URL) {
     let folder = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("tmp")
     try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -246,6 +277,7 @@ struct VideoRetirement {
         window.isHidden = true
       }
       view.checkKeptFile(clip)
+      try! view.checkFiles(clip)
       retired = view
       view.checkPlayback(clip)
       return view.checkRetirement(clip)

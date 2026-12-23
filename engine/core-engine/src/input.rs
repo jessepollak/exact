@@ -711,12 +711,16 @@ where
                     return Verdict::Dropped;
                 };
                 // Field Return goes through submit_field. A native view
-                // supplies its own Submit. Only images can signal an image error.
-                let (node, image) = match self.view.sites.site(session.core(), id) {
-                    Some((k, n)) => (Some(k), n.node_type == NodeType::Image as u8),
+                // supplies its own Submit. Only images and videos can signal a load error.
+                let (node, media) = match self.view.sites.site(session.core(), id) {
+                    Some((k, n)) => (
+                        Some(k),
+                        n.node_type == NodeType::Image as u8
+                            || n.node_type == NodeType::Video as u8,
+                    ),
                     None => (None, false),
                 };
-                if (kind == NativeEvent::ImageError && !image)
+                if (kind == NativeEvent::ImageError && !media)
                     || node == Some(Kind::Field)
                     || (kind == NativeEvent::Submit && node != Some(Kind::NativeView))
                 {

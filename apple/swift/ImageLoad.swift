@@ -16,7 +16,7 @@ import ObjectiveC
   }
 #endif
 
-private struct ImageLoadIdentity: Equatable {
+struct ImageLoadIdentity: Equatable {
   let generation: UInt32
   let kind: UInt32
   let source: String
@@ -31,11 +31,12 @@ private struct PendingImageLoad {
   let identity: ImageLoadIdentity
   let event: SceneNativeEvent
   let requiresView: Bool
+  let isCurrent: ((Snapshot) -> Bool)?
   weak var view: AnyObject?
 }
 
 /// Session-scoped coordinator for native image results (`P9`, `P12`).
-/// Linked only when a plan binds `load` or `error` on an `Image` node.
+/// Linked only when a plan binds `load` or `error` on an `Image` node, or `error` on a `Video` node.
 @MainActor
 final class ImageLoadHost {
   private var delivered: [UInt32: ImageLoadIdentity] = [:]
@@ -85,7 +86,8 @@ final class ImageLoadHost {
     kind: UInt32,
     source: String,
     view: AnyObject?,
-    event: SceneNativeEvent
+    event: SceneNativeEvent,
+    isCurrent: ((Snapshot) -> Bool)? = nil
   ) {
     guard !source.isEmpty else { return }
     let host = ensure(on: sessionView)
@@ -94,7 +96,8 @@ final class ImageLoadHost {
       host.pending[id]?.identity != identity
     else { return }
     host.pending[id] = PendingImageLoad(
-      identity: identity, event: event, requiresView: view != nil, view: view)
+      identity: identity, event: event, requiresView: view != nil, isCurrent: isCurrent,
+      view: view)
     host.schedule(sessionView)
   }
 
@@ -125,13 +128,11 @@ final class ImageLoadHost {
       if entry.requiresView {
         guard let view = entry.view, sessionView.views[id] === view else { continue }
       }
-      guard let node = applied.node(id),
-        let row: ExactSceneImageSource = applied.row(id, .imagesource)
-      else { continue }
-      let current = ImageLoadIdentity(
-        generation: node.generation, kind: row.kind,
-        source: sessionView.currentImageSource(applied, id))
-      guard current == entry.identity else { continue }
+      if let isCurrent = entry.isCurrent {
+        guard isCurrent(applied) else { continue }
+      } else {
+        guard sessionView.showsImage(applied, id, entry.identity) else { continue }
+      }
       // The action can synchronously apply a new source, retiring this identity.
       delivered[id] = entry.identity
       if sessionView.postImageResult(applied, id, entry.event) {

@@ -228,15 +228,23 @@ fn native_view_projects_payload_updates_props_and_dispatches_events() {
 
 #[test]
 fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generation() {
-    image_result(NativeEvent::Load, "loaded");
-    image_result(NativeEvent::ImageError, "error");
+    let image = r#"image "symbol:star" load=onLoaded error=onFailure testId="pic""#;
+    image_result(image, NativeEvent::Load, "loaded");
+    image_result(image, NativeEvent::ImageError, "error");
 }
 
-fn image_result(kind: NativeEvent, expected: &str) {
+#[test]
+fn captured_shown_video_error_dispatches_action_and_rejects_stale_generation() {
+    let video = r#"video "https://media.example/clip.mp4" error=onFailure testId="pic""#;
+    image_result(video, NativeEvent::ImageError, "error");
+}
+
+fn image_result(media: &str, kind: NativeEvent, expected: &str) {
     use exact_engine_api::{ShownInput, ShownInputs};
 
     let manifest = r#"{"name":"ImgLoad","app":{"id":"dev.exact.imgload","name":"ImgLoad"}}"#;
-    let source = r#"component App
+    let source = format!(
+        r#"component App
   state status = "pending"
   action onLoaded
     status = "loaded"
@@ -244,10 +252,11 @@ fn image_result(kind: NativeEvent, expected: &str) {
     status = message
   view
     column
-      image "symbol:star" load=onLoaded error=onFailure testId="pic"
+      {media}
       text status testId="status"
-"#;
-    let plan = compile_app(manifest, source).expect("image load plan compiles");
+"#
+    );
+    let plan = compile_app(manifest, &source).expect("image load plan compiles");
     let host = HostInputs {
         viewport: Viewport {
             width: 390.0,

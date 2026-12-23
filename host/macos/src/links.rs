@@ -848,12 +848,15 @@ func matchesMacFieldView(_ view: NSView, multiline: Bool, hints: MacFieldHints?)
 
 const IMAGE_PIXELS: &str = include_str!("../../../apple/image-pipeline/ImagePixels.swift");
 const IMAGE_LOAD: &str = include_str!("../../../apple/swift/ImageLoad.swift");
+const IMAGE_LOAD_SOURCE: &str = include_str!("../../../apple/swift/ImageLoadSource.swift");
 
 pub(crate) fn hash_shared_images(hash: &mut sha2::Sha256) {
     use sha2::Digest;
     hash.update(IMAGE_PIXELS);
+    hash.update(include_str!("../../../apple/video/VideoFailure.swift"));
     hash.update(image_data_swift(true));
     hash.update(IMAGE_LOAD);
+    hash.update(IMAGE_LOAD_SOURCE);
 }
 
 fn emit_media_and_vector_links(selected: &SelectedPlan, header: &mut String, swift: &mut String) {
@@ -866,6 +869,11 @@ fn emit_media_and_vector_links(selected: &SelectedPlan, header: &mut String, swi
   @inline(__always) static func reset(_ host: SessionView, id: UInt32) {}
 }
 "#);
+    swift_sources!(swift; events.any() => [if selected.archive_plan.images {
+        IMAGE_LOAD_SOURCE
+    } else {
+        exact_apple_tool::build::NO_IMAGE_RESULTS
+    }]);
     hooks! { swift, selected.archive_plan.images;
         @inline(__always) "isImageSceneKind(_ kind: UInt32) -> Bool" => ["{ kind == SceneKind.image.rawValue }"], "false";
         "makeMacImageView(_ id: UInt32) -> NSView" =>

@@ -997,7 +997,9 @@ fn image_load_host_dispatches_once_with_stale_fences_and_zero_bytes_when_unused(
     let triple = sim_target();
     let root = repo_root();
     let image_host_src = fs::read_to_string(root.join("apple/swift/ImageHost.swift")).unwrap();
-    let image_load_src = fs::read_to_string(root.join("apple/swift/ImageLoad.swift")).unwrap();
+    let image_load_src = ["ImageLoad", "ImageLoadSource"]
+        .map(|name| fs::read_to_string(root.join(format!("apple/swift/{name}.swift"))).unwrap())
+        .concat();
     let image_view = root.join("apple/swift/ImageView.swift");
     let image_loader = root.join("apple/swift/ImageLoader.swift");
     let decode_sched = root.join("apple/image-pipeline/ImageDecodeScheduler.swift");
@@ -1170,8 +1172,8 @@ fn image_load_host_dispatches_once_with_stale_fences_and_zero_bytes_when_unused(
 
     // W1 seed 2: dropping the stale source fence in ImageLoad.swift must fail.
     let seeded_stale = image_load_src.replacen(
-        "sessionView.currentImageSource(applied, id)",
-        "entry.identity.source",
+        "source: currentImageSource(applied, id)",
+        "source: identity.source",
         1,
     );
     assert_ne!(

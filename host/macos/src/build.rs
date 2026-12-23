@@ -255,6 +255,10 @@ fn host_sources(s: &SelectedPlan, work: &Path, calls: bool) -> Vec<PathBuf> {
             s.archive_plan.images || s.video,
             "apple/image-pipeline/ExactAppFiles.swift",
         ),
+        (
+            s.video && s.image_events.error,
+            "apple/video/VideoFailure.swift",
+        ),
         (s.worlds, "apple/world/swift/WorldAudio.swift"),
         (s.worlds, "apple/world/swift/WorldGamepads.swift"),
         (

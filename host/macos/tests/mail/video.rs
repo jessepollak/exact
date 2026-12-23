@@ -32,3 +32,16 @@ fn video_controls_on_appkit() {
         include_str!("VideoControlsWindow.swift"),
     );
 }
+
+#[test]
+#[ignore = "plays a video file the app wrote and reports the ones it cannot open"]
+fn video_files_on_appkit() {
+    for worker in [true, false] {
+        exercise_list_fixture(
+            worker,
+            "VideoFiles",
+            include_str!("video_files.contract"),
+            include_str!("VideoFilesWindow.swift"),
+        );
+    }
+}

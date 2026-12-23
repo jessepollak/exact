@@ -1315,6 +1315,9 @@ fn build_window_fixture(
     if selected.archive_plan.images || selected.video {
         compile.arg(ws.join("apple/image-pipeline/ExactAppFiles.swift"));
     }
+    if selected.video && selected.image_events.error {
+        compile.arg(ws.join("apple/video/VideoFailure.swift"));
+    }
     if selected.video {
         compile
             .arg(host.join("VideoView.swift"))

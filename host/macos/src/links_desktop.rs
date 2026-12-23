@@ -242,6 +242,16 @@ fn emit_window_page(selected: &SelectedPlan, header: &mut String, swift: &mut St
 "#).unwrap();
 }
 
+/// Bind a video's failure to its shown node and source when the plan listens for it.
+const VIDEO_FAILED: &str = r#"@MainActor func bindMacVideoFailure(_ view: SceneVideoView, _ host: SessionView, _ id: UInt32, _ generation: UInt32, _ source: String) {
+  ImageLoadHost.syncVideo(host, id: id, generation: generation, source: source)
+  view.onFailure = { [weak host, weak view] in
+    guard let host, let view else { return }
+    ImageLoadHost.videoFailed(host, id: id, generation: generation, source: source, view: view)
+  }
+}
+"#;
+
 fn emit_video_and_world_links(selected: &SelectedPlan, swift: &mut String) {
     swift_sources!(swift; selected.video_controls => [
         "func presentMacVideoControls(_ view: SceneVideoView, _ shown: Bool) { view.presentPlaybackControls(shown) }\n"
@@ -249,6 +259,9 @@ fn emit_video_and_world_links(selected: &SelectedPlan, swift: &mut String) {
 @inline(__always) func macVideoBlocksFocus(_ responder: NSResponder?) -> Bool { false }
 "#);
     swift_sources!(swift; selected.video && !selected.video_controls => ["@inline(__always) func presentMacVideoControls(_ view: SceneVideoView, _ shown: Bool) {}\n"]);
+    swift_sources!(swift; selected.video => [if selected.image_events.error { VIDEO_FAILED } else {
+        "@inline(__always) func bindMacVideoFailure(_ view: SceneVideoView, _ host: SessionView, _ id: UInt32, _ generation: UInt32, _ source: String) {}\n"
+    }]);
     hooks! { swift, selected.video;
         @inline(__always) "isVideoSceneKind(_ kind: UInt32) -> Bool" => ["{ kind == SceneKind.video.rawValue }"], "false";
         "makeMacVideoView(_ id: UInt32) -> NSView" =>
@@ -259,7 +272,7 @@ fn emit_video_and_world_links(selected: &SelectedPlan, swift: &mut String) {
             "for case let view as SceneVideoView in host.views.values { view.stopPlayback() }";
         "resetRecycledMacVideo(_ view: NSView, newId: UInt32)" =>
             "(view as? SceneVideoView)?.resetForRecycle(newId: newId)";
-        "configureMacVideoView(_ view: NSView, _ host: SessionView, _ id: UInt32, _ snapshot: Snapshot, _ testId: String?, _ disabled: Bool, _ pointerNone: Bool) -> Bool" => [r#"{
+        @MainActor "configureMacVideoView(_ view: NSView, _ host: SessionView, _ id: UInt32, _ snapshot: Snapshot, _ testId: String?, _ disabled: Bool, _ pointerNone: Bool) -> Bool" => [r#"{
   guard let vid = view as? SceneVideoView else { return false }
   let previous = vid.controls
   let focused = previous.map { (view.window?.firstResponder as? NSView)?.isDescendant(of: $0) == true } ?? false
@@ -273,6 +286,7 @@ fn emit_video_and_world_links(selected: &SelectedPlan, swift: &mut String) {
   }
   let paint: ExactScenePaint? = snapshot.row(id, .paint)
   vid.axHidden = snapshot.isAccessibilityHidden(id)
+  bindMacVideoFailure(vid, host, id, snapshot.node(id)?.generation ?? 0, src)
   vid.configure(
     source: src, flags: row?.flags ?? 1, fit: row?.fit ?? 0, label: snapshot.name(id), paint: paint,
     volume: row?.volume ?? 1, rate: row?.rate ?? 1, position: row?.position ?? -1)

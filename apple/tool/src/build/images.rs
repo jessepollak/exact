@@ -51,13 +51,15 @@ pub(super) fn uses_edges(plan: &exact_plan::Plan) -> bool {
     selection::native_property(plan, &[PropId::SafeAreaExtend])
 }
 
-pub(super) fn attach_sources(sources: &mut Vec<PathBuf>, image_load: bool) {
+pub(super) fn attach_sources(sources: &mut Vec<PathBuf>, enabled: bool) {
+    if !enabled {
+        return;
+    }
     sources.group("swift", &["ImageLoader", "ImageView", "ImageHost"]);
     sources.group(
         "image-pipeline",
         &["ImageDecodeScheduler", "ImageDiskCache", "ImagePixels"],
     );
-    sources.swift(image_load, "swift/ImageLoad");
 }
 
 impl core_product::Selected {
@@ -86,22 +88,20 @@ pub struct ImageEvents {
 
 impl ImageEvents {
     pub fn select(plan: &exact_plan::Plan, images: bool, all: bool) -> Self {
-        if !images || all {
+        if images && all {
             return Self {
-                load: images,
-                error: images,
+                load: true,
+                error: true,
             };
         }
         let mut hooks = Self::default();
-        for node in plan
-            .nodes
-            .iter()
-            .filter(|n| n.node_type == exact_schema::NodeType::Image as u8)
-        {
+        for node in plan.nodes.iter() {
+            let image = images && node.node_type == exact_schema::NodeType::Image as u8;
+            let video = node.node_type == exact_schema::NodeType::Video as u8;
             for id in node.handlers.iter() {
                 let event = plan.handler(id).event;
-                hooks.load |= event == EventKind::Load;
-                hooks.error |= event == EventKind::Error;
+                hooks.load |= image && event == EventKind::Load;
+                hooks.error |= (image || video) && event == EventKind::Error;
             }
         }
         hooks
@@ -119,6 +119,12 @@ impl ImageEvents {
         }
     }
 }
+
+/// The result queue's image check for a scene that has no image records.
+pub const NO_IMAGE_RESULTS: &str = "extension SessionView {
+  func showsImage(_ applied: Snapshot, _ id: UInt32, _ identity: ImageLoadIdentity) -> Bool { false }
+}
+";
 
 /// Whether a plan needs the image result coordinator.
 pub fn plan_uses_image_load(plan: &exact_plan::Plan) -> bool {

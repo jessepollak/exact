@@ -207,6 +207,30 @@ fn image_events_links_typecheck_with_host_sources() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn video_files_and_errors_typecheck_without_images() {
+    let config = super::MacosAppConfig::defaults_for("Clips");
+    for (handler, listens) in [("", false), ("error=failed", true)] {
+        let plan = contract::compile(&format!(
+            r#"component App:
+  state status = ""
+  action failed(message: string):
+    status = message
+  view:
+    column:
+      video "https://media.example/clip.mp4" {handler} width=320 height=180
+      text status
+"#
+        ))
+        .unwrap();
+        let selected = super::select_for_plan(&plan, &config, true);
+        assert!(selected.video && !selected.archive_plan.images);
+        assert_eq!(selected.image_events.error, listens);
+        typecheck_host(&config, selected);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn router_without_native_header_typechecks_with_minimal_scene() {
     let config = super::MacosAppConfig::defaults_for("Home");
     let plan = contract::compile(include_str!("../tests/package/routed/app.contract")).unwrap();

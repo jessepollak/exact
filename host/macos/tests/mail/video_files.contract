@@ -1,0 +1,38 @@
+component App:
+  state rows = range(40)
+  state shown = false
+  state src = "app:/tmp/clips/clip.mp4"
+  state missing = "app:/tmp/clips/missing.mp4"
+  state damaged = "app:/tmp/clips/damaged.mp4"
+  state linked = "app:/tmp/clips/linked.mp4"
+  state played = "ok"
+  state absent = "waiting"
+  state broken = "waiting"
+  state refused = "waiting"
+  action show:
+    shown = true
+  action playedFailed(code: string):
+    played = code
+  action absentFailed(code: string):
+    absent = code
+  action brokenFailed(code: string):
+    broken = code
+  action refusedFailed(code: string):
+    refused = code
+  view:
+    column width=320 height=640:
+      button press=show testId="show":
+        text "Show"
+      if shown:
+        video src muted=true controls=true error=playedFailed width=160 height=90 testId="clip"
+        video missing muted=true error=absentFailed width=160 height=90 testId="missing"
+        video damaged muted=true error=brokenFailed width=160 height=90 testId="damaged"
+        video linked muted=true error=refusedFailed width=160 height=90 testId="linked"
+      text played testId=`played-${played}`
+      text absent testId=`absent-${absent}`
+      text broken testId=`broken-${broken}`
+      text refused testId=`refused-${refused}`
+      list id="names" virtualized=true listStyle="none" width=320 height=80 estimated-item-height=40 testId="rows":
+        for i in rows key=`r${i}`:
+          row height=40:
+            text(`Row ${i}`, width=128, height=36)

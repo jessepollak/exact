@@ -762,6 +762,33 @@ component App:
 }
 
 #[test]
+fn video_errors_are_admitted_on_apple_hosts() {
+    let video = contract::compile(
+        r#"component App:
+  state broken = false
+  action failed(code: string):
+    broken = true
+  view:
+    video "https://media.example/clip.mp4" error=failed width=320 height=180
+"#,
+    )
+    .unwrap();
+    let mut images = DYNAMIC;
+    images.property_mask |= IMAGES;
+    let missing = |host| {
+        images
+            .admit_on(host, &video, |_, _| {})
+            .unwrap()
+            .missing
+            .contains_key("handlers.error-target")
+    };
+    assert!(!missing(AdmissionHost::UIKit));
+    assert!(!missing(AdmissionHost::AppKit));
+    assert!(missing(AdmissionHost::Gtk));
+    assert!(missing(AdmissionHost::AndroidCanvas));
+}
+
+#[test]
 fn image_errors_require_a_provider_and_an_image_target() {
     let source = r#"component App:
   state result = ""

@@ -37,6 +37,9 @@ final class SceneVideoView: UIView {
   private var fit: UInt32 = 0
   private var hasCornerClip = false
   private var audioSessionActivated = false
+  /// Called when the source cannot be opened or played.
+  var onFailure: (() -> Void)?
+  private var failed = false
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -125,6 +128,8 @@ final class SceneVideoView: UIView {
     self.isLooping = loop
     self.isMuted = muted
 
+    // The result queue ignores a failure it delivered.
+    if failed && !sourceChanged { onFailure?() }
     if sourceChanged {
       self.source = source
       self.isBundled = bundled
@@ -208,6 +213,7 @@ final class SceneVideoView: UIView {
     isMuted = true
     (volume, rate, position, requested) = (1, 1, -1, .invalid)
     fit = 0
+    onFailure = nil
     accessibilityLabel = nil
     isAccessibilityElement = false
     clipCorners(from: nil)
@@ -220,6 +226,7 @@ final class SceneVideoView: UIView {
       foregroundObserver = nil
     }
     clearItemObservers()
+    failed = false
     currentItemObserver?.invalidate()
     currentItemObserver = nil
     player?.pause()
@@ -261,14 +268,21 @@ final class SceneVideoView: UIView {
         self.updateVideoLayout()
       }
     }
-    statusObserver = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
+    statusObserver = item.observe(\.status, options: [.initial, .new]) { [weak self] observed, _ in
       DispatchQueue.main.async {
         guard let self, self.currentItemObserver != nil, self.player?.currentItem === observed
         else { return }
+        if observed.status == .failed { self.fail() }
         self.updateVideoLayout()
       }
     }
     updateVideoLayout()
+  }
+
+  private func fail() {
+    guard !source.isEmpty else { return }
+    failed = true
+    onFailure?()
   }
 
   /// Compute the `AVPlayerLayer` frame and video gravity for `fit` given `bounds` and the item's
@@ -366,7 +380,7 @@ final class SceneVideoView: UIView {
 
   private func rebuildPlayer(seekTo: CMTime?) {
     stop()
-    guard let url = resolveURL() else { return }
+    guard let url = resolveURL() else { return fail() }
     installPlayer(url, seekTo: seekTo)
   }
 
@@ -454,6 +468,7 @@ extension SessionView {
       : stringBytes {
         exact_snapshot_side_text(snapshot.raw, SceneTable.videomedia.rawValue, UInt64(id), $0)
       }
+    videoFailureHook(self, id, snapshot.node(id)?.generation ?? 0, source, view)
     view.configure(
       source: source,
       flags: row?.flags ?? 1,
