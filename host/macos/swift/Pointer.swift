@@ -54,6 +54,7 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     var dragged = false
     var ending = false
     let touch: UInt32
+    let start: NSPoint
     var panning = false
     var started = false
     var delivered: NSPoint
@@ -67,6 +68,7 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
       touch = box.pointerTarget.touch
       delivered = event.locationInWindow
       lastMotion = event.timestamp
+      start = event.locationInWindow
     }
 
     func record(_ event: NSEvent) {
@@ -157,11 +159,14 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
       c.started = true
       if c.touch & 32 != 0 {
         let win = c.last.window ?? host.pointerRoot.window ?? host.window
-        let top = win?.contentView.map { $0.convert(NSPoint(x: 0, y: $0.isFlipped ? 0 : $0.bounds.height), to: nil).y }
+        let top =
+          win?.contentView.map {
+            $0.convert(NSPoint(x: 0, y: $0.isFlipped ? 0 : $0.bounds.height), to: nil).y
+          }
           ?? win?.contentLayoutRect.maxY
           ?? host.frame.height
         let start = NSPoint(x: c.start.x, y: top - c.start.y)
-        send(host, c, .panstart, "\(start.x),\(start.y)")
+        send(host, c.target, .panstart, "\(start.x),\(start.y)")
       }
     }
     let p = c.last.locationInWindow
