@@ -776,3 +776,36 @@ fn focus_rings_follow_the_shape_a_button_shows() {
         false,
     );
 }
+
+#[test]
+#[ignore = "checks first-mouse acceptance on an inactive AppKit control window"]
+fn controls_accept_the_first_mouse_in_an_inactive_window() {
+    let app = tempfile::tempdir().unwrap();
+    fs::write(
+        app.path().join("app.json"),
+        r#"{"app":{"name":"FirstMouse","id":"org.example.firstmouse"},"host":{"macos":{"workerEngine":false}}}"#,
+    )
+    .unwrap();
+    fs::write(
+        app.path().join("app.contract"),
+        r#"component App:
+  state log = "-"
+  action record(key: string):
+    log = log + key
+  view:
+    column width=300 height=200:
+      button "Active" press=record("A") testId="active" width=100 height=24
+      button "Off" press=record("D") testId="disabled" width=100 height=24 disabled=true
+      button "None" press=record("N") testId="none" width=100 height=24 pointer-events="none"
+      text(log, testId="log")
+"#,
+    )
+    .unwrap();
+    exercise_window(
+        app.path(),
+        &workspace_root().join("target/macos-first-mouse"),
+        "FirstMouse",
+        include_str!("FirstMouse.swift"),
+        false,
+    );
+}

@@ -611,6 +611,11 @@ class SceneControlView: MacChoiceBox {
     needsDisplay = true
   }
 
+  // A click on an enabled control in an inactive window presses it directly.
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+    !isDisabled && !pointerEventsNone
+  }
+
   override func mouseDown(with event: NSEvent) {
     guard !isDisabled && !pointerEventsNone else { return }
     enclosingSessionView()?.flushPendingFocusOut()
