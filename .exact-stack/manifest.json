@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "upstreamRepo": "expo/exact",
+  "base": "ab16457ea908383c97354b3bdbddd50318a88bec",
+  "stackRef": "roots/main-ab16457ea9",
+  "patches": [
+    {
+      "id": "ios-tabbar-paint-free-route",
+      "title": "Mount the tab controller in place of a paint-free route column",
+      "issue": 7741,
+      "commits": [
+        "6c7ec691e42fdaed6313c0fb370fbfeca4bb87c0"
+      ],
+      "testCmd": null,
+      "note": "Matches expo/exact#7741 (TabBarHost mounts above later scene siblings when route column is paint-free); distinct from #8338."
+    },
+    {
+      "id": "macos-admit-gated-file-input",
+      "title": "Allow gated input type=file through macOS admission",
+      "issue": 7749,
+      "commits": [
+        "a82a2961372b46662974cba4c62bd849345db833"
+      ],
+      "testCmd": "cargo test -p exact-macos admit",
+      "note": null
+    },
+    {
+      "id": "apple-inert-a11y-clear",
+      "title": "Clear accessibilityElementsHidden when inert flips false",
+      "issue": 8823,
+      "commits": [
+        "8b219472ba6c8022906df48418d5e09e0bb5a7db"
+      ],
+      "testCmd": null,
+      "note": null
+    },
+    {
+      "id": "macos-app-menu-hide",
+      "title": "Add Hide, Hide Others, and Show All to macOS App menu",
+      "issue": 8824,
+      "commits": [
+        "8062dfc8bd25311289c01d372addaf29f7f3acb3"
+      ],
+      "testCmd": "cargo test -p exact-macos --test hostless",
+      "note": null
+    },
+    {
+      "id": "macos-withheld-toolbar",
+      "title": "Withhold macOS toolbar on pushed routes with navigationBar=none",
+      "issue": 8826,
+      "commits": [
+        "41cd8beb330769a3a4ab2dc10818f3c2511bad6b"
+      ],
+      "testCmd": null,
+      "note": null
+    },
+    {
+      "id": "engine-theme-name-index",
+      "title": "Index theme names during render",
+      "issue": 8827,
+      "commits": [
+        "2dcce5e29e430a301b402b653d927510c6c0ea3b"
+      ],
+      "testCmd": "cargo test -p exact-core-plan theme",
+      "note": null
+    },
+    {
+      "id": "plan-bytecode-hot-page-cache",
+      "title": "Retain up to 1 MiB of decompressed bytecode pages",
+      "issue": 8828,
+      "commits": [
+        "1aca4669eb8d617bc2cc9bb0e71f88d9ca281c47"
+      ],
+      "testCmd": "cargo test -p exact-plan code_pool",
+      "note": null
+    },
+    {
+      "id": "macos-paste-files",
+      "title": "Deliver file and image pastes to paste= on macOS text fields",
+      "issue": 8825,
+      "commits": [
+        "bd9000688020e76fa2c554a438fb7c9775390e83",
+        "c6e897b8a7f43b79276897c050a07bb1e1408eb8",
+        "f42c8136f02995495a8ee457295ce90bfb6df0bc",
+        "8959d0232f233f1f3ec39dc1ad5b3da414e1e807"
+      ],
+      "testCmd": null,
+      "note": "Includes 8959d0232f fixing handles(plan, &[Paste]) in host/macos/src/select.rs introduced by bd90006880."
+    },
+    {
+      "id": "layout-pan-initial-contact",
+      "title": "Report where a layout pan started",
+      "issue": 8309,
+      "commits": [
+        "08f30a7bb15be37e00d1ac1788b3e2da698c93e2"
+      ],
+      "testCmd": "cargo test -p exact-core-plan",
+      "note": null
+    },
+    {
+      "id": "web-static-memo-budget",
+      "title": "Memoize region subjects and budget id_text/finite probes in static web",
+      "issue": 8873,
+      "commits": [
+        "314b53584a960af94a1a46cf2ba808833d258f06"
+      ],
+      "testCmd": "cargo test -p exact-static-web expr_alternatives",
+      "note": null
+    }
+  ]
+}
