@@ -112,6 +112,7 @@ struct MacInlineRuns: Hashable {
 }
 @inline(__always) func drawMacParagraphPills(_ view: NSTextView, in rect: NSRect) {}
 @inline(__always) func macCleanInlineText(_ source: NSAttributedString, in ranges: [NSRange]) -> (String, Bool) { (ranges.map { (source.string as NSString).substring(with: $0) }.joined(), false) }
+@inline(__always) func macCleanInlineAttributed(_ source: NSAttributedString, in ranges: [NSRange]) -> (NSAttributedString, Bool) { (NSAttributedString(), false) }
 "#);
     swift_sources!(swift; (selected.hrefs || selected.inline_controls) && (selected.inline_paragraphs || selected.origin) => [include_str!("../swift/InlineLinks.swift")]
         else r#"struct MacInlineHits {

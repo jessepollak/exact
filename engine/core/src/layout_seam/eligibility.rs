@@ -273,6 +273,9 @@ impl BoxSummary {
     pub fn button(&self) -> bool {
         self.has(BUTTON)
     }
+    pub fn is_plain_text(&self) -> bool {
+        self.has(PLAIN_TEXT)
+    }
     pub fn viewport_with_zero_minima(&self) -> bool {
         self.has(ZERO_MINIMA)
     }
@@ -459,7 +462,7 @@ pub fn tree_gaps(
     use super::MAX_LAYOUT_DEPTH;
     use alloc::{vec, vec::Vec};
     for id in repeated_parents {
-        if boxes[id].has(LEAF) {
+        if boxes[id].has(LEAF) && !boxes[id].has(PLAIN_TEXT) {
             gap("regions.container");
         }
     }
@@ -626,5 +629,39 @@ mod tests {
             mk(&names[36], true),
         ]);
         assert_eq!(run(many), [dup, dup]);
+    }
+
+    #[test]
+    fn tree_gaps_allows_plain_text_region_parent_and_rejects_other_leaves() {
+        let summary =
+            |kind| BoxStyle::inspect(kind, true, core::iter::empty(), |_| {}).summary(false);
+        let text = summary(BoxKind {
+            text: true,
+            ..BoxKind::default()
+        });
+        let image = summary(BoxKind {
+            image: true,
+            ..BoxKind::default()
+        });
+        let field = summary(BoxKind {
+            text: true,
+            field: true,
+            ..BoxKind::default()
+        });
+        let container = summary(BoxKind::default());
+        let run = |boxes: &[BoxSummary], parent: fn(usize) -> Option<usize>, repeated: &[usize]| {
+            let mut keys = Vec::new();
+            tree_gaps(boxes, parent, repeated.iter().copied(), false, |k| {
+                keys.push(alloc::string::String::from(k))
+            });
+            keys
+        };
+        assert!(run(&[text, text], |i| (i == 1).then_some(0), &[0]).is_empty());
+        assert_eq!(
+            run(&[text, container], |i| (i == 1).then_some(0), &[0]),
+            ["nodes.parent.non-container"]
+        );
+        assert_eq!(run(&[image], |_| None, &[0]), ["regions.container"]);
+        assert_eq!(run(&[field], |_| None, &[0]), ["regions.container"]);
     }
 }

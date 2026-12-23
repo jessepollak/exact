@@ -100,6 +100,23 @@ func macCleanInlineText(_ source: NSAttributedString, in ranges: [NSRange]) -> (
   return (out, stripped)
 }
 
+func macCleanInlineAttributed(
+  _ source: NSAttributedString, in ranges: [NSRange]
+) -> (NSAttributedString, Bool) {
+  let out = NSMutableAttributedString()
+  var stripped = false
+  for range in ranges where range.length > 0 && NSMaxRange(range) <= source.length {
+    source.enumerateAttribute(MacInlineRuns.spacerKey, in: range, options: []) { val, sub, _ in
+      if val != nil {
+        stripped = true
+      } else {
+        out.append(source.attributedSubstring(from: sub))
+      }
+    }
+  }
+  return (out, stripped)
+}
+
 // Child views can still show the preceding revision. Resolve the runs once
 // from the paragraph's snapshot and carry their ranges with its bitmap key.
 struct MacInlineRuns: Hashable {

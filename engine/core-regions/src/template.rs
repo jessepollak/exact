@@ -515,10 +515,85 @@ pub fn layout_parent(p: &Plan, n: &exact_plan::NodesRow) -> Option<NodesId> {
     p.layout_parent(n)
 }
 
+fn is_text_container_kind(kind: LayoutKind) -> bool {
+    matches!(kind, LayoutKind::Text | LayoutKind::AbsentText)
+}
+
+fn arms_only_text_kinds(
+    p: &Plan,
+    mut stack: Vec<exact_plan::ArmsId>,
+    kind: &impl Fn(&exact_plan::NodesRow) -> Option<LayoutKind>,
+) -> bool {
+    let mut seen = alloc::vec![false; p.arms.len()];
+    while let Some(arm) = stack.pop() {
+        let idx = arm.0 as usize;
+        if seen.get(idx).copied().unwrap_or(true) {
+            continue;
+        }
+        seen[idx] = true;
+        for i in 0..p.nodes.len() {
+            let n = p.node(NodesId(i as u32));
+            if n.arm == Some(arm) && n.parent.is_none() {
+                if !kind(&n).is_some_and(is_text_container_kind) {
+                    return false;
+                }
+            }
+        }
+        for r in &p.regions {
+            if r.arm == Some(arm) && r.parent.is_none() {
+                stack.extend(r.arms.iter());
+            }
+        }
+        for u in &p.component_uses {
+            if u.arm == Some(arm) && u.parent.is_none() {
+                stack.push(p.component_def(u.def).arm);
+            }
+        }
+        for s in &p.component_slots {
+            if s.arm == Some(arm) && s.parent.is_none() {
+                for f in &p.component_use_frames {
+                    if let Some(fill) = f.slot_arm {
+                        if p.component_use(f.use_id).def == s.def {
+                            stack.push(fill);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
+fn parent_arms(p: &Plan, parent: NodesId, skip: &[bool]) -> Vec<exact_plan::ArmsId> {
+    let mut stack = Vec::new();
+    for (i, r) in p.regions.iter().enumerate() {
+        if !skip[i] && r.parent == Some(parent) {
+            stack.extend(r.arms.iter());
+        }
+    }
+    for u in &p.component_uses {
+        if u.parent == Some(parent) {
+            stack.push(p.component_def(u.def).arm);
+        }
+    }
+    for s in &p.component_slots {
+        if s.parent == Some(parent) {
+            for f in &p.component_use_frames {
+                if let Some(fill) = f.slot_arm {
+                    if p.component_use(f.use_id).def == s.def {
+                        stack.push(fill);
+                    }
+                }
+            }
+        }
+    }
+    stack
+}
+
 fn build_topology(
     p: &Plan,
     scopes: &[ComponentScope],
-    root_kind: impl FnOnce(&exact_plan::NodesRow) -> Option<LayoutKind>,
+    kind: impl Fn(&exact_plan::NodesRow) -> Option<LayoutKind>,
 ) -> Result<Topology, &'static str> {
     if scopes.len() != p.component_uses.len() {
         return Err("components.unlinked");
@@ -527,11 +602,32 @@ fn build_topology(
     let span = outer_interval(p, &skip_regions)
         .ok_or("regions.container")?
         .map(|id| id.0);
-    let root = p.node(NodesId(span.parent));
-    if root.arm.is_some()
-        || root_kind(&root).is_none_or(|k| k.is_leaf() || k == LayoutKind::Metadata)
-    {
+    let root_id = NodesId(span.parent);
+    let root = p.node(root_id);
+    let valid_parent = |id: NodesId, row: &exact_plan::NodesRow| match kind(row) {
+        Some(k) if k == LayoutKind::Metadata => false,
+        Some(k) if is_text_container_kind(k) => {
+            arms_only_text_kinds(p, parent_arms(p, id, &skip_regions), &kind)
+        }
+        Some(k) => !k.is_leaf(),
+        None => false,
+    };
+    if root.arm.is_some() || !valid_parent(root_id, &root) {
         return Err("regions.container");
+    }
+    for (i, r) in p.regions.iter().enumerate() {
+        if skip_regions[i] {
+            continue;
+        }
+        let Some(pid) = r.parent else {
+            continue;
+        };
+        let prow = p.node(pid);
+        if kind(&prow).is_some_and(is_text_container_kind)
+            && !arms_only_text_kinds(p, r.arms.iter().collect(), &kind)
+        {
+            return Err("regions.container");
+        }
     }
     let place = |arm: Option<exact_plan::ArmsId>, parent: Option<NodesId>, order: u32| Place {
         arm: arm.map(|id| id.0),

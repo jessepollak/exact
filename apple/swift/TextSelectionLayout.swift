@@ -46,6 +46,23 @@ final class SelectionLayout {
     layout.ensureLayout(for: container)
   }
 
+  init(_ textView: UITextView, _ source: NSAttributedString) {
+    original = source.string as NSString
+    insertions = []
+    storage = NSTextStorage(attributedString: source)
+    let inset = textView.textContainerInset
+    let width = max(0, textView.bounds.width - inset.left - inset.right)
+    offset = CGPoint(x: inset.left, y: inset.top)
+    container = NSTextContainer(
+      size: CGSize(width: width, height: .greatestFiniteMagnitude))
+    container.lineFragmentPadding = textView.textContainer.lineFragmentPadding
+    container.maximumNumberOfLines = textView.textContainer.maximumNumberOfLines
+    container.lineBreakMode = textView.textContainer.lineBreakMode
+    layout.addTextContainer(container)
+    storage.addLayoutManager(layout)
+    layout.ensureLayout(for: container)
+  }
+
   // Each layout-only hint adds one UTF-16 unit. Both edges of that unit
   // correspond to the same insertion point in the selectable document.
   private func displayed(_ position: Int) -> Int {

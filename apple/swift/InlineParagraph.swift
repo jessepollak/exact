@@ -39,6 +39,28 @@ func inlineParagraph(
   _ host: SessionView, _ id: UInt32, _ label: UILabel?, _ height: CGFloat?,
   _ direction: NSWritingDirection, _ hyphenate: Bool, _ white: UInt32
 ) -> NSAttributedString? {
+  inlineParagraph(
+    host, id, styled: label != nil, label: label,
+    alignment: label?.textAlignment ?? .natural, mode: label?.lineBreakMode ?? .byWordWrapping,
+    height: height, direction: direction, hyphenate: hyphenate, white: white)
+}
+
+@MainActor
+func inlineParagraph(
+  _ host: SessionView, _ id: UInt32, _ alignment: NSTextAlignment, _ mode: NSLineBreakMode,
+  _ height: CGFloat?, _ direction: NSWritingDirection, _ hyphenate: Bool, _ white: UInt32
+) -> NSAttributedString? {
+  inlineParagraph(
+    host, id, styled: true, label: nil, alignment: alignment, mode: mode,
+    height: height, direction: direction, hyphenate: hyphenate, white: white)
+}
+
+@MainActor
+private func inlineParagraph(
+  _ host: SessionView, _ id: UInt32, styled: Bool, label: UILabel?,
+  alignment: NSTextAlignment, mode: NSLineBreakMode, height: CGFloat?,
+  direction: NSWritingDirection, hyphenate: Bool, white: UInt32
+) -> NSAttributedString? {
   guard let snapshot = host.snapshot else { return nil }
   let children = paragraphChildren(snapshot, id)
   guard !children.isEmpty else { return nil }
@@ -129,20 +151,20 @@ func inlineParagraph(
       let text = snapshot.text(child)
       if speak { spoken?.append(text) }
       if !text.isEmpty {
-        if let label {
+        if styled {
           let run = host.textStyle(child)
           let spacing = CGFloat(run?.spacing ?? 0)
           var attributes = lineAttributes(
-            host.platformFont(child), height, label.textAlignment, label.lineBreakMode,
+            host.platformFont(child), height, alignment, mode,
             spacing, direction, hyphenate: hyphenate)
           attributes.merge(textDecoration(run?.decoration ?? 0)) { _, new in new }
           attributes[.foregroundColor] = ink(child, linked)
           applyPill(pill, to: &attributes)
           if let control { attributes[inlineTarget] = NSNumber(value: control) }
           content.append(
-            markdownText(
-              host, child, text, label, height, direction, hyphenate, spacing, attributes)
-              ?? NSAttributedString(string: text, attributes: attributes))
+            label.flatMap {
+              markdownText(host, child, text, $0, height, direction, hyphenate, spacing, attributes)
+            } ?? NSAttributedString(string: text, attributes: attributes))
         } else {
           content.mutableString.append(text)
         }
@@ -155,7 +177,7 @@ func inlineParagraph(
       let s = inlinePadSpacer(w, leading: leading, attrs: a)
       if leading { content.insert(s, at: at) } else { content.append(s) }
     }
-    if label != nil, content.length > start {
+    if styled, content.length > start {
       if e.l > 0 { pad(e.l, true, start) }
       if e.r > 0 { pad(e.r, false, content.length - 1) }
     }

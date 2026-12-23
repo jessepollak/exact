@@ -493,6 +493,29 @@ MainActor.assumeIsolated {
   precondition(
     pb.string(forType: .string) == "See badge flat docs",
     "copied text: \(pb.string(forType: .string) ?? "nil")")
+  let rtfPB = NSPasteboard.withUniqueName()
+  precondition(reader.writeSelection(to: rtfPB, type: .rtf))
+  let rtfData = rtfPB.data(forType: .rtf)!
+  let rtfAttr = NSAttributedString(rtf: rtfData, documentAttributes: nil)!
+  precondition(
+    rtfAttr.string == "See badge flat docs",
+    "RTF copied text retained spacers: \(rtfAttr.string.debugDescription)")
+  let allPB = NSPasteboard.withUniqueName()
+  precondition(reader.writeSelection(to: allPB, types: reader.writablePasteboardTypes))
+  precondition(allPB.string(forType: .string) == "See badge flat docs", "all-types plain mismatch")
+  let allRtfAttr = NSAttributedString(rtf: allPB.data(forType: .rtf)!, documentAttributes: nil)!
+  precondition(allRtfAttr.string == "See badge flat docs", "all-types RTF mismatch")
+  precondition(
+    reader.accessibilityValue() == "See badge flat docs",
+    "accessibilityValue retained spacers: \(String(describing: reader.accessibilityValue()))")
+  precondition(
+    reader.accessibilitySelectedText() == "See badge flat docs",
+    "accessibilitySelectedText retained spacers: \(reader.accessibilitySelectedText() ?? "nil")")
+  precondition(
+    reader.accessibilityString(
+      for: NSRange(location: 0, length: (reader.string as NSString).length))
+      == "See badge flat docs",
+    "accessibilityString(for:) retained spacers")
   // Re-running configure with unchanged snapshot preserves selection without replacing storage
   let chosen = NSRange(location: 1, length: 5)
   reader.setSelectedRange(chosen)
@@ -565,6 +588,17 @@ MainActor.assumeIsolated {
     precondition(
       authoredPB.string(forType: .string) == authored,
       "authored U+2060 dropped: \(authoredPB.string(forType: .string) ?? "nil")")
+    let authoredRtfPB = NSPasteboard.withUniqueName()
+    precondition(
+      plainPara.writeSelection(to: authoredRtfPB, types: plainPara.writablePasteboardTypes))
+    let authoredRtf = NSAttributedString(
+      rtf: authoredRtfPB.data(forType: .rtf)!, documentAttributes: nil)!
+    precondition(
+      authoredRtf.string == authored,
+      "authored U+2060 dropped in RTF: \(authoredRtf.string.debugDescription)")
+    precondition(
+      plainPara.accessibilityValue() == authored,
+      "authored U+2060 dropped in accessibilityValue")
     snap.texts[2] = "See\u{2060} "
     let mixedRuns = MacInlineRuns(host, snap, 1, "", &fonts)
     let mixedAttr = mixedRuns.attributed(style, fallback, false)!
@@ -576,6 +610,32 @@ MainActor.assumeIsolated {
     precondition(
       mixedPB.string(forType: .string) == "See\u{2060} badge flat docs",
       "mixed copy mismatch: \(mixedPB.string(forType: .string) ?? "nil")")
+    let mixedRtfPB = NSPasteboard.withUniqueName()
+    precondition(mixedPara.writeSelection(to: mixedRtfPB, type: .rtf))
+    let mixedRtf = NSAttributedString(
+      rtf: mixedRtfPB.data(forType: .rtf)!, documentAttributes: nil)!
+    precondition(
+      mixedRtf.string == "See\u{2060} badge flat docs",
+      "mixed RTF copy mismatch: \(mixedRtf.string.debugDescription)")
+    let mixedAllPB = NSPasteboard.withUniqueName()
+    precondition(mixedPara.writeSelection(to: mixedAllPB, types: mixedPara.writablePasteboardTypes))
+    let mixedAllRtf = NSAttributedString(
+      rtf: mixedAllPB.data(forType: .rtf)!, documentAttributes: nil)!
+    precondition(
+      mixedAllPB.string(forType: .string) == "See\u{2060} badge flat docs"
+        && mixedAllRtf.string == "See\u{2060} badge flat docs",
+      "mixed all-types copy mismatch")
+    precondition(
+      mixedPara.accessibilityValue() == "See\u{2060} badge flat docs",
+      "mixed accessibilityValue mismatch: \(String(describing: mixedPara.accessibilityValue()))")
+    precondition(
+      mixedPara.accessibilitySelectedText() == "See\u{2060} badge flat docs",
+      "mixed accessibilitySelectedText mismatch")
+    precondition(
+      mixedPara.accessibilityString(
+        for: NSRange(location: 0, length: (mixedPara.string as NSString).length))
+        == "See\u{2060} badge flat docs",
+      "mixed accessibilityString(for:) mismatch")
 
     // 9. Emoji + bold Markdown counts UTF-16 code units so 'U' and 'p' both stay bold
     let regularFont = NSFont.systemFont(ofSize: 14)

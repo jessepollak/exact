@@ -794,9 +794,7 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32>(
         let gap = (native_required & !native_tables).count_ones() as usize;
         a.count_str("prop.native-tables-unlinked", gap, true);
     }
-    use exact_core::layout_seam::eligibility::{
-        caption_gaps, tree_gaps, BindingUse, BoxKind, BoxStyle,
-    };
+    use exact_core::layout_seam::eligibility::{caption_gaps, BindingUse, BoxKind, BoxStyle};
     use exact_core::layout_seam::LayoutRefusalKey::*;
     if links.layout.is_none() && needs_layout(p) {
         a.count_str("layout.container-unlinked", 1, true);
@@ -1308,7 +1306,7 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32>(
                     && links.native.is_some_and(|n| n.selectable_paragraphs)
                     && selection_binding(p, &b)
                     && selectable_text::<SELECT>(p, node_id)
-                    && is_leaf(i)
+                    && (is_leaf(i) || sites::inline_text_only(p, node_id))
                     && sites::native_paragraph(&opt_outs.mounts, node_id, &mut glyph_sites))
             {
                 mark(location, &format!("value.{bname}"), true);
@@ -1406,15 +1404,9 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32>(
         layout_parent,
         |key| a.count_str(key, 1, true),
     );
-    tree_gaps(
-        &boxes,
-        |i| node(i).parent.map(|n| n.0 as usize),
-        p.regions
-            .iter()
-            .filter_map(|r| r.parent.map(|n| n.0 as usize)),
-        supports_colour_roles(links.style_column) && links.property_mask & LITERAL_COLOURS == 0,
-        |key| a.count_str(key, 1, true),
-    );
+    let colour_roles =
+        supports_colour_roles(links.style_column) && links.property_mask & LITERAL_COLOURS == 0;
+    sites::tree_and_mount_gaps(p, &boxes, colour_roles, |key| a.count_str(key, 1, true));
     let control_host = controls().then_some(host);
     for (key, &n) in &a.used {
         if (duplicate_layout && key == "style-binding.duplicate-computed")

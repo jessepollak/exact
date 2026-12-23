@@ -18,8 +18,82 @@ fn a_region_requires_a_layout_container() {
     let plan = builder.finish().unwrap();
     let admit = |kind| Template::check(&plan, Vec::new(), |_| kind, |_| Ok(None));
     assert_eq!(admit(Some(LayoutKind::Dialog)), Ok(()));
-    for kind in [None, Some(LayoutKind::Text), Some(LayoutKind::Metadata)] {
+    for kind in [
+        None,
+        Some(LayoutKind::Image),
+        Some(LayoutKind::Field),
+        Some(LayoutKind::Metadata),
+    ] {
         assert_eq!(admit(kind), Err("regions.container"), "{kind:?}");
+    }
+}
+
+#[test]
+fn text_region_allows_only_text_children() {
+    for (child_kind, expected) in [
+        (LayoutKind::Text, Ok(())),
+        (LayoutKind::Container, Err("regions.container")),
+        (LayoutKind::Image, Err("regions.container")),
+    ] {
+        let mut b = PlanBuilder::new(1, 1);
+        let root = b.node(1, None, None, 0, &[], &[], None);
+        let items = b.constant(&Value::Bool(false));
+        let (_, arms) = b.region(RegionKind::Each, Some(root), None, 0, items, items, 1);
+        let _child = b.node(2, None, Some(arms[0]), 0, &[], &[], None);
+        let plan = b.finish().unwrap();
+        let res = Template::check(
+            &plan,
+            Vec::new(),
+            |n| {
+                Some(if n.node_type == 1 {
+                    LayoutKind::Text
+                } else {
+                    child_kind
+                })
+            },
+            |_| Ok(None),
+        );
+        assert_eq!(res, expected, "{child_kind:?}");
+    }
+}
+
+#[test]
+fn non_root_select_region_succeeds_and_nested_text_region_rejects_non_text() {
+    for (parent_kind, child_kind, expected) in [
+        (LayoutKind::Select, LayoutKind::Container, Ok(())),
+        (LayoutKind::Text, LayoutKind::Text, Ok(())),
+        (
+            LayoutKind::Text,
+            LayoutKind::Container,
+            Err("regions.container"),
+        ),
+        (
+            LayoutKind::Text,
+            LayoutKind::Image,
+            Err("regions.container"),
+        ),
+    ] {
+        let mut b = PlanBuilder::new(1, 1);
+        let root = b.node(0, None, None, 0, &[], &[], None);
+        let flag = b.constant(&Value::Bool(false));
+        let (_, _) = b.region(RegionKind::When, Some(root), None, 0, flag, flag, 2);
+        let parent = b.node(1, Some(root), None, 1, &[], &[], None);
+        let (_, arms) = b.region(RegionKind::Each, Some(parent), None, 0, flag, flag, 1);
+        let _child = b.node(2, None, Some(arms[0]), 0, &[], &[], None);
+        let plan = b.finish().unwrap();
+        let res = Template::check(
+            &plan,
+            Vec::new(),
+            |n| {
+                Some(match n.node_type {
+                    0 => LayoutKind::Container,
+                    1 => parent_kind,
+                    _ => child_kind,
+                })
+            },
+            |_| Ok(None),
+        );
+        assert_eq!(res, expected, "{parent_kind:?} -> {child_kind:?}");
     }
 }
 

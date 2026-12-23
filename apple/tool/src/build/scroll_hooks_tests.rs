@@ -532,6 +532,7 @@ fn inline_pill_and_selection_swift_typechecks_for_ios_simulator() {
     std::fs::write(
         dir.path().join("Stubs.swift"),
         r#"import UIKit
+typealias SceneControlBase = UIControl
 func sceneColour(_ packed: UInt32) -> UIColor { .clear }
 func clampBaseline(_ baseline: CGFloat, height: Float) -> Float { Float(baseline) }
 func sceneDark(_ host: SessionView, _ id: UInt32) -> Bool { false }
@@ -558,7 +559,27 @@ final class SessionView: UIView {
 "#,
     )
     .unwrap();
-    for (native_hints, appearance) in [(false, false), (true, false), (true, true)] {
+    std::fs::write(
+        dir.path().join("InlineControlsProbe.swift"),
+        r#"import UIKit
+@MainActor func verifySelectableInlineControlsWire(
+  _ paragraph: SelectableParagraph, _ control: InlineControl
+) -> UIView? {
+  control.paragraph = paragraph
+  _ = SelectionLayout(paragraph, paragraph.textStorage)
+  _ = layoutSelectableInlineControls(paragraph)
+  return hitInlineControl(paragraph, at: .zero, with: nil)
+}
+"#,
+    )
+    .unwrap();
+    for (native_hints, appearance, typography, inline_para, inline_controls, selectable) in [
+        (false, false, false, false, false, true),
+        (false, false, true, false, false, true),
+        (true, false, true, true, false, true),
+        (true, true, true, true, true, true),
+        (true, true, true, true, true, false),
+    ] {
         let mut cmd = std::process::Command::new("xcrun");
         cmd.args(["--sdk", "iphonesimulator", "swiftc", "-typecheck"])
             .args([
@@ -573,8 +594,10 @@ final class SessionView: UIView {
         if appearance {
             cmd.args(["-D", "APPEARANCE", "-Xcc", "-DAPPEARANCE"]);
         }
-        let out = cmd
-            .args(["-import-objc-header"])
+        if typography {
+            cmd.args(["-D", "TYPOGRAPHY", "-Xcc", "-DTYPOGRAPHY"]);
+        }
+        cmd.args(["-import-objc-header"])
             .arg(root.join("apple/include/Session.h"))
             .args(["-Xcc", "-I", "-Xcc"])
             .arg(dir.path())
@@ -588,16 +611,35 @@ final class SessionView: UIView {
                     "Typography",
                     "TextSelectionLayout",
                     "TextSelection",
-                    "InlineParagraph",
                 ]
                 .map(|n| root.join(format!("apple/swift/{n}.swift"))),
-            )
+            );
+        if selectable {
+            cmd.args(
+                [
+                    "ParagraphStorage",
+                    "NoParagraphLinks",
+                    "SelectableParagraph",
+                ]
+                .map(|n| root.join(format!("apple/selection/{n}.swift"))),
+            );
+        }
+        if inline_para {
+            cmd.arg(root.join("apple/swift/InlineParagraph.swift"));
+        }
+        if inline_controls {
+            cmd.arg(root.join("apple/selection/InlineControls.swift"));
+        }
+        if selectable && inline_controls {
+            cmd.arg(dir.path().join("InlineControlsProbe.swift"));
+        }
+        let out = cmd
             .args(["Scene.swift", "Stubs.swift"].map(|n| dir.path().join(n)))
             .output()
             .unwrap();
         assert!(
             out.status.success(),
-            "iOS Simulator swiftc -typecheck (native_hints={native_hints}, appearance={appearance}) failed:\n{}",
+            "iOS Simulator swiftc -typecheck (native_hints={native_hints}, appearance={appearance}, typography={typography}, inline_para={inline_para}, inline_controls={inline_controls}, selectable={selectable}) failed:\n{}",
             String::from_utf8_lossy(&out.stderr)
         );
     }

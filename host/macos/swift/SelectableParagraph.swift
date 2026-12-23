@@ -23,18 +23,96 @@ import AppKit
     drawMacParagraphPills(self, in: rect)
   }
 
+  override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
+    if let storage = textStorage {
+      let ranges = selectedRanges.compactMap { $0.rangeValue }.filter { $0.length > 0 }
+      if !ranges.isEmpty, macCleanInlineText(storage, in: ranges).1 {
+        return [.rtf, .string]
+      }
+    }
+    return super.writablePasteboardTypes
+  }
+
   override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-    if type == .string, let storage = textStorage {
+    if let storage = textStorage {
       let ranges = selectedRanges.compactMap { $0.rangeValue }.filter { $0.length > 0 }
       if !ranges.isEmpty {
-        let (clean, _) = macCleanInlineText(storage, in: ranges)
-        if pboard.types?.contains(.string) != true {
-          pboard.declareTypes([.string], owner: nil)
+        let (clean, stripped) = macCleanInlineAttributed(storage, in: ranges)
+        if stripped {
+          if (pboard.types ?? []).isEmpty {
+            pboard.declareTypes([type], owner: nil)
+          } else if pboard.types?.contains(type) != true {
+            pboard.addTypes([type], owner: nil)
+          }
+          if type == .string || type.rawValue == "NSStringPboardType" {
+            return pboard.setString(clean.string, forType: type)
+          }
+          let full = NSRange(location: 0, length: clean.length)
+          if type == .rtf || type.rawValue == "NeXT Rich Text Format v1.0 pasteboard type",
+            let data = clean.rtf(
+              from: full, documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
+          {
+            return pboard.setData(data, forType: type)
+          }
+          if type == .rtfd || type.rawValue == "NeXT RTFD pasteboard type",
+            let data = clean.rtfd(
+              from: full, documentAttributes: [.documentType: NSAttributedString.DocumentType.rtfd])
+          {
+            return pboard.setData(data, forType: type)
+          }
+          if type == .html,
+            let data = try? clean.data(
+              from: full, documentAttributes: [.documentType: NSAttributedString.DocumentType.html])
+          {
+            return pboard.setData(data, forType: type)
+          }
+          return false
         }
-        return pboard.setString(clean, forType: .string)
+        if type == .string {
+          let (plain, _) = macCleanInlineText(storage, in: ranges)
+          if (pboard.types ?? []).isEmpty {
+            pboard.declareTypes([.string], owner: nil)
+          } else if pboard.types?.contains(.string) != true {
+            pboard.addTypes([.string], owner: nil)
+          }
+          return pboard.setString(plain, forType: .string)
+        }
       }
     }
     return super.writeSelection(to: pboard, type: type)
+  }
+
+  override func accessibilityValue() -> String? {
+    if let storage = textStorage, storage.length > 0 {
+      let (clean, stripped) = macCleanInlineText(
+        storage, in: [NSRange(location: 0, length: storage.length)])
+      if stripped { return clean }
+    }
+    return super.accessibilityValue()
+  }
+
+  override func accessibilitySelectedText() -> String? {
+    if let storage = textStorage {
+      let ranges = selectedRanges.compactMap { $0.rangeValue }.filter { $0.length > 0 }
+      if !ranges.isEmpty {
+        let (clean, stripped) = macCleanInlineText(storage, in: ranges)
+        if stripped { return clean }
+      }
+    }
+    return super.accessibilitySelectedText()
+  }
+
+  override func accessibilityString(for range: NSRange) -> String? {
+    if let storage = textStorage, range.location >= 0, range.length >= 0,
+      range.location <= storage.length
+    {
+      let clamped = NSRange(
+        location: range.location,
+        length: min(range.length, storage.length - range.location))
+      let (clean, stripped) = macCleanInlineText(storage, in: [clamped])
+      if stripped { return clean }
+    }
+    return super.accessibilityString(for: range)
   }
 
   static func display(_ reader: MacParagraph, _ source: NSAttributedString) {

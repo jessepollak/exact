@@ -448,3 +448,172 @@ fn appkit_admits_literal_user_select_none_on_unselectable_nodes() {
         );
     }
 }
+
+#[test]
+fn dynamic_nested_text_regions_admit_text_spans_and_reject_non_text_children() {
+    let valid = compile(
+        r##"component App:
+  state tags = ["Alpha", "Beta"]
+  state picked = ""
+  action pick(tag: string):
+    picked = tag
+  view:
+    column:
+      text:
+        text "Tags: "
+        for tag in tags key=tag:
+          text tag role="button" background-color="#eef2ff" padding-left=6 padding-right=6 border-radius=4 press=pick(tag)
+      text:
+        for tag in tags key=tag:
+          text tag href="/tags"
+"##,
+    );
+    assert_eq!(admit(&valid).unwrap().missing, Default::default());
+    exact_core_link::admit_ios(&valid, false).unwrap();
+    assert_eq!(
+        exact_core_link::DYNAMIC
+            .admit_appkit(&valid)
+            .unwrap()
+            .missing,
+        Default::default()
+    );
+    exact_core_link::emit_uikit(&valid, false, false, true, false).unwrap();
+    exact_core_link::emit_appkit(&valid, false, false, true, false).unwrap();
+
+    let image_in_for = compile(
+        r#"component App:
+  state tags = ["Alpha"]
+  view:
+    column:
+      text:
+        for tag in tags key=tag:
+          image "/x.png" width=10 height=10
+"#,
+    );
+    // Also test a decoded plan whose repeated child under `<text>` is a `View` box.
+    let mut view_in_for = compile(
+        r#"component App:
+  state tags = ["Alpha"]
+  view:
+    column:
+      text:
+        for tag in tags key=tag:
+          text tag
+"#,
+    );
+    let last = view_in_for.nodes.len() - 1;
+    view_in_for.nodes.to_mut()[last].node_type = exact_core_plan::vocab::NodeType::View as u8;
+    let view_in_for = Plan::decode(&view_in_for.encode()).unwrap();
+
+    for (label, invalid) in [("image_in_for", image_in_for), ("view_in_for", view_in_for)] {
+        let missing = admit(&invalid).unwrap().missing;
+        assert!(
+            missing.contains_key("regions.container")
+                || missing.contains_key("nodes.parent.non-container"),
+            "{label}: {missing:?}"
+        );
+        assert!(
+            exact_core_link::admit_ios(&invalid, false).is_err(),
+            "{label}"
+        );
+        assert!(
+            exact_core_link::emit_appkit(&invalid, false, false, true, false).is_err(),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn selectable_inline_text_paragraphs_admit_static_and_repeated_text_children() {
+    let valid_cases = [
+        r##"component App:
+  view:
+    text user-select="text":
+      text "Hello "
+      text "world" font-weight=700 background-color="#eef2ff" padding-left=4 padding-right=4 border-radius=4
+"##,
+        r##"component App:
+  state tags = ["One", "Two"]
+  view:
+    text user-select="text":
+      text "Items: "
+      for tag in tags key=tag:
+        text tag background-color="#eef2ff" padding-left=6 padding-right=6 border-radius=4
+"##,
+    ];
+    for source in valid_cases {
+        let plan = compile(source);
+        assert!(
+            exact_core_plan::uses_selectable_paragraph(&plan),
+            "{source}"
+        );
+        exact_core_link::admit_ios(&plan, false).unwrap();
+        exact_core_link::emit_uikit(&plan, false, false, true, false).unwrap();
+        let mac = exact_core_link::DYNAMIC.admit_appkit(&plan).unwrap();
+        assert!(mac.missing.is_empty(), "{source}: {:?}", mac.missing);
+        exact_core_link::emit_appkit(&plan, false, false, true, false).unwrap();
+    }
+
+    let mut view_in_selectable_for = compile(
+        r#"component App:
+  state tags = ["One"]
+  view:
+    text user-select="text":
+      for tag in tags key=tag:
+        text tag
+"#,
+    );
+    let last = view_in_selectable_for.nodes.len() - 1;
+    view_in_selectable_for.nodes.to_mut()[last].node_type =
+        exact_core_plan::vocab::NodeType::View as u8;
+    let view_in_selectable_for = Plan::decode(&view_in_selectable_for.encode()).unwrap();
+
+    let invalid_plans = [
+        (
+            "static image under selectable text",
+            compile(
+                r#"component App:
+  view:
+    text user-select="text":
+      image "/x.png" width=10 height=10
+"#,
+            ),
+        ),
+        (
+            "repeated image under selectable text",
+            compile(
+                r#"component App:
+  state tags = ["One"]
+  view:
+    text user-select="text":
+      for tag in tags key=tag:
+        image "/x.png" width=10 height=10
+"#,
+            ),
+        ),
+        (
+            "repeated view under selectable text",
+            view_in_selectable_for,
+        ),
+        (
+            "nested selectable text inside text",
+            compile(
+                r#"component App:
+  view:
+    text:
+      text "Inner" user-select="text"
+"#,
+            ),
+        ),
+    ];
+    for (label, plan) in invalid_plans {
+        let ios = exact_core_link::admit_ios(&plan, false).unwrap_err();
+        assert!(ios.contains("value.style.user_select"), "{label}: {ios}");
+        let mac = exact_core_link::DYNAMIC.admit_appkit(&plan).unwrap();
+        assert!(
+            mac.missing.contains_key("value.style.user_select"),
+            "{label}: {:?}",
+            mac.missing
+        );
+    }
+}

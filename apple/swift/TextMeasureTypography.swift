@@ -205,8 +205,11 @@ func stripInlineSpacers(_ source: NSAttributedString) -> String {
 }
 
 @MainActor
-func drawInlinePills(_ label: UILabel, in content: CGRect) {
-  guard let attr = label.attributedText, attr.length > 0 else { return }
+private func drawInlinePills(
+  _ attr: NSAttributedString, in content: CGRect, lines: Int, mode: NSLineBreakMode,
+  traits: UITraitCollection, dy: @autoclosure () -> CGFloat
+) {
+  guard attr.length > 0 else { return }
   var built: (NSTextStorage, NSLayoutManager, NSTextContainer, CGFloat)?
   attr.enumerateAttribute(inlinePill, in: NSRange(location: 0, length: attr.length)) {
     v, range, _ in
@@ -216,26 +219,21 @@ func drawInlinePills(_ label: UILabel, in content: CGRect) {
       let layout = NSLayoutManager()
       let box = NSTextContainer(
         size: CGSize(width: max(0, content.width), height: .greatestFiniteMagnitude))
-      (box.lineFragmentPadding, box.maximumNumberOfLines, box.lineBreakMode) = (
-        0, label.numberOfLines, label.lineBreakMode
-      )
+      (box.lineFragmentPadding, box.maximumNumberOfLines, box.lineBreakMode) = (0, lines, mode)
       layout.addTextContainer(box)
       storage.addLayoutManager(layout)
       layout.ensureLayout(for: box)
-      built = (
-        storage, layout, box,
-        label.textRect(forBounds: content, limitedToNumberOfLines: label.numberOfLines).minY
-      )
+      built = (storage, layout, box, dy())
     }
-    guard let (_, layout, box, dy) = built else { return }
+    guard let (_, layout, box, y0) = built else { return }
     let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
     guard glyphs.length > 0 else { return }
-    pill.color.resolvedColor(with: label.traitCollection).setFill()
+    pill.color.resolvedColor(with: traits).setFill()
     layout.enumerateEnclosingRects(
       forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
       in: box
     ) { rect, _ in
-      let r = rect.offsetBy(dx: content.minX, dy: dy).inset(
+      let r = rect.offsetBy(dx: content.minX, dy: y0).inset(
         by: UIEdgeInsets(top: -pill.top, left: 0, bottom: -pill.bottom, right: 0))
       if r.width > 0 && r.height > 0 {
         UIBezierPath(roundedRect: r, cornerRadius: min(pill.radius, min(r.width, r.height) / 2))
@@ -243,4 +241,21 @@ func drawInlinePills(_ label: UILabel, in content: CGRect) {
       }
     }
   }
+}
+
+@MainActor
+func drawInlinePills(_ label: UILabel, in content: CGRect) {
+  guard let attr = label.attributedText else { return }
+  drawInlinePills(
+    attr, in: content, lines: label.numberOfLines, mode: label.lineBreakMode,
+    traits: label.traitCollection,
+    dy: label.textRect(forBounds: content, limitedToNumberOfLines: label.numberOfLines).minY)
+}
+
+@MainActor
+func drawInlinePills(_ view: UITextView, in content: CGRect) {
+  drawInlinePills(
+    view.textStorage, in: content, lines: view.textContainer.maximumNumberOfLines,
+    mode: view.textContainer.lineBreakMode, traits: view.traitCollection,
+    dy: view.textContainerInset.top)
 }

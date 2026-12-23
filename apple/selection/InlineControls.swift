@@ -24,7 +24,7 @@ func isInlineLabel(_ view: UIView) -> Bool { view is InlineLabel }
 
 // The paragraph paints the glyphs. Its controls own only input and accessibility.
 final class InlineControl: SceneControlBase {
-  weak var paragraph: InlineLabel?
+  weak var paragraph: UIView?
   override var frame: CGRect {
     didSet {
       // A retained revision may restore the empty scene box below an intermediate span.
@@ -82,11 +82,7 @@ final class InlineLabel: TypographyLabel {
 
   // UIKit probes the whole paragraph for accessibility. Only control glyphs take touches.
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    guard isUserInteractionEnabled, !isHidden, alpha > 0.01 else { return nil }
-    for child in subviews.reversed() where child is InlineControl || child is InlineLabel {
-      if let hit = child.hitTest(child.convert(point, from: self), with: event) { return hit }
-    }
-    return nil
+    hitInlineControl(self, at: point, with: event)
   }
 
   // UIKit can return a child anywhere inside its frame, even outside its path.
@@ -119,36 +115,67 @@ final class InlineLabel: TypographyLabel {
   override func layoutSubviews() {
     super.layoutSubviews()
     // Only the outer label has a layout. Intermediate spans can have zero bounds.
-    guard !(superview is InlineLabel), let text = attributedText else { return }
-    var controls: [Int: InlineControl] = [:]
-    var pending = subviews
-    while let child = pending.popLast() {
-      if let control = child as? InlineControl {
-        controls[control.tag] = control
-      } else if child is InlineLabel {
-        pending.append(contentsOf: child.subviews)
-      }
+    guard !(superview is InlineLabel), !(superview is UITextView), let text = attributedText else {
+      return
     }
-    exclusions.removeAll(keepingCapacity: true)
-    guard !controls.isEmpty else { return }
-    let layout = SelectionLayout(self, text)
-    var pieces: [Int: [CGRect]] = [:]
+    exclusions = layoutInlineControls(in: self, text: text) { SelectionLayout(self, text) }
+  }
+}
+
+@MainActor
+func hitInlineControl(_ container: UIView, at point: CGPoint, with event: UIEvent?) -> UIView? {
+  guard container.isUserInteractionEnabled, !container.isHidden, container.alpha > 0.01 else {
+    return nil
+  }
+  for child in container.subviews.reversed() where child is InlineControl || child is InlineLabel {
+    if let hit = child.hitTest(child.convert(point, from: container), with: event) { return hit }
+  }
+  return nil
+}
+
+@MainActor
+func layoutSelectableInlineControls(_ view: UITextView) -> [CGRect] {
+  layoutInlineControls(in: view, text: view.textStorage) {
+    SelectionLayout(view, view.textStorage)
+  }
+}
+
+@MainActor
+private func layoutInlineControls(
+  in container: UIView, text: NSAttributedString, makeLayout: () -> SelectionLayout
+) -> [CGRect] {
+  var controls: [Int: InlineControl] = [:]
+  var pending = container.subviews
+  while let child = pending.popLast() {
+    if let control = child as? InlineControl {
+      controls[control.tag] = control
+      pending.append(contentsOf: control.subviews)
+    } else if child is InlineLabel {
+      pending.append(contentsOf: child.subviews)
+    }
+  }
+  guard !controls.isEmpty else { return [] }
+  var pieces: [Int: [CGRect]] = [:]
+  if text.length > 0 {
+    let layout = makeLayout()
     text.enumerateAttribute(inlineTarget, in: NSRange(location: 0, length: text.length)) {
       value, range, _ in
       guard let id = (value as? NSNumber)?.intValue, controls[id] != nil else { return }
       for rect in layout.rectangles(range) {
-        let visible = rect.intersection(self.bounds)
+        let visible = rect.intersection(container.bounds)
         if !visible.isEmpty { pieces[id, default: []].append(visible) }
       }
     }
-    for (id, control) in controls {
-      let rects = pieces[id] ?? []
-      let box = rects.reduce(CGRect.null) { $0.union($1) }
-      let frame = box.isNull ? .zero : convert(box, to: control.superview)
-      control.paragraph = self
-      if control.frame != frame { control.frame = frame }
-      control.fragments = rects.map { convert($0, to: control) }
-      exclusions.append(contentsOf: rects)
-    }
   }
+  var exclusions: [CGRect] = []
+  for (id, control) in controls {
+    let rects = pieces[id] ?? []
+    let box = rects.reduce(CGRect.null) { $0.union($1) }
+    let frame = box.isNull ? .zero : container.convert(box, to: control.superview)
+    control.paragraph = container
+    if control.frame != frame { control.frame = frame }
+    control.fragments = rects.map { container.convert($0, to: control) }
+    exclusions.append(contentsOf: rects)
+  }
+  return exclusions
 }

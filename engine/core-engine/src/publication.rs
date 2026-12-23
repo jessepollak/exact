@@ -1410,6 +1410,14 @@ impl<const SELECT: u32> Sites<SELECT> {
                 }
             }
             insert(sides, record, text);
+        } else {
+            #[cfg(exact_native)]
+            if kind == Kind::Text {
+                let record = crate::submit::text_record(self, site, Text::new(node));
+                if record.selectable != 0 {
+                    insert(sides, record, String::new());
+                }
+            }
         }
         #[cfg(exact_tier2_text)]
         if kind == Kind::Text {

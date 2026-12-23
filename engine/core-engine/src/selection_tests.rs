@@ -506,3 +506,123 @@ fn passive_text_publication_never_looks_up_a_selection_binding() {
         assert_eq!(row.selectable, u32::from(selectable));
     }
 }
+
+#[test]
+fn dynamic_nested_text_region_supports_add_update_reorder_clear_and_selection() {
+    use super::*;
+    use crate::failure_tests::{test_host, Host, Op};
+    use exact_scene::Text;
+
+    let plan = contract::compile(
+        r##"component App:
+  state items = ["alpha", "beta"]
+  state picked = ""
+  action add_item:
+    items = ["alpha", "beta", "gamma"]
+  action update_item:
+    items = ["alpha", "BETA", "gamma"]
+  action reorder_items:
+    items = ["gamma", "alpha", "BETA"]
+  action clear_items:
+    items = []
+  action restore_items:
+    items = ["delta"]
+  action pick(item: string):
+    picked = item
+  view:
+    column:
+      text user-select="text" testId="para":
+        text "Lead "
+        for item in items key=item:
+          text item role="button" background-color="#eef2ff" padding-left=6 padding-right=6 border-radius=4 press=pick(item)
+        text " Tail"
+      text user-select="text" testId="pure-for":
+        for item in items key=item:
+          text item href="/item"
+      button testId="add" press=add_item:
+        text "Add"
+      button testId="update" press=update_item:
+        text "Update"
+      button testId="reorder" press=reorder_items:
+        text "Reorder"
+      button testId="clear" press=clear_items:
+        text "Clear"
+      button testId="restore" press=restore_items:
+        text "Restore"
+"##,
+    )
+    .unwrap();
+    let mut inputs = test_host(DEFAULT_VIEWPORT);
+    inputs.column = exact_core_plan::StyleColumn::Ios;
+    let mut host = Host {
+        engine: CoreEngine::new(plan, 7, inputs).unwrap(),
+        scene: Default::default(),
+        last: None,
+    };
+    host.engine.open("/").unwrap();
+    host.apply(&Op::Present);
+
+    let child_texts = |host: &Host, id| -> Vec<String> {
+        host.scene
+            .item(id)
+            .unwrap()
+            .children
+            .iter()
+            .map(|&c| host.scene.row::<Text>(c).unwrap().1.to_string())
+            .collect()
+    };
+
+    let para = host.node("para");
+    let pure = host.node("pure-for");
+    assert_eq!(host.scene.row::<Text>(para).unwrap().0.selectable, 1);
+    assert_eq!(host.scene.row::<Text>(pure).unwrap().0.selectable, 1);
+    assert_eq!(
+        child_texts(&host, para),
+        ["Lead ", "alpha", "beta", " Tail"]
+    );
+    assert_eq!(child_texts(&host, pure), ["alpha", "beta"]);
+    let initial_height = host.scene.item(pure).unwrap().node.height;
+    assert!(initial_height > 0.0);
+
+    // Add an item.
+    host.apply(&Op::Press("add"));
+    host.apply(&Op::Present);
+    assert_eq!(
+        child_texts(&host, para),
+        ["Lead ", "alpha", "beta", "gamma", " Tail"]
+    );
+    assert_eq!(child_texts(&host, pure), ["alpha", "beta", "gamma"]);
+
+    // Update an item.
+    host.apply(&Op::Press("update"));
+    host.apply(&Op::Present);
+    assert_eq!(
+        child_texts(&host, para),
+        ["Lead ", "alpha", "BETA", "gamma", " Tail"]
+    );
+    assert_eq!(child_texts(&host, pure), ["alpha", "BETA", "gamma"]);
+
+    // Reorder items (exercises layout_seam::place_before under Text parent).
+    host.apply(&Op::Press("reorder"));
+    host.apply(&Op::Present);
+    assert_eq!(
+        child_texts(&host, para),
+        ["Lead ", "gamma", "alpha", "BETA", " Tail"]
+    );
+    assert_eq!(child_texts(&host, pure), ["gamma", "alpha", "BETA"]);
+
+    // Clear all items.
+    host.apply(&Op::Press("clear"));
+    host.apply(&Op::Present);
+    assert_eq!(child_texts(&host, para), ["Lead ", " Tail"]);
+    assert!(child_texts(&host, pure).is_empty());
+    let cleared_height = host.scene.item(pure).unwrap().node.height;
+    assert!(cleared_height <= initial_height);
+
+    // Re-populate after clear.
+    host.apply(&Op::Press("restore"));
+    host.apply(&Op::Present);
+    assert_eq!(child_texts(&host, para), ["Lead ", "delta", " Tail"]);
+    assert_eq!(child_texts(&host, pure), ["delta"]);
+    assert!(host.scene.item(pure).unwrap().node.height > 0.0);
+}
