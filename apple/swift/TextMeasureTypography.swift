@@ -172,6 +172,7 @@ func inlinePadSpacer(
   (att.image, att.bounds) = (UIImage(), CGRect(x: 0, y: 0, width: width, height: 0))
   var join = attrs
   join.removeValue(forKey: .kern)
+  join[NSAttributedString.Key("ExactInlineSpacer")] = true
   var pad = join
   pad[.attachment] = att
   let out = NSMutableAttributedString(
@@ -180,4 +181,65 @@ func inlinePadSpacer(
     NSAttributedString(
       string: leading ? "\u{2060}" : "\u{FFFC}", attributes: leading ? join : pad))
   return out
+}
+
+struct InlinePill: Hashable {
+  let id: UInt32
+  let color: UIColor
+  let radius, top, bottom: CGFloat
+  let padded: Bool
+}
+
+let inlinePill = NSAttributedString.Key("ExactInlinePill")
+
+func stripInlineSpacers(_ source: NSAttributedString) -> String {
+  var out = ""
+  let ns = source.string as NSString
+  source.enumerateAttribute(
+    NSAttributedString.Key("ExactInlineSpacer"), in: NSRange(location: 0, length: source.length)
+  ) { v, r, _ in
+    if v == nil { out.append(ns.substring(with: r)) }
+  }
+  return out
+}
+
+@MainActor
+func drawInlinePills(_ label: UILabel, in content: CGRect) {
+  guard let attr = label.attributedText, attr.length > 0 else { return }
+  var built: (NSTextStorage, NSLayoutManager, NSTextContainer, CGFloat)?
+  attr.enumerateAttribute(inlinePill, in: NSRange(location: 0, length: attr.length)) {
+    v, range, _ in
+    guard let pill = v as? InlinePill else { return }
+    if built == nil {
+      let storage = NSTextStorage(attributedString: attr)
+      let layout = NSLayoutManager()
+      let box = NSTextContainer(
+        size: CGSize(width: max(0, content.width), height: .greatestFiniteMagnitude))
+      (box.lineFragmentPadding, box.maximumNumberOfLines, box.lineBreakMode) = (
+        0, label.numberOfLines, label.lineBreakMode
+      )
+      layout.addTextContainer(box)
+      storage.addLayoutManager(layout)
+      layout.ensureLayout(for: box)
+      built = (
+        storage, layout, box,
+        label.textRect(forBounds: content, limitedToNumberOfLines: label.numberOfLines).minY
+      )
+    }
+    guard let (_, layout, box, dy) = built else { return }
+    let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+    guard glyphs.length > 0 else { return }
+    pill.color.resolvedColor(with: label.traitCollection).setFill()
+    layout.enumerateEnclosingRects(
+      forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+      in: box
+    ) { rect, _ in
+      let r = rect.offsetBy(dx: content.minX, dy: dy).inset(
+        by: UIEdgeInsets(top: -pill.top, left: 0, bottom: -pill.bottom, right: 0))
+      if r.width > 0 && r.height > 0 {
+        UIBezierPath(roundedRect: r, cornerRadius: min(pill.radius, min(r.width, r.height) / 2))
+          .fill()
+      }
+    }
+  }
 }

@@ -497,5 +497,84 @@ MainActor.assumeIsolated {
   MacParagraph.configure(host, tv, snap, 1, true, false)
   precondition(reader.selectedRange() == chosen, "unchanged reconfigure must preserve selection")
 
+  // 6. Clamped line-clamp=1 keeps pill background pixels on the truncated line
+  do {
+    @MainActor func makeClampView(_ width: CGFloat, _ clamp: Int, _ r: MacInlineRuns)
+      -> SceneTextView
+    {
+      let v = SceneTextView(frame: NSRect(x: 0, y: 0, width: width, height: 40))
+      v.appearance = NSAppearance(named: .aqua)
+      host.addSubview(v)
+      v.configure(
+        text: "", font: NSFont.systemFont(ofSize: 14), lightInk: 0x0000_00FF, darkInk: 0xFFFF_FFFF,
+        hasInk: true, alignment: .left, decoration: 0, spacing: 0, lineHeight: nil, clamp: clamp,
+        ellipsis: clamp > 0, whitespace: 0, paint: nil, runs: r)
+      return v
+    }
+    @MainActor func countRedPixels(_ v: SceneTextView) -> Int {
+      v.updateLayer(allowDefer: false)
+      let img = v.layer!.contents as! CGImage
+      return (0..<img.height).reduce(0) { total, y in
+        total
+          + (0..<img.width).filter { x in
+            let p = rgbaPixel(in: img, x: x, y: y)
+            return p.r > 240 && p.g < 15 && p.b < 15 && p.a > 240
+          }.count
+      }
+    }
+    snap.texts[5] = "a long suffix that wraps onto multiple lines"
+    let longRuns = MacInlineRuns(host, snap, 1, "", &fonts)
+    let unclampedRed = countRedPixels(makeClampView(100, 0, longRuns))
+    let clampedRed = countRedPixels(makeClampView(100, 1, longRuns))
+    precondition(
+      unclampedRed > 100 && clampedRed > 100,
+      "clamped pill lost background: unclamped=\(unclampedRed) clamped=\(clampedRed)")
+
+    // 7. Nested child with its own background preserves parent horizontal padding spacers
+    snap.childrenMap[3] = [6]
+    snap.nodes[6] = ExactSceneNode(node: 6, kind: SceneKind.text.rawValue, flags: 0)
+    snap.texts[6] = "badge"
+    snap.paints[6] = snap.paints[4]
+    let nestedRuns = MacInlineRuns(host, snap, 1, "", &fonts)
+    let nestedAttr = nestedRuns.attributed(style, fallback, false)!
+    let nestedSpacers = nestedAttr.string.unicodeScalars.filter { $0.value == 0xFFFC }.count
+    precondition(
+      nestedSpacers == 2, "expected 2 parent spacers around styled child, got \(nestedSpacers)")
+    let nestedStr = nestedAttr.string as NSString
+    let nestedBadgeLoc = nestedStr.range(of: "badge").location
+    precondition(nestedBadgeLoc >= 2)
+    let outerLeadPill =
+      nestedAttr.attribute(MacInlineRuns.pillKey, at: nestedBadgeLoc - 2, effectiveRange: nil)
+      as? MacInlinePill
+    precondition(outerLeadPill?.packed == 0xFF00_00FF, "leading spacer must keep parent red pill")
+    precondition(
+      nestedAttr.attribute(.backgroundColor, at: nestedBadgeLoc, effectiveRange: nil) != nil,
+      "inner child must keep its own background")
+    snap.childrenMap.removeValue(forKey: 3)
+    snap.texts[5] = "docs"
+
+    // 8. Copy preserves authored U+2060 / U+FFFC both standalone and alongside a padded pill
+    let authored = "word\u{2060}joiner"
+    let plainPara = MacParagraph(frame: NSRect(x: 0, y: 0, width: 200, height: 40))
+    MacParagraph.display(plainPara, NSAttributedString(string: authored))
+    plainPara.setSelectedRange(NSRange(location: 0, length: (plainPara.string as NSString).length))
+    let authoredPB = NSPasteboard.withUniqueName()
+    precondition(plainPara.writeSelection(to: authoredPB, type: .string))
+    precondition(
+      authoredPB.string(forType: .string) == authored,
+      "authored U+2060 dropped: \(authoredPB.string(forType: .string) ?? "nil")")
+    snap.texts[2] = "See\u{2060} "
+    let mixedRuns = MacInlineRuns(host, snap, 1, "", &fonts)
+    let mixedAttr = mixedRuns.attributed(style, fallback, false)!
+    let mixedPara = MacParagraph(frame: NSRect(x: 0, y: 0, width: 240, height: 40))
+    MacParagraph.display(mixedPara, mixedAttr)
+    mixedPara.setSelectedRange(NSRange(location: 0, length: (mixedPara.string as NSString).length))
+    let mixedPB = NSPasteboard.withUniqueName()
+    precondition(mixedPara.writeSelection(to: mixedPB, type: .string))
+    precondition(
+      mixedPB.string(forType: .string) == "See\u{2060} badge flat docs",
+      "mixed copy mismatch: \(mixedPB.string(forType: .string) ?? "nil")")
+
+  }
   print("INLINE_RUNS_PARITY_OK")
 }

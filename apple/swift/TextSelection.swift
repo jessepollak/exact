@@ -274,9 +274,25 @@ private final class SelectionInput: UIView, UITextInput, UITextInteractionDelega
 
   override func copy(_ sender: Any?) {
     guard let selection, selection.length > 0 else { return }
-    let raw = document.substring(with: selection)
-    UIPasteboard.general.string = String(
-      raw.unicodeScalars.filter { $0.value != 0xFFFC && $0.value != 0x2060 })
+    var out = ""
+    var pos = selection.location
+    let end = NSMaxRange(selection)
+    let key = NSAttributedString.Key("ExactInlineSpacer")
+    for part in parts where part.end > pos && part.start < end {
+      if pos < part.start {
+        out.append(document.substring(with: NSRange(location: pos, length: part.start - pos)))
+      }
+      let lo = max(pos, part.start)
+      let hi = min(end, part.end)
+      let ns = part.source.string as NSString
+      part.source.enumerateAttribute(key, in: NSRange(location: lo - part.start, length: hi - lo)) {
+        v, r, _ in
+        if v == nil { out.append(ns.substring(with: r)) }
+      }
+      pos = hi
+    }
+    if pos < end { out.append(document.substring(with: NSRange(location: pos, length: end - pos))) }
+    UIPasteboard.general.string = out
     clear()
   }
 

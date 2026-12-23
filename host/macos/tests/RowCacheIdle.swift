@@ -20,6 +20,10 @@ struct MacInlineRuns: Hashable {
     nil
   }
   func drawPills(_ line: CTLine, origin: CGPoint, baseline: CGFloat, in ctx: CGContext) {}
+  func drawTruncated(
+    _ tail: NSAttributedString, first: NSRange, in drawRect: CGRect, alignment: NSTextAlignment,
+    baseline: CGFloat, in ctx: CGContext
+  ) -> Bool { false }
 }
 struct MacInlineHits {
   func link(in view: SceneTextView, at point: NSPoint) -> SceneLinkTextView? { nil }

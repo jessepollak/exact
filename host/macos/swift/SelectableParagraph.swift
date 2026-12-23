@@ -24,13 +24,13 @@ import AppKit
   }
 
   override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-    if type == .string {
-      let full = string as NSString
+    if type == .string, let storage = textStorage {
       let ranges = selectedRanges.compactMap { $0.rangeValue }.filter { $0.length > 0 }
-      let joined = ranges.map { full.substring(with: $0) }.joined()
-      let clean = macCleanInlineText(joined)
-      if clean != joined {
-        pboard.declareTypes([.string], owner: nil)
+      if !ranges.isEmpty {
+        let (clean, _) = macCleanInlineText(storage, in: ranges)
+        if pboard.types?.contains(.string) != true {
+          pboard.declareTypes([.string], owner: nil)
+        }
         return pboard.setString(clean, forType: .string)
       }
     }

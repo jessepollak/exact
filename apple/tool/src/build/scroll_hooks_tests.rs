@@ -552,11 +552,13 @@ final class SessionView: UIView {
   func textColour(_ id: UInt32) -> UIColor { .label }
   func nodeColour(_ id: UInt32) -> UIColor? { nil }
   func backgroundColour(_ id: UInt32) -> UIColor? { nil }
+  func packedColour(_ light: UInt32, _ dark: UInt32) -> UIColor { .clear }
+  func labelInk(_ row: ExactSceneTextColour?) -> UIColor { .label }
 }
 "#,
     )
     .unwrap();
-    for native_hints in [false, true] {
+    for (native_hints, appearance) in [(false, false), (true, false), (true, true)] {
         let mut cmd = std::process::Command::new("xcrun");
         cmd.args(["--sdk", "iphonesimulator", "swiftc", "-typecheck"])
             .args([
@@ -567,6 +569,9 @@ final class SessionView: UIView {
             ]);
         if native_hints {
             cmd.args(["-D", "NATIVE_HINTS", "-Xcc", "-DNATIVE_HINTS"]);
+        }
+        if appearance {
+            cmd.args(["-D", "APPEARANCE", "-Xcc", "-DAPPEARANCE"]);
         }
         let out = cmd
             .args(["-import-objc-header"])
@@ -592,7 +597,7 @@ final class SessionView: UIView {
             .unwrap();
         assert!(
             out.status.success(),
-            "iOS Simulator swiftc -typecheck (native_hints={native_hints}) failed:\n{}",
+            "iOS Simulator swiftc -typecheck (native_hints={native_hints}, appearance={appearance}) failed:\n{}",
             String::from_utf8_lossy(&out.stderr)
         );
     }

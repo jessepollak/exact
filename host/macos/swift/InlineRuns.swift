@@ -64,11 +64,13 @@ private func macInlineSpacer(
   var padAttrs = attrs
   padAttrs[.attachment] = attachment
   padAttrs.removeValue(forKey: .kern)
+  padAttrs[MacInlineRuns.spacerKey] = true
   if let delegate = makeMacInlinePadDelegate(width) {
     padAttrs[NSAttributedString.Key(kCTRunDelegateAttributeName as String)] = delegate
   }
   var joinAttrs = attrs
   joinAttrs.removeValue(forKey: .kern)
+  joinAttrs[MacInlineRuns.spacerKey] = true
   let out = NSMutableAttributedString()
   let pad = NSAttributedString(string: "\u{FFFC}", attributes: padAttrs)
   let join = NSAttributedString(string: "\u{2060}", attributes: joinAttrs)
@@ -82,11 +84,20 @@ private func macInlineSpacer(
   return out
 }
 
-func macCleanInlineText(_ text: String) -> String {
-  guard text.unicodeScalars.contains(where: { $0.value == 0xFFFC || $0.value == 0x2060 }) else {
-    return text
+func macCleanInlineText(_ source: NSAttributedString, in ranges: [NSRange]) -> (String, Bool) {
+  var out = ""
+  var stripped = false
+  let ns = source.string as NSString
+  for range in ranges where range.length > 0 && NSMaxRange(range) <= source.length {
+    source.enumerateAttribute(MacInlineRuns.spacerKey, in: range, options: []) { val, sub, _ in
+      if val != nil {
+        stripped = true
+      } else {
+        out.append(ns.substring(with: sub))
+      }
+    }
   }
-  return String(text.unicodeScalars.filter { $0.value != 0xFFFC && $0.value != 0x2060 })
+  return (out, stripped)
 }
 
 // Child views can still show the preceding revision. Resolve the runs once
@@ -99,9 +110,17 @@ struct MacInlineRuns: Hashable {
     let bgDark: UInt32
     let radius: Float
     let padTop: Float
-    let padRight: Float
     let padBottom: Float
-    let padLeft: Float
+    let hasHorizPad: Bool
+    var usesCustomPill: Bool {
+      ((bgLight & 0xFF) != 0 || (bgDark & 0xFF) != 0)
+        && (radius > 0 || padTop > 0 || padBottom > 0 || hasHorizPad)
+    }
+  }
+  private struct EdgePad: Hashable {
+    let width: Float
+    let pill: PillStyle?
+    let target: UInt32?
   }
   private struct Run: Hashable {
     var length = 0
@@ -110,6 +129,8 @@ struct MacInlineRuns: Hashable {
     let decoration: UInt32
     let light, dark, target: UInt32?
     let pill: PillStyle?
+    var leadingPads: [EdgePad] = []
+    var trailingPads: [EdgePad] = []
   }
 
   private var runs: [Run] = []
@@ -117,22 +138,20 @@ struct MacInlineRuns: Hashable {
 
   init() {}
 
-  private static func pillStyle(_ snapshot: Snapshot, _ id: UInt32) -> PillStyle? {
-    let paint: ExactScenePaint? = snapshot.row(id, .paint)
-    let bgLight = paint?.background_light ?? 0
-    let bgDark = paint?.background_dark ?? 0
-    let hasBg = (bgLight & 0xFF) != 0 || (bgDark & 0xFF) != 0
-    let insets = macFieldInsets(snapshot, id)
-    let hasPad = insets.left > 0 || insets.right > 0 || insets.top > 0 || insets.bottom > 0
-    guard hasBg || hasPad else { return nil }
-    let radius =
-      paint.map {
-        max(0, max($0.top_left_x, max($0.top_right_x, max($0.bottom_right_x, $0.bottom_left_x))))
-      } ?? 0
+  private static func pillStyle(_ snapshot: Snapshot, _ id: UInt32, _ insets: NSEdgeInsets)
+    -> PillStyle?
+  {
+    guard let paint: ExactScenePaint = snapshot.row(id, .paint) else { return nil }
+    let bgLight = paint.background_light
+    let bgDark = paint.background_dark
+    guard (bgLight & 0xFF) != 0 || (bgDark & 0xFF) != 0 else { return nil }
+    let radius = max(
+      0,
+      max(paint.top_left_x, max(paint.top_right_x, max(paint.bottom_right_x, paint.bottom_left_x))))
     return PillStyle(
       id: id, bgLight: bgLight, bgDark: bgDark, radius: radius,
-      padTop: Float(max(0, insets.top)), padRight: Float(max(0, insets.right)),
-      padBottom: Float(max(0, insets.bottom)), padLeft: Float(max(0, insets.left)))
+      padTop: Float(max(0, insets.top)), padBottom: Float(max(0, insets.bottom)),
+      hasHorizPad: insets.left > 0 || insets.right > 0)
   }
 
   @MainActor init(
@@ -148,74 +167,98 @@ struct MacInlineRuns: Hashable {
     var separator: Int?
     var afterCR = false
     var atStart = true
-    var stack: [(UInt32, UInt32?, Bool, PillStyle?)] = children.reversed().map {
-      ($0, nil, false, nil)
-    }
-    while let (child, parentTarget, parentIsLink, parentPill) = stack.popLast() {
-      guard let node = snapshot.node(child), node.kind == SceneKind.text.rawValue else { continue }
+    var collected: [Run] = []
+    func walk(
+      _ child: UInt32, _ parentTarget: UInt32?, _ parentIsLink: Bool, _ parentPill: PillStyle?,
+      _ fonts: inout MacUpdateFonts
+    ) {
+      guard let node = snapshot.node(child), node.kind == SceneKind.text.rawValue else { return }
       let childIsLink = snapshot.role(child) == .link
       let isLink = childIsLink || parentIsLink
       let pressable = (node.flags & SceneFlag.pressable) != 0 || childIsLink
       let target = pressable ? child : parentTarget
-      let pill = standalone ? nil : (Self.pillStyle(snapshot, child) ?? parentPill)
+      let insets = standalone ? NSEdgeInsets() : macFieldInsets(snapshot, child)
+      let pill = standalone ? nil : (Self.pillStyle(snapshot, child, insets) ?? parentPill)
+      let padLeft = Float(max(0, insets.left))
+      let padRight = Float(max(0, insets.right))
+      let startIndex = collected.count
       let nested = standalone ? [] : snapshot.children(child)
       if !nested.isEmpty {
-        for key in nested.reversed() { stack.append((key, target, isLink, pill)) }
-        continue
+        for key in nested { walk(key, target, isLink, pill, &fonts) }
+      } else {
+        let source = standalone ? text : snapshot.text(child)
+        if !source.isEmpty {
+          let row: ExactSceneTextStyle? = snapshot.row(child, .textstyle)
+          let style = row.map(snapshotTextStyleExtra)
+          let ink: ExactSceneTextColour? = snapshot.row(child, .textcolour)
+          let spacing = style?.spacing ?? 0
+          let markdown =
+            standalone ? direct : macMarkdownRuns(host, snapshot, child, source, &fonts)
+          var spans = markdown.makeIterator()
+          var remaining = 0
+          var current = collected.count
+          let mode = style?.whitespace ?? 0
+          let preserve = macWhitespaceIsPre(mode)
+          let keepLines = preserve || macWhitespaceIsPreLine(mode)
+          // Keep a collapsed space with the run that supplied it, even when
+          // the next non-space character belongs to another run.
+          for scalar in source.unicodeScalars {
+            if remaining == 0 {
+              let span = spans.next()
+              remaining = span?.length ?? Int.max
+              current = collected.count
+              let font = span?.font ?? fonts.textFont(host, snapshot, child, row, style)
+              collected.append(
+                Run(
+                  font: font, spacing: spacing,
+                  decoration: span?.decoration ?? style?.decoration ?? 0,
+                  light: ink?.light ?? (isLink ? 0x0066_CCFF : nil),
+                  dark: ink?.dark ?? (isLink ? 0x409C_FFFF : nil), target: target, pill: pill))
+            }
+            remaining -= 1
+            let byte = scalar.value
+            let pair = afterCR && byte == 10
+            afterCR = byte == 13
+            if pair { continue }
+            if keepLines && (byte == 10 || byte == 13) {
+              separator = nil
+              content.append("\n")
+              collected[current].length += 1
+              atStart = true
+              continue
+            }
+            if !preserve && (byte == 32 || byte == 9 || byte == 10 || byte == 12 || byte == 13) {
+              if !atStart && separator == nil { separator = current }
+              continue
+            }
+            if let prior = separator {
+              content.append(" ")
+              collected[prior].length += 1
+              separator = nil
+            }
+            content.unicodeScalars.append(scalar)
+            collected[current].length += scalar.utf16.count
+            atStart = false
+          }
+        }
       }
-      let source = standalone ? text : snapshot.text(child)
-      guard !source.isEmpty else { continue }
-      let row: ExactSceneTextStyle? = snapshot.row(child, .textstyle)
-      let style = row.map(snapshotTextStyleExtra)
-      let ink: ExactSceneTextColour? = snapshot.row(child, .textcolour)
-      let spacing = style?.spacing ?? 0
-      let markdown = standalone ? direct : macMarkdownRuns(host, snapshot, child, source, &fonts)
-      var spans = markdown.makeIterator()
-      var remaining = 0
-      var current = runs.count
-      let mode = style?.whitespace ?? 0
-      let preserve = macWhitespaceIsPre(mode)
-      let keepLines = preserve || macWhitespaceIsPreLine(mode)
-      // Keep a collapsed space with the run that supplied it, even when
-      // the next non-space character belongs to another run.
-      for scalar in source.unicodeScalars {
-        if remaining == 0 {
-          let span = spans.next()
-          remaining = span?.length ?? Int.max
-          current = runs.count
-          let font = span?.font ?? fonts.textFont(host, snapshot, child, row, style)
-          runs.append(
-            Run(
-              font: font, spacing: spacing, decoration: span?.decoration ?? style?.decoration ?? 0,
-              light: ink?.light ?? (isLink ? 0x0066_CCFF : nil),
-              dark: ink?.dark ?? (isLink ? 0x409C_FFFF : nil), target: target, pill: pill))
+      if padLeft > 0 || padRight > 0 {
+        if let first = collected[startIndex...].firstIndex(where: { $0.length > 0 }),
+          let last = collected[startIndex...].lastIndex(where: { $0.length > 0 })
+        {
+          if padLeft > 0 {
+            collected[first].leadingPads.insert(
+              EdgePad(width: padLeft, pill: pill, target: target), at: 0)
+          }
+          if padRight > 0 {
+            collected[last].trailingPads.append(
+              EdgePad(width: padRight, pill: pill, target: target))
+          }
         }
-        remaining -= scalar.utf16.count
-        let byte = scalar.value
-        let pair = afterCR && byte == 10
-        afterCR = byte == 13
-        if pair { continue }
-        if keepLines && (byte == 10 || byte == 13) {
-          separator = nil
-          content.append("\n")
-          runs[current].length += 1
-          atStart = true
-          continue
-        }
-        if !preserve && (byte == 32 || byte == 9 || byte == 10 || byte == 12 || byte == 13) {
-          if !atStart && separator == nil { separator = current }
-          continue
-        }
-        if let prior = separator {
-          content.append(" ")
-          runs[prior].length += 1
-          separator = nil
-        }
-        content.unicodeScalars.append(scalar)
-        runs[current].length += scalar.utf16.count
-        atStart = false
       }
     }
+    for child in children { walk(child, nil, false, nil, &fonts) }
+    runs = collected
     joined = content
   }
 
@@ -235,21 +278,50 @@ struct MacInlineRuns: Hashable {
     let ns = joined as NSString
     let result = NSMutableAttributedString()
     var start = 0
-    for (index, run) in active.enumerated() {
+    for run in active {
       let attrs = Self.attributes(for: run, style: style, fallback: fallback, dark: dark)
-      let prevPillId = index > 0 ? active[index - 1].pill?.id : nil
-      let nextPillId = index + 1 < active.count ? active[index + 1].pill?.id : nil
-      if let pill = run.pill, pill.padLeft > 0, prevPillId != pill.id {
-        result.append(macInlineSpacer(CGFloat(pill.padLeft), leading: true, attrs: attrs))
+      for pad in run.leadingPads {
+        let padAttrs = Self.spacerAttributes(from: attrs, pad: pad, dark: dark)
+        result.append(macInlineSpacer(CGFloat(pad.width), leading: true, attrs: padAttrs))
       }
       let slice = ns.substring(with: NSRange(location: start, length: run.length))
       result.append(NSAttributedString(string: slice, attributes: attrs))
-      if let pill = run.pill, pill.padRight > 0, nextPillId != pill.id {
-        result.append(macInlineSpacer(CGFloat(pill.padRight), leading: false, attrs: attrs))
+      for pad in run.trailingPads {
+        let padAttrs = Self.spacerAttributes(from: attrs, pad: pad, dark: dark)
+        result.append(macInlineSpacer(CGFloat(pad.width), leading: false, attrs: padAttrs))
       }
       start += run.length
     }
     return result
+  }
+
+  private static func applyPill(
+    _ pill: PillStyle?, dark: Bool, to attrs: inout [NSAttributedString.Key: Any]
+  ) {
+    attrs.removeValue(forKey: Self.pillKey)
+    attrs.removeValue(forKey: .backgroundColor)
+    guard let pill else { return }
+    let bg = dark ? pill.bgDark : pill.bgLight
+    guard (bg & 0xFF) != 0 else { return }
+    if pill.usesCustomPill {
+      attrs[Self.pillKey] = MacInlinePill(
+        id: pill.id, packed: bg, radius: CGFloat(pill.radius),
+        padTop: CGFloat(pill.padTop), padBottom: CGFloat(pill.padBottom))
+    } else {
+      attrs[.backgroundColor] = packedNSColor(bg)
+    }
+  }
+
+  private static func spacerAttributes(
+    from base: [NSAttributedString.Key: Any], pad: EdgePad, dark: Bool
+  ) -> [NSAttributedString.Key: Any] {
+    var attrs = base
+    Self.applyPill(pad.pill, dark: dark, to: &attrs)
+    attrs.removeValue(forKey: Self.linkKey)
+    if macosHasHrefs || macosHasInlineControls, let target = pad.target {
+      attrs[Self.linkKey] = target
+    }
+    return attrs
   }
 
   private static func attributes(
@@ -263,20 +335,7 @@ struct MacInlineRuns: Hashable {
     if macosHasHrefs || macosHasInlineControls, let target = run.target {
       attrs[Self.linkKey] = target
     }
-    if let pill = run.pill {
-      let bg = dark ? pill.bgDark : pill.bgLight
-      if (bg & 0xFF) != 0 {
-        if pill.radius > 0 || pill.padTop > 0 || pill.padBottom > 0
-          || pill.padLeft > 0 || pill.padRight > 0
-        {
-          attrs[Self.pillKey] = MacInlinePill(
-            id: pill.id, packed: bg, radius: CGFloat(pill.radius),
-            padTop: CGFloat(pill.padTop), padBottom: CGFloat(pill.padBottom))
-        } else {
-          attrs[.backgroundColor] = packedNSColor(bg)
-        }
-      }
-    }
+    Self.applyPill(run.pill, dark: dark, to: &attrs)
     return attrs
   }
 
@@ -285,20 +344,52 @@ struct MacInlineRuns: Hashable {
     drawMacInlinePills(line, origin: origin, baseline: baseline, in: ctx)
   }
 
+  func drawTruncated(
+    _ tail: NSAttributedString, first: NSRange, in drawRect: CGRect, alignment: NSTextAlignment,
+    baseline: CGFloat, in ctx: CGContext
+  ) -> Bool {
+    guard hasPills else { return false }
+    var sliceLen = first.length
+    let ns = tail.string as NSString
+    while sliceLen > 0 {
+      let ch = ns.character(at: sliceLen - 1)
+      if ch == 10 || ch == 13 { sliceLen -= 1 } else { break }
+    }
+    let lineStr = NSMutableAttributedString(
+      attributedString: tail.attributedSubstring(from: NSRange(location: 0, length: sliceLen)))
+    var tokenAttrs = tail.attributes(at: max(0, sliceLen - 1), effectiveRange: nil)
+    tokenAttrs.removeValue(forKey: Self.pillKey)
+    tokenAttrs.removeValue(forKey: .backgroundColor)
+    let ellipsis = NSAttributedString(string: "\u{2026}", attributes: tokenAttrs)
+    if first.length < tail.length { lineStr.append(ellipsis) }
+    let full = CTLineCreateWithAttributedString(lineStr)
+    let token = CTLineCreateWithAttributedString(ellipsis)
+    if let truncated = CTLineCreateTruncatedLine(full, Double(drawRect.width), .end, token) {
+      let flush: CGFloat = alignment == .center ? 0.5 : (alignment == .right ? 1.0 : 0.0)
+      let x =
+        drawRect.minX
+        + CGFloat(CTLineGetPenOffsetForFlush(truncated, flush, Double(drawRect.width)))
+      drawMacInlinePills(truncated, origin: CGPoint(x: x, y: 0), baseline: baseline, in: ctx)
+      ctx.textPosition = CGPoint(x: x, y: baseline)
+      CTLineDraw(truncated, ctx)
+    }
+    return true
+  }
+
   var hasLinks: Bool { runs.contains { $0.target != nil } }
   var hasPills: Bool {
     runs.contains {
-      guard let p = $0.pill, (p.bgLight & 0xFF) != 0 || (p.bgDark & 0xFF) != 0 else {
-        return false
-      }
-      return p.radius > 0 || p.padTop > 0 || p.padBottom > 0 || p.padLeft > 0 || p.padRight > 0
+      ($0.pill?.usesCustomPill == true)
+        || $0.leadingPads.contains { $0.pill?.usesCustomPill == true }
+        || $0.trailingPads.contains { $0.pill?.usesCustomPill == true }
     }
   }
   var hasSpacers: Bool {
-    runs.contains { ($0.pill?.padLeft ?? 0) > 0 || ($0.pill?.padRight ?? 0) > 0 }
+    runs.contains { !$0.leadingPads.isEmpty || !$0.trailingPads.isEmpty }
   }
   static let linkKey = NSAttributedString.Key("MacInlineLink")
   static let pillKey = NSAttributedString.Key("MacInlinePill")
+  static let spacerKey = NSAttributedString.Key("MacInlineSpacer")
 }
 
 func drawMacInlinePills(_ line: CTLine, origin: CGPoint, baseline: CGFloat, in ctx: CGContext) {

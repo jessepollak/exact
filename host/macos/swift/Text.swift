@@ -933,7 +933,14 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
       }
       tail.addAttribute(
         .paragraphStyle, value: paragraph, range: NSRange(location: 0, length: tail.length))
-      tail.draw(with: lineRect(asc, desc, lead), options: options)
+      let drawRect = lineRect(asc, desc, lead)
+      if label.runs.drawTruncated(
+        tail, first: first, in: drawRect, alignment: label.alignment, baseline: baseline,
+        in: context)
+      {
+        return
+      }
+      tail.draw(with: drawRect, options: options)
       return
     }
     let font = label.font
