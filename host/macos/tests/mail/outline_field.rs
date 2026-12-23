@@ -1,7 +1,8 @@
 use std::process::Command;
 
 #[test]
-fn outline_none_field_clip_preserves_descenders_and_scroll() {
+#[ignore = "edits each single-line field kind in an offscreen AppKit window"]
+fn editing_keeps_outline_none_text_in_its_content_box() {
     let fields = include_str!("../../swift/Field.swift");
     let part = |from: &str, to: &str| &fields[fields.find(from).unwrap()..fields.find(to).unwrap()];
     let source = [
@@ -18,6 +19,7 @@ fn outline_none_field_clip_preserves_descenders_and_scroll() {
         crate::field_input::text_comparison(),
         include_str!("../../swift/ActualSize.swift"),
         include_str!("../FieldSelectionStub.swift"),
+        include_str!("../../swift/Recipients.swift"),
         include_str!("OutlineField.swift"),
     ]
     .join("\n");

@@ -149,23 +149,22 @@ extension NSTextField {
       if clip.frame != rect { clip.frame = rect }
       return
     }
-    // Finish any pending editor layout before restoring its frame.
-    if editor.needsLayout { editor.layoutSubtreeIfNeeded() }
-    // Suppressing the focus ring makes AppKit inset the editor by the ring
-    // and offset the clip's bounds origin, shifting and clipping the text.
-    // Resize the editor and pin the clip's origin while keeping horizontal
-    // scrolling for text wider than the field.
-    let scrollX = max(0, clip.bounds.minX - editor.frame.minX)
-    let textWidth =
-      clip.frame.width > 0 && editor.frame.width > clip.frame.width + 0.5
-      ? editor.frame.width : 0
+    // Without a focus ring, AppKit insets the editor and offsets the clip by the ring's
+    // margin, which shifts and crops the text. Remove the margin but keep the scroll offset:
+    // long text scrolls horizontally, and a secure field wraps it and scrolls by line.
+    let old = editor.frame
+    let scrollX = max(0, clip.bounds.minX - old.minX)
+    let lines = rect.height > 0 ? ((clip.bounds.minY - old.minY) / rect.height).rounded() : 0
+    let size = NSSize(
+      width: old.width > clip.frame.width + 0.5 ? max(rect.width, old.width) : rect.width,
+      height: old.height > clip.frame.height + 0.5 ? max(rect.height, old.height) : rect.height)
+    let scrollY = min(max(0, lines * rect.height), size.height - rect.height)
     if clip.frame != rect { clip.frame = rect }
-    let frame = NSRect(
-      origin: rect.origin,
-      size: NSSize(width: max(rect.width, textWidth), height: rect.height))
+    let frame = NSRect(origin: rect.origin, size: size)
     if editor.frame != frame { editor.frame = frame }
-    let origin = NSPoint(x: rect.minX + scrollX, y: rect.minY)
-    if clip.bounds.origin != origin { clip.bounds.origin = origin }
+    let origin = NSPoint(x: rect.minX + scrollX, y: rect.minY + scrollY)
+    // Assigning `bounds` also sets its size, which reports to the field before the origin moves.
+    if clip.bounds.origin != origin { clip.setBoundsOrigin(origin) }
   }
 }
 
@@ -224,6 +223,10 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate, MacBorderSurface, 
     edgeLayers?.layout(self)
     alignMacEditor()
   }
+
+  // AppKit reports each scroll and editor resize here, including those after typing or a
+  // selection move, which do not lay out the field.
+  override func reflectScrolledClipView(_ clip: NSClipView) { alignMacEditor() }
 
   let nodeId: UInt32
   let selectionWatch = MacFieldSelection()
@@ -784,6 +787,10 @@ final class SceneSecureTextField: NSSecureTextField, NSTextFieldDelegate, MacBor
     edgeLayers?.layout(self)
     alignMacEditor()
   }
+
+  // AppKit reports each scroll and editor resize here, including those after typing or a
+  // selection move, which do not lay out the field.
+  override func reflectScrolledClipView(_ clip: NSClipView) { alignMacEditor() }
 
   let nodeId: UInt32
   let selectionWatch = MacFieldSelection()
