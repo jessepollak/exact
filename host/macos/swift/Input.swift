@@ -234,6 +234,17 @@ extension SessionView {
     return forwardMacWorldKey(self, event: event, down: true)
   }
 
+  // Blank presses and painted glyph gaps end editing; controls and focused editors keep it.
+  func releaseFieldOnBlankPress(_ hit: NSView?) {
+    guard let hit, let owner = macInputWindow(self), let focus = fieldFocus, !focus.ending,
+      activeFocusedMacNodeId() == focus.node,
+      releasesFieldOnPress(
+        hit, from: owner.firstResponder,
+        in: views[focus.node] ?? appSearchField(self, focus.node))
+    else { return }
+    _ = blurMacNode(focus.node)
+  }
+
   // Hidden commands have no layout. AppKit sizes native toolbar items separately.
   func hasCommandLayout(_ node: ExactSceneNode, in snapshot: Snapshot) -> Bool {
     node.width > 0 || node.height > 0 || isAppToolbarChromeNode(snapshot, node.node)
@@ -291,6 +302,20 @@ extension SessionView {
     take()
     return true
   }
+}
+
+@MainActor func releasesFieldOnPress(
+  _ hit: NSView, from responder: NSResponder?, in field: NSView? = nil
+) -> Bool {
+  for active in [field, responder as? NSView].compactMap({ $0 }) {
+    if hit === active || hit.isDescendant(of: active) { return false }
+  }
+  var view: NSView? = hit
+  while let current = view {
+    if current is SceneControlView || current is NSControl || current is NSTextView { return false }
+    view = current.superview
+  }
+  return true
 }
 
 func macMouseModifiers(_ event: NSEvent) -> Int {

@@ -276,7 +276,10 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
       if pending != nil || held != nil { end(host) }
       guard held == nil, activeWindow() != nil else { return false }
       let hit = host.contentHit(at: event.locationInWindow)
-      guard let c = contact(host, hit, event) else { return false }
+      guard let c = contact(host, hit, event) else {
+        host.releaseFieldOnBlankPress(hit)
+        return false
+      }
       host.flushPendingFocusOut()
       guard held == nil, activeWindow() != nil, let box = live(c, host) else { return true }
       sessionView = host
