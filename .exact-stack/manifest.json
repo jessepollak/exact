@@ -98,6 +98,36 @@
       ],
       "verify": null,
       "note": "Upstream #8825 covers macOS only and refuses paste= on iOS; unfiled upstream."
+    },
+    {
+      "id": "macos-coretext-baseline-smoothing",
+      "title": "Fix macOS CoreText baseline parity and bitmap font smoothing",
+      "issue": null,
+      "commits": [
+        "8d2400e13728606ab246bedfa33efd410ffd4a06"
+      ],
+      "verify": null,
+      "note": "macOS CoreText baseline parity and bitmap font smoothing (includes InlineRunsParity macBackdropRadius stub for 38ed44c407); unfiled upstream."
+    },
+    {
+      "id": "dynamic-nested-text-selection",
+      "title": "Support dynamic nested text regions and selectable inline paragraphs",
+      "issue": null,
+      "commits": [
+        "8153a78aa869e0c1c7d529b42c7421024b563854"
+      ],
+      "verify": null,
+      "note": "Dynamic nested text regions and selectable inline paragraphs; unfiled upstream."
+    },
+    {
+      "id": "macos-withheld-toolbar-showback-fix",
+      "title": "Fix showBack redeclaration in macOS withheld toolbar",
+      "issue": null,
+      "commits": [
+        "57e64076e3f696aff5bd45719343f97bcf3161f5"
+      ],
+      "verify": null,
+      "note": "Avoids Swift showBack redeclaration between upstream 57ba4e4df2 and macos-withheld-toolbar; unfiled upstream."
     }
   ]
 }
