@@ -4,7 +4,20 @@ import UIKit
   fileprivate var exclusions = [CGRect]()
 
   override init(frame: CGRect, textContainer: NSTextContainer?) {
-    super.init(frame: frame, textContainer: textContainer)
+    // TextKit 2 shortens each line by its baseline offset. TextKit 1 keeps the
+    // fixed line height that measurement, labels and inline pills use.
+    var container = textContainer
+    let storage = NSTextStorage()
+    if container == nil {
+      let (layout, column) = (NSLayoutManager(), NSTextContainer())
+      column.widthTracksTextView = true
+      layout.addTextContainer(column)
+      storage.addLayoutManager(layout)
+      container = column
+    }
+    super.init(frame: frame, textContainer: container)
+    // The storage owns the layout until the view retains it.
+    withExtendedLifetime(storage) {}
     isAccessibilityElement = true
     accessibilityTraits = .staticText
     isEditable = false

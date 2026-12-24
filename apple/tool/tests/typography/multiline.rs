@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn repo_root() -> PathBuf {
+pub(super) fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -22,7 +22,7 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-fn compile_swift(files: &[&Path], out_bin: &Path) {
+pub(super) fn compile_swift(files: &[&Path], out_bin: &Path) {
     let sdk_out = Command::new("xcrun")
         .args(["--sdk", "iphonesimulator", "--show-sdk-path"])
         .output()
@@ -67,7 +67,7 @@ fn compile_swift(files: &[&Path], out_bin: &Path) {
     );
 }
 
-const HARNESS: &str = r#"
+pub(super) const HARNESS: &str = r#"
 import CoreText
 import UIKit
 

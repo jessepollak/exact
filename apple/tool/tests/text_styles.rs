@@ -471,6 +471,9 @@ fn product_text_build_presents_each_qualified_style() {
 #[path = "typography/line_height.rs"]
 mod typography;
 
+#[path = "typography/inline_pills.rs"]
+mod inline_pills;
+
 #[path = "typography/multiline.rs"]
 mod multiline;
 
