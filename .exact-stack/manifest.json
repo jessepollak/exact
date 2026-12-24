@@ -162,6 +162,16 @@
       ],
       "verify": null,
       "note": "Initializes SelectableParagraph with TextKit 1 NSLayoutManager so iOS wrapped inline-code pills stay vertically aligned with text; landed from ask/8c912b, unfiled upstream."
+    },
+    {
+      "id": "macos-box-shadow-direction",
+      "title": "Cast AppKit box shadows down for a positive y offset",
+      "issue": null,
+      "commits": [
+        "17ec164716c0defa953ac15a99fd9d36c643b36c"
+      ],
+      "verify": null,
+      "note": "Negates y in the outer shadow raster and carries y in the inset path, so positive offsets fall down in both Core Animation and cacheDisplay; landed from ask/30ce7a, unfiled upstream."
     }
   ]
 }
