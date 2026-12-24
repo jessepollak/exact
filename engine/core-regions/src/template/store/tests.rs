@@ -98,6 +98,60 @@ fn non_root_select_region_succeeds_and_nested_text_region_rejects_non_text() {
 }
 
 #[test]
+fn mounted_text_follows_regions_components_and_slots_through_a_cycle() {
+    use crate::mounted_text::MountedText;
+    use exact_plan::*;
+    for leaf in [1, 2] {
+        let mut b = PlanBuilder::new(1, 1);
+        let off = b.constant(&Value::Bool(false));
+        let arm =
+            |b: &mut PlanBuilder, host| b.region(RegionKind::Each, None, host, 0, off, off, 1).1[0];
+        let host = arm(&mut b, None);
+        let inner = arm(&mut b, Some(host));
+        let body = arm(&mut b, None);
+        let fill = arm(&mut b, None);
+        let apart = arm(&mut b, None);
+        let text = b.node(1, None, Some(apart), 0, &[], &[], None);
+        b.node(2, Some(text), Some(apart), 0, &[], &[], None);
+        b.node(leaf, None, Some(fill), 0, &[], &[], None);
+        let caption = b.node(1, None, None, 0, &[], &[], None);
+        let held = b.region(RegionKind::Each, Some(caption), None, 0, off, off, 1).1[0];
+        b.node(leaf, None, Some(held), 0, &[], &[], None);
+        let def = b.component_def("C", body, DerivesRange { start: 0, len: 0 });
+        let mut plan = b.finish().unwrap();
+        for (id, from) in [inner, fill].into_iter().enumerate() {
+            plan.component_uses.push(ComponentUsesRow {
+                def,
+                parent: None,
+                arm: Some(from),
+                order: 0,
+                args: ArgsRange { start: 0, len: 0 },
+            });
+            plan.component_use_frames.push(ComponentUseFramesRow {
+                use_id: ComponentUsesId(id as u32),
+                action_args: ComponentUseActionsRange { start: 0, len: 0 },
+                slot_arm: (id == 0).then_some(fill),
+            });
+        }
+        plan.component_slots.push(ComponentSlotsRow {
+            def,
+            parent: None,
+            arm: Some(body),
+            order: 0,
+        });
+        let mounted = MountedText::new(&plan, |n| n.node_type == 1);
+        for a in [host, inner, body, fill] {
+            assert_eq!(mounted.only([a]), leaf == 1, "{a:?} over leaf {leaf}");
+        }
+        assert!(mounted.only([apart]));
+        let whole = MountedText::subtrees(&plan, |n| n.node_type == 1);
+        assert!(!whole.only([apart]) && !whole.subtree(text));
+        assert_eq!(whole.subtree(caption), leaf == 1);
+        assert_eq!(mounted.only([apart, host]), leaf == 1);
+    }
+}
+
+#[test]
 fn a_compiled_field_holds_three_words() {
     assert_eq!(core::mem::size_of::<FieldEntry<BindingsId>>(), 12);
 }

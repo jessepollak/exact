@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 extern crate alloc;
 use alloc::{format, string::String, vec, vec::Vec};
+pub mod mounted_text;
 pub mod template;
 use exact_core_eval::{Scope, Trap};
 use exact_plan::{Plan, Value};
