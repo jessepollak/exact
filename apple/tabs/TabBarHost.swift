@@ -82,6 +82,7 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
   private var appliedMinimize: UInt32 = 0
   private weak var mountParent: UIView?
   private var underKeyboard: CGFloat = 0
+  private var filledBounds: CGRect?
   private var barNode: UInt32 = 0
   private var outletNode: UInt32 = 0
   var currentItems: [ItemSpec] = []
@@ -240,6 +241,8 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
         tbc: tbc, items: items, structureChanged: structureChanged, keeps: false, on: session)
       if #available(iOS 18.0, *) { placeTabs(tbc, bar) }
       selectTab(tbc: tbc, index: selectedTabIndex)
+      // `layout` sizes these tabs. Resizing with the session too would animate the bar away and back.
+      tbc.view.autoresizingMask = []
       tabController = tbc
       ensureTabController(tbc: tbc, outlet: bar.outlet, on: session)
     }
@@ -356,7 +359,13 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
     var targetBounds = target.bounds
     // Tabs inside another view keep the size that the scene gives that view, unless it fills the
     // session and so ends at the keyboard too.
-    let fills = target === session || target.convert(targetBounds, to: session) == session.bounds
+    // The keyboard resizes the session before the scene resizes that view. Use the session's height
+    // in between, so the page moves with the keyboard and the bar stays in place.
+    let lags = UIView.inheritedAnimationDuration > 0 && targetBounds == filledBounds
+    let fills =
+      target === session || lags || target.convert(targetBounds, to: session) == session.bounds
+    filledBounds = fills ? targetBounds : nil
+    if lags { targetBounds.size.height = session.bounds.height }
     underKeyboard = fills ? keyboardCover(session) : 0
     targetBounds.size.height += underKeyboard
     if let holder = tbc.view.superview, holder !== target {
@@ -528,6 +537,7 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
     }
     mountParent = nil
     underKeyboard = 0
+    filledBounds = nil
     slotControllers.removeAll()
     selectedTabIndex = 0
     currentItems.removeAll()

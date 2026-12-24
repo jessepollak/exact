@@ -188,6 +188,11 @@ fn ios_keyboard_notifications_resize_viewport_and_update_fold_host() {
         race_seed_src,
         "first-open keyboardWillChangeFrameNotification must shrink",
     );
+    fault(
+        "leaves_the_tab_bar_early",
+        kb_src.replacen("gap * left)", "0 * left)", 1),
+        "a riding row must stay on the keyboard's edge",
+    );
     for (name, from, to, failure) in [
         (
             "swipe_stale_top",

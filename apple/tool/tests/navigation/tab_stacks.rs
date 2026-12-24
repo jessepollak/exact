@@ -500,9 +500,21 @@ fn a_docked_keyboard_covers_the_tab_bar_and_shortens_its_pages() {
         ),
         (
             "lifts-filling-tabs",
-            "target === session || target.convert(targetBounds, to: session) == session.bounds",
+            "target === session || lags || target.convert(targetBounds, to: session) == session.bounds",
             "target === session",
             "fills: behind the keyboard the bar ends at",
+        ),
+        (
+            "resizes-with-session",
+            "      tbc.view.autoresizingMask = []\n",
+            "",
+            "times the keyboard resized the tabs",
+        ),
+        (
+            "waits-for-mount",
+            "let lags = UIView.inheritedAnimationDuration > 0 && targetBounds == filledBounds",
+            "let lags = false",
+            "before the mount the page is",
         ),
         (
             "stretches-on-sync",
