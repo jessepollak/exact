@@ -1420,6 +1420,70 @@ fn seeded_workspace_table_headers() {
     }
 }
 
+#[test]
+#[ignore = "captures a development host offscreen through its control socket"]
+fn control_socket_captures_without_a_visible_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let write = |name: &str, text: &str| fs::write(root.join(name), text).unwrap();
+    write(
+        "app.json",
+        r#"{"app":{"id":"org.example.capture","name":"Capture"}}"#,
+    );
+    write("app.contract", "component App:\n  state n = 0\n  action add:\n    n = n + 1\n  view:\n    column:\n      button press=add testId=\"add\":\n        text `Count ${n}`\n      scroll height=100 width=300 testId=\"rows\":\n        column height=600:\n          text \"Top\"\n");
+    // Counts the process's on-screen windows, from outside it, for as long as it runs.
+    write("watch.swift", "import CoreGraphics\nimport Foundation\nlet pid = Int32(CommandLine.arguments[1])!\nvar (samples, visible) = (0, 0)\nwhile kill(pid, 0) == 0 {\n  let all = CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]]\n  visible += all.filter { $0[\"kCGWindowOwnerPID\"] as? Int32 == pid }.count\n  samples += 1\n  try! \"\\(samples > 0) \\(visible)\".write(toFile: CommandLine.arguments[2], atomically: true, encoding: .utf8)\n  usleep(10_000)\n}\n");
+    let watch = Command::new("swiftc")
+        .current_dir(root)
+        .args(["watch.swift", "-o", "watch"])
+        .status();
+    assert!(watch.unwrap().success());
+    let cache = workspace_root().join("target/macos-control-capture");
+    let host = exact_macos::build::build_or_stamp_dev_host(root, &cache).unwrap();
+    let (root, app) = (root.display(), host.executable.display());
+    let means = ["dark", "light"].map(|scheme| {
+        let out = format!("{root}/{scheme}");
+        let launch = PathBuf::from(format!("{out}.sh"));
+        write(&format!("{scheme}.sh"), &format!("#!/bin/sh\n'{root}/watch' $$ '{out}.windows' &\nexec '{app}' --exact-appearance {scheme} \"$@\"\n"));
+        fs::set_permissions(&launch, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let shot = |name: &str| format!(r#"{{"op":"snapshot","path":"{out}-{name}.png"}}"#);
+        let start = format!(r#"{{"op":"trace","action":"start","dir":"{out}","width":360}}"#);
+        let stop = r#"{"op":"trace","action":"stop"}"#;
+        let metrics = r#"{"op":"metrics"}"#;
+        let press = r#"{"op":"press","testId":"add"}"#;
+        let wheel = r#"{"op":"scroll","testId":"rows","deltaY":40}"#;
+        let replies = package::control_replies(
+            &launch,
+            [&shot("top"), wheel, &shot("scrolled"), metrics, &start, press, metrics, stop, stop],
+        );
+        let [top, _, _, before, .., after, stopped, again] = &replies;
+        assert!(replies[..8].iter().all(|reply| reply["ok"] == true), "{replies:?}");
+        assert_eq!(again["ok"], false);
+        assert!(top["atMs"].as_f64() < after["atMs"].as_f64());
+        assert!(after["lastApplyMs"].as_f64() > Some(0.0));
+        for key in ["revision", "commits"] {
+            assert!(after[key].as_u64() > before[key].as_u64(), "{replies:?}");
+        }
+        let read = |name: &str| fs::read(format!("{out}{name}")).unwrap();
+        assert!(read("-top.png") != read("-scrolled.png"), "deltaY did not scroll");
+        assert_eq!(read(".windows"), b"true 0");
+        let record: serde_json::Value = serde_json::from_slice(&read("/frames.json")).unwrap();
+        let frames = record["frames"].as_array().unwrap();
+        assert!(frames.len() >= 3 && stopped["frames"] == frames.len(), "{record}");
+        assert_eq!(frames.last().unwrap()["revision"], after["revision"]);
+        let size = (record["width"].as_u64().unwrap() * record["height"].as_u64().unwrap()) as usize;
+        let gray = read("/frames.gray");
+        assert_eq!((record["width"].as_u64(), gray.len()), (Some(360), size * frames.len()));
+        assert!(gray[..size] != gray[gray.len() - size..], "the press left no visible change");
+        run_swift(&[&format!("import AppKit\nlet rep = NSBitmapImageRep(data: try! Data(contentsOf: URL(fileURLWithPath: \"{out}-top.png\")))!\nvar tones = Set<Int>()\nfor y in 0..<rep.pixelsHigh / 4 {{ for x in 0..<rep.pixelsWide / 4 {{ tones.insert(Int(rep.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!.greenComponent * 255)) }} }}\nprecondition(tones.count > 8)")]);
+        gray.iter().map(|&p| u64::from(p)).sum::<u64>() / gray.len() as u64
+    });
+    assert!(
+        means[0] < 90 && means[1] > 165,
+        "dark and light means: {means:?}"
+    );
+}
+
 mod cold_boot;
 mod floor;
 mod geometry;

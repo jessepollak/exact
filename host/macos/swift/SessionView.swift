@@ -90,6 +90,9 @@ final class SessionView: SessionViewBase {
   // Runtime work-law counters (`W10`).
   var keyLoopRebuildCount = 0, createdViewCount = 0, recycledViewCount = 0
   var lastApplyPlacementCount = 0, lastApplyReorderParentCount = 0
+  var lastApplyMs = 0.0, commitCount: UInt64 = 0
+  /// Runs after `take()` commits a revision. The development control server sets it while tracing.
+  var revisionCommitted: (() -> Void)?
   var firstFrameTime: Double?
   private var localEventMonitor: Any?
   private var rootTrackingArea: NSTrackingArea?
@@ -456,8 +459,11 @@ final class SessionView: SessionViewBase {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
+        let applyStarted = CACurrentMediaTime()
         try apply(revision)
+        lastApplyMs = (CACurrentMediaTime() - applyStarted) * 1000
         let accepted = acknowledgeAppRevision(self, session, &ack)
+        if accepted { commitCount &+= 1 }
         geometryObservers.applied(self, revision, accepted)
         MacImageResults.finish(self, accepted)
         completeModuleCommands(self, accepted)
@@ -492,6 +498,7 @@ final class SessionView: SessionViewBase {
           self?.emitProbeIfRequested()
         }
       }
+      revisionCommitted?()
     } catch {
       geometryObservers.applied(self, revision, false)
       MacImageResults.finish(self, false)
@@ -801,6 +808,16 @@ final class SessionView: SessionViewBase {
   }
 
   func captureSnapshotPNG(to url: URL) throws -> Bool {
+    let (rep, worldsCaptured) = try captureSnapshot()
+    guard let png = rep.representation(using: .png, properties: [:]) else {
+      throw CocoaError(.fileWriteUnknown)
+    }
+    try png.write(to: url, options: .atomic)
+    return worldsCaptured
+  }
+
+  /// Renders the front content in process, so it needs neither a visible window nor an awake display.
+  func captureSnapshot() throws -> (rep: NSBitmapImageRep, worldsCaptured: Bool) {
     let content = routeSheets.front?.contentView ?? self
     content.layoutSubtreeIfNeeded()
     content.displayIfNeeded()
@@ -845,11 +862,7 @@ final class SessionView: SessionViewBase {
       throw CocoaError(.fileWriteUnknown)
     }
     cacheMacDisplay(self, content, rep)
-    guard let png = rep.representation(using: .png, properties: [:]) else {
-      throw CocoaError(.fileWriteUnknown)
-    }
-    try png.write(to: url, options: .atomic)
-    return anyWorldFound && allWorldsCaptured && macWorldSnapshotSupported()
+    return (rep, anyWorldFound && allWorldsCaptured && macWorldSnapshotSupported())
   }
 
   func nodeByTestId(_ tid: String) -> UInt32? {

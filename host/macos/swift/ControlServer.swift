@@ -1,6 +1,120 @@
 import AppKit
 import Foundation
 
+/// One `trace`: 8-bit luma frames appended to `frames.gray` and described by `frames.json`.
+/// The main thread only renders. Scaling, conversion and writing run on `queue`.
+private final class MacControlTrace {
+  let dir: URL
+  private let width: Int
+  private let file: FileHandle
+  private let queue = DispatchQueue(label: "exact.macos.control.trace", qos: .userInitiated)
+  // Main thread.
+  private var capturing = false
+  private var lastRevision: UInt64?
+  // `queue`.
+  private var height = 0
+  private var frames: [(atMs: Double, revision: UInt64, applyMs: Double)] = []
+  private var failure: String?
+
+  init(dir: URL, width: Int) throws {
+    self.dir = dir
+    self.width = width
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    // A reader takes frames.json as the sign of a finished trace.
+    let record = dir.appendingPathComponent("frames.json")
+    if FileManager.default.fileExists(atPath: record.path) {
+      try FileManager.default.removeItem(at: record)
+    }
+    let gray = dir.appendingPathComponent("frames.gray")
+    try Data().write(to: gray)
+    file = try FileHandle(forWritingTo: gray)
+  }
+
+  /// A nested `take()` reports its revision before the outer one does, so a repeat is skipped
+  /// unless `always` is set.
+  @MainActor func capture(_ host: SessionView, always: Bool = false) {
+    guard !capturing, always || host.snapshot?.header.revision != lastRevision else { return }
+    // Laying out for the capture can commit another revision.
+    capturing = true
+    defer { capturing = false }
+    let image = Result { try host.captureSnapshot().rep }
+    let revision = host.snapshot?.header.revision ?? 0
+    let frame = (atMs: macControlNowMs(), revision: revision, applyMs: host.lastApplyMs)
+    lastRevision = revision
+    queue.async { [self] in
+      guard failure == nil else { return }
+      do {
+        try autoreleasepool { try file.write(contentsOf: luma(image.get())) }
+        frames.append(frame)
+      } catch {
+        failure = "could not capture a trace frame: \(error.localizedDescription)"
+      }
+    }
+  }
+
+  private func luma(_ rep: NSBitmapImageRep) throws -> Data {
+    guard let image = rep.cgImage, image.width > 0, image.height > 0 else {
+      throw CocoaError(.fileWriteUnknown)
+    }
+    let scaled = Double(width) * Double(image.height) / Double(image.width)
+    if height == 0 { height = max(1, Int(scaled.rounded())) }
+    guard
+      let space = CGColorSpace(name: CGColorSpace.sRGB),
+      let context = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+        bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+      let base = context.data?.assumingMemoryBound(to: UInt8.self)
+    else { throw CocoaError(.fileWriteUnknown) }
+    context.interpolationQuality = .medium
+    // Every frame has the first one's size. A later size, such as a sheet's, is fitted inside it.
+    var target = CGRect(x: 0, y: 0, width: width, height: height)
+    if Int(scaled.rounded()) != height {
+      let scale = min(1, Double(height) / scaled)
+      let size = CGSize(width: Double(width) * scale, height: scaled * scale)
+      target = target.insetBy(
+        dx: (target.width - size.width) / 2, dy: (target.height - size.height) / 2)
+    }
+    context.draw(image, in: target)
+    var gray = Data(count: width * height)
+    let (columns, rows, stride) = (width, height, context.bytesPerRow)
+    gray.withUnsafeMutableBytes { out in
+      for y in 0..<rows {
+        for x in 0..<columns {
+          let p = base + y * stride + x * 4
+          out[y * columns + x] = UInt8((Int(p[0]) * 3 + Int(p[1]) * 6 + Int(p[2])) / 10)
+        }
+      }
+    }
+    return gray
+  }
+
+  /// Waits for the frames captured so far.
+  func currentFailure() -> String? { queue.sync { failure } }
+
+  func finish() -> (frames: Int, failure: String?) {
+    queue.sync {
+      let first = frames.first?.atMs ?? 0
+      let record: [String: Any] = [
+        "width": width, "height": height,
+        "startWallMs": first, "times": frames.map { $0.atMs - first },
+        "frames": frames.map {
+          ["atMs": $0.atMs, "revision": $0.revision, "applyMs": $0.applyMs] as [String: Any]
+        },
+      ]
+      do {
+        try file.close()
+        try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]).write(
+          to: dir.appendingPathComponent("frames.json"), options: .atomic)
+      } catch {
+        failure = failure ?? "could not write frames.json: \(error.localizedDescription)"
+      }
+      return (frames.count, failure)
+    }
+  }
+}
+
+private func macControlNowMs() -> Double { Date().timeIntervalSince1970 * 1000 }
+
 /// Interactive CLI session socket server for `exact open macos /` -> `show` -> `press` -> `type`
 /// -> `close` (`LLP 1252` Slice 2). Speaks newline-delimited JSON commands over an `AF_UNIX`
 /// domain socket supplied via `--exact-control-socket <path>` without touching any global state (`P12`).
@@ -9,6 +123,7 @@ final class MacControlServer {
   private let socketPath: String
   private let ioQueue = DispatchQueue(label: "exact.macos.control.io", qos: .userInitiated)
   private var acceptSource: DispatchSourceRead?
+  private var trace: MacControlTrace?
 
   init(socketPath: String, host: SessionView) {
     self.socketPath = socketPath
@@ -63,6 +178,10 @@ final class MacControlServer {
     acceptSource?.cancel()
     acceptSource = nil
     unlink(socketPath)
+    if let failure = trace?.finish().failure {
+      fputs("exact-macos control server: \(failure)\n", stderr)
+    }
+    trace = nil
   }
 
   private func acceptClient(_ fd: Int32) {
@@ -167,6 +286,39 @@ final class MacControlServer {
       if ok { host.take() }
       return show(ok)
     }
+    func revision() -> UInt64 { host.snapshot?.header.revision ?? 0 }
+    func absolute(_ key: String) -> URL? {
+      (cmd[key] as? String).flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil }
+    }
+    func startTrace() -> Message {
+      guard trace == nil else { return Self.failure("trace already started") }
+      guard let dir = absolute("dir") else { return Self.failure("dir must be an absolute path") }
+      let width = cmd["width"] == nil ? 720 : cmd["width"] as? Int ?? 0
+      guard (1...8192).contains(width) else {
+        return Self.failure("width must be an integer from 1 to 8192")
+      }
+      do {
+        let started = try MacControlTrace(dir: dir, width: width)
+        started.capture(host, always: true)
+        if let failure = started.currentFailure() { return Self.failure(failure) }
+        trace = started
+        host.revisionCommitted = { [weak host, weak started] in
+          if let host { started?.capture(host) }
+        }
+        return ["ok": true, "dir": dir.path, "width": width]
+      } catch {
+        return Self.failure("could not start the trace: \(error.localizedDescription)")
+      }
+    }
+    func stopTrace() -> Message {
+      guard let trace else { return Self.failure("trace not started") }
+      host.revisionCommitted = nil
+      self.trace = nil
+      trace.capture(host, always: true)
+      let (frames, failure) = trace.finish()
+      if let failure { return Self.failure(failure) }
+      return ["ok": true, "frames": frames, "dir": trace.dir.path]
+    }
     let testId = cmd["testId"] as? String
     func target() -> UInt32? {
       guard let testId else { return nil }
@@ -191,6 +343,22 @@ final class MacControlServer {
       return show(host.postScriptText(id, value))
     case "scroll":
       guard let id = target() else { return Self.failure("unknown scroll testId") }
+      if let deltaY = cmd["deltaY"] {
+        guard cmd["offset"] == nil, cmd["y"] == nil else {
+          return Self.failure("scroll takes offset or deltaY, not both")
+        }
+        // As on the web, a positive delta scrolls towards the end. AppKit's sign is the reverse.
+        guard let delta = (deltaY as? NSNumber)?.doubleValue,
+          let wheel = Int32(exactly: -delta.rounded()),
+          let scroll = host.views[id] as? NSScrollView,
+          let event = CGEvent(
+            scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: wheel, wheel2: 0,
+            wheel3: 0
+          ).flatMap(NSEvent.init(cgEvent:))
+        else { return Self.failure("invalid deltaY or scroll testId") }
+        scroll.scrollWheel(with: event)
+        return show(true)
+      }
       let offset =
         (cmd["offset"] as? NSNumber)?.doubleValue ?? (cmd["y"] as? NSNumber)?.doubleValue ?? 0
       let ok = scriptAppScroll(host, id, offset)
@@ -231,6 +399,27 @@ final class MacControlServer {
         (cmd["value"] as? String) ?? (cmd["value"] as? NSNumber).map { String($0.doubleValue) }
       guard let value, let v = control() else { return Self.failure("unknown range testId") }
       return show(scriptMacRangeControl(v, value))
+    case "snapshot":
+      guard let path = absolute("path") else {
+        return Self.failure("path must be an absolute path")
+      }
+      do {
+        _ = try host.captureSnapshotPNG(to: path)
+      } catch {
+        return Self.failure("could not save the snapshot: \(error.localizedDescription)")
+      }
+      return ["ok": true, "revision": revision(), "atMs": macControlNowMs()]
+    case "trace":
+      switch cmd["action"] as? String {
+      case "start": return startTrace()
+      case "stop": return stopTrace()
+      default: return Self.failure("trace action must be start or stop")
+      }
+    case "metrics":
+      return [
+        "ok": true, "revision": revision(), "atMs": macControlNowMs(),
+        "lastApplyMs": host.lastApplyMs, "commits": host.commitCount,
+      ]
     case "back":
       return show(host.performNavigationBack())
     case "close":
