@@ -947,6 +947,14 @@ final class SessionView: UIView {
           s.firstIndex(of: upper).map { $0 > 0 && s[$0 - 1] === layer }
         }) != true
     else { return }
+    var above: CALayer? = parent
+    while let at = above, at !== layer { above = at.superlayer }
+    guard above == nil else {
+      NSLog(
+        "Exact refused a layer cycle: layer=%@ target=%@", "\(type(of: layer))",
+        "\(type(of: parent))")
+      return
+    }
     parent.insertSublayer(layer, below: upper)
   }
   #if SCROLL || NOTES

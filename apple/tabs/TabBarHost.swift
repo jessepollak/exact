@@ -741,6 +741,20 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
     #endif
   }
 
+  /// UIKit and Core Animation raise when a view is added below itself. The two trees can differ.
+  private func refusesCycle(
+    _ child: UIView, in parent: UIView, from source: String, outlet: UInt32
+  ) -> Bool {
+    var above: CALayer? = parent.layer
+    while let at = above, at !== child.layer { above = at.superlayer }
+    guard above != nil || parent.isDescendant(of: child) else { return false }
+    let name = { (view: UIView?) in view.map { "\(type(of: $0))#\($0.tag)" } ?? "none" }
+    NSLog(
+      "Exact tabs refused a view cycle: outlet=%u source=%@ target=%@ child=%@ superview=%@",
+      outlet, source, name(parent), name(child), name(child.superview))
+    return true
+  }
+
   private func ensureTabController(
     tbc: UITabBarController, outlet: UInt32, on session: SessionView
   ) {
@@ -782,6 +796,18 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
           at = scene.parent(UInt32(at))
         }
       }
+      var refused = false
+      let refuses = { (parent: UIView, source: String) -> Bool in
+        let cycle = self.refusesCycle(tbc.view, in: parent, from: source, outlet: outlet)
+        refused = refused || cycle
+        return cycle
+      }
+      if let parent = routeSibling?.superview, refuses(parent, "routeSibling") {
+        routeSibling = nil
+      }
+      if let parent = routeParent, refuses(parent, "routeParent") {
+        (routeParent, anchor, routeRank) = (nil, nil, 0)
+      }
       if let parent = routeSibling?.superview {
         mountTarget = parent
       } else if let routeParent {
@@ -790,18 +816,29 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
         mountTarget = routeParent
       } else if let existingNav = session.navigation[outlet],
         let navParent = existingNav.view.superview,
-        navParent !== tbc.view,
-        !slotControllers.contains(where: { $0.view === navParent })
+        !slotControllers.contains(where: { $0.view === navParent }),
+        !refuses(navParent, "navParent")
       {
         mountTarget = navParent
+      } else if let placed = session.placement(outlet)?.0,
+        // The session is the default placement. After a refusal, a mounted controller stays put.
+        !refused || placed !== session || tbc.view.superview == nil,
+        !refuses(placed, "placement")
+      {
+        mountTarget = placed
+      } else if refused, let current = tbc.view.superview, !refuses(current, "superview") {
+        // No other scene parent is usable, so the tabs keep their place and paint rank.
+        mountTarget = current
+        routeRank = tbc.view.layer.zPosition
       } else {
-        mountTarget = session.placement(outlet)?.0 ?? session
+        mountTarget = session
       }
     #else
       let _ = outlet
       mountTarget = session
     #endif
 
+    if refusesCycle(tbc.view, in: mountTarget, from: "mountTarget", outlet: outlet) { return }
     mountParent = mountTarget
     // The scene assigns a paint rank to the outlet. Its native replacement must share it.
     tbc.view.layer.zPosition = routeSibling?.layer.zPosition ?? routeRank
@@ -1109,11 +1146,16 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
     outlet: UInt32, into container: UIViewController, on session: SessionView
   ) -> Bool {
     #if NAVIGATION
-      guard let nav = session.navigation[outlet] else { return false }
+      guard let nav = session.navigation[outlet],
+        !refusesCycle(nav.view, in: container.view, from: "adoptedNav", outlet: outlet)
+      else { return false }
       let multiColumn = session.splitColumnCount(outlet) > 1
       let secondaryNavs =
         multiColumn
-        ? session.splitColumnNavs().filter { session.splitColumnOwner($0)?.outlet == outlet }
+        ? session.splitColumnNavs().filter {
+          session.splitColumnOwner($0)?.outlet == outlet
+            && !refusesCycle($0.view, in: container.view, from: "splitColumn", outlet: outlet)
+        }
         : []
       let activeNavs = [nav] + secondaryNavs
       for child in container.children {
@@ -1279,7 +1321,9 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
       let _ = (accessoryId, tbc, session)
       return
     }
-    guard accessoryId != 0, let view = session.views[accessoryId] else {
+    guard accessoryId != 0, let view = session.views[accessoryId],
+      !refusesCycle(view, in: tbc.view, from: "accessory", outlet: outletNode)
+    else {
       let old = accessoryNode
       releaseAccessory()
       if old != 0 && session.views[old] != nil {
