@@ -145,7 +145,8 @@
       "issue": null,
       "commits": [
         "a51d62da692f8e4c8362f800704a2504dc99d8b2",
-        "2c00ba473570729ba7e416cde6f154c91928f8c0"
+        "2c00ba473570729ba7e416cde6f154c91928f8c0",
+        "27db4745fb5183c83cd0d61530644ecffb55ad9d"
       ],
       "verify": null,
       "note": "Adds snapshot, revision-hooked trace, wheel-delta scroll, and metrics ops to MacControlServer for sleep-proof --exact-background drives; unfiled upstream."
