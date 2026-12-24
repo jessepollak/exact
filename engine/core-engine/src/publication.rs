@@ -1345,6 +1345,23 @@ impl<const SELECT: u32> Sites<SELECT> {
                     insert(sides, exact_scene::AdvisoryTitle::new(node), help);
                 }
             }
+            if site.node_type == NodeType::Text as u8 {
+                let text = |id| -> Result<Option<String>, String> {
+                    crate::carried::column_text(carried, id)
+                        .map(|s| s.try_string().map_err(fault))
+                        .transpose()
+                };
+                let symbol = text(PropId::InlineSymbol)?.unwrap_or_default();
+                let colour = |id| -> Result<Option<[u32; 2]>, String> {
+                    Ok(text(id)?.as_deref().and_then(|s| exact_core_plan::inline_colour(&self.plan, s)))
+                };
+                let [light, dark] = colour(PropId::InlineSymbolColor)?.unwrap_or_default();
+                let edge = colour(PropId::InlinePillEdgeColor)?;
+                if !symbol.is_empty() || edge.is_some() {
+                    let [edge_light, edge_dark] = edge.unwrap_or_default();
+                    insert(sides, exact_scene::InlineAdornment::new(node, light, dark, edge_light, edge_dark), symbol);
+                }
+            }
             let [menu_placement, key_shortcuts] =
                 [PropId::MenuPlacement, PropId::AccessibilityKeyShortcuts].map(|id| {
                     crate::carried::column_text(carried, id)

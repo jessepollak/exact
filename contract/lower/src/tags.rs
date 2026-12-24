@@ -601,6 +601,9 @@ pub fn attr(name: &str) -> Option<AttrTarget> {
         "preventsDisplaySleepDuringVideoPlayback" => Prop(PreventsDisplaySleepDuringVideoPlayback),
         // `head`'s fields (LLP 1048.003 D1); they belong to `head` alone.
         "title" => Prop(HeadTitle),
+        "inline-symbol" => Prop(InlineSymbol),
+        "inline-symbol-color" => Prop(InlineSymbolColor),
+        "inline-pill-edge-color" => Prop(InlinePillEdgeColor),
         "description" => Prop(HeadDescription),
         "image" => Prop(HeadImage),
         "canonical" => Prop(HeadCanonical),

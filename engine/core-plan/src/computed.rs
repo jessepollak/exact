@@ -527,6 +527,10 @@ fn literal_colour(p: &Plan, raw: &str) -> Option<StyleValue> {
     literal::value_in(P::COLOR, literal::Literal::Str(resolved), None)
 }
 
+pub fn inline_colour(plan: &Plan, value: &str) -> Option<[u32; 2]> {
+    colour_pair(literal_colour(plan, value)?)
+}
+
 fn colour_pair(colour: StyleValue) -> Option<[u32; 2]> {
     match colour {
         StyleValue::Color(c) => Some([c, c]),

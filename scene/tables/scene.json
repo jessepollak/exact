@@ -5091,6 +5091,21 @@
           "str"
         ]
       ]
+    },
+    {
+      "name": "InlineAdornment",
+      "rows": "inline_adornments",
+      "feature": "native",
+      "presented": true,
+      "key": ["node"],
+      "fields": [
+        ["node", "u32"],
+        ["symbol_light", "u32"],
+        ["symbol_dark", "u32"],
+        ["edge_light", "u32"],
+        ["edge_dark", "u32"],
+        ["symbol", "str"]
+      ]
     }
   ],
   "uikit_styles": {
