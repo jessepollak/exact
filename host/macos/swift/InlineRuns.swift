@@ -185,6 +185,7 @@ struct MacInlineRuns: Hashable {
     let width: Float
     let pill: PillStyle?
     let target: UInt32?
+    var hasSymbol = false
   }
   private struct Run: Hashable {
     var length = 0
@@ -316,7 +317,7 @@ struct MacInlineRuns: Hashable {
           if padLeft > 0 || symbolPill != nil {
             let extra = symbolPill == nil ? 0 : Float(max(0, collected[first].font.pointSize.rounded() - 2) + 4)
             collected[first].leadingPads.insert(
-              EdgePad(width: padLeft + extra, pill: pill, target: target), at: 0)
+              EdgePad(width: padLeft + extra, pill: pill, target: target, hasSymbol: symbolPill != nil), at: 0)
           }
           if padRight > 0 {
             collected[last].trailingPads.append(
@@ -350,7 +351,7 @@ struct MacInlineRuns: Hashable {
       let attrs = Self.attributes(for: run, style: style, fallback: fallback, dark: dark)
       for pad in run.leadingPads {
         var padAttrs = Self.spacerAttributes(from: attrs, pad: pad, dark: dark)
-        if let pill = pad.pill, !pill.symbol.isEmpty, pad.width > pill.left {
+        if pad.hasSymbol, let pill = pad.pill {
           let tint = dark ? pill.symbolDark : pill.symbolLight
           padAttrs[Self.symbolKey] = MacInlineSymbol(
             name: pill.symbol, tint: tint, left: CGFloat(pill.left))
