@@ -306,8 +306,11 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
   func layout(on session: SessionView) {
     guard let tbc = tabController else { return }
     var targetBounds = mountParent?.bounds ?? tbc.view.superview?.bounds ?? session.bounds
-    // Tabs inside another view keep the size that the scene gives that view.
-    underKeyboard = tbc.view.superview === session ? keyboardCover(session) : 0
+    // Tabs inside another view keep the size that the scene gives that view, unless it fills the
+    // session and so ends at the keyboard too.
+    let mount = tbc.view.superview
+    let fills = mount === session || mount?.convert(targetBounds, to: session) == session.bounds
+    underKeyboard = fills ? keyboardCover(session) : 0
     targetBounds.size.height += underKeyboard
     if tbc.view.frame != targetBounds {
       tbc.view.frame = targetBounds
