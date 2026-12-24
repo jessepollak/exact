@@ -146,6 +146,8 @@ class SceneTextArea: UITextView, TextInputView {
   func textInputRetireDelegate() { delegate = nil }
 }
 
+@inline(__always) private func textAreaEdited<T>(_: T) {}
+
 extension SessionView: UITextViewDelegate {
   func installTextArea(_ area: SceneTextArea) { area.delegate = self }
   func textView(
@@ -164,6 +166,7 @@ extension SessionView: UITextViewDelegate {
     area.syncPlaceholderVisibility()
     area.caretRevealPending = true
     area.setNeedsLayout()
+    textAreaEdited(area)
     revealInputCaret(area)
     if listensToFieldEdits() { textInputDidEdit(area) }
   }

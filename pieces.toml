@@ -651,6 +651,7 @@ grow = [
   [14, "Emit the development or production APS environment for push registration (LLP 1209.003 D1)."],
   [30, "The iOS development hosts load an app’s gestures, images, SVG and fonts without relinking, and the stamper identifies plans that need a source build."],
   [1, "A full-screen iOS app can count late UIKit updates without drawing over its content and copy the report on demand."],
+  [7, "Standalone iOS apps can colour ranges in a native textarea while preserving the typing style and hiding decorations during composition."],
 ]
 
 [[piece]]
@@ -1475,6 +1476,7 @@ grow = [
   [147, "Apps can distinguish provisional text from a confirmed word on UIKit and get a build-time remedy on hosts without a completion signal."],
   [1, "Headings in a bundled or generic font are drawn on iOS at the weight they are measured with."],
   [28, "Move a docked field and its list with the iOS keyboard, in routed pages and after a focus action, by taking the new layout inside the keyboard's animation (LLP 1172.012 E10)."],
+  [203, "Standalone iOS apps can colour ranges in a native textarea while preserving the typing style and hiding decorations during composition."],
 ]
 
 [[piece]]
@@ -2315,6 +2317,7 @@ grow = [
   [124, "Apps can distinguish provisional text from a confirmed word on UIKit and get a build-time remedy on hosts without a completion signal."],
   [1, "The shipping iOS session builds without warnings: the shared spacing reader is compiled only where something reads it."],
   [44, "Headings in a bundled or generic font are drawn on iOS at the weight they are measured with."],
+  [218, "Standalone iOS apps can colour ranges in a native textarea while preserving the typing style and hiding decorations during composition."],
 ]
 
 [[piece]]

@@ -398,13 +398,14 @@ mod account_tests;
 #[path = "selection_tests.rs"]
 mod tests;
 
-/// UIKit also reads the accent mask and reports marked text.
+/// UIKit also reads the accent mask, reports marked text and paints field decorations.
 pub fn native_hints(plan: &Plan) -> bool {
     shared_native_hints(plan)
         || native_property(plan, &[PropId::InlineSymbol, PropId::InlinePillEdgeColor])
         || marked_input(plan)
         || composition_end(plan)
         || exact_core_link::plan_paints_accent(plan)
+        || exact_core_plan::field_decorations(plan)
 }
 
 pub(crate) fn shortcuts(plan: &Plan) -> bool {

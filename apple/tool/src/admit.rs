@@ -311,6 +311,9 @@ pub fn check_ios_plan(
     }
     if !standalone {
         check(exact_apple_stamp::classify::unlinked_wakelock(plan));
+        check(exact_apple_stamp::classify::unlinked_field_decorations(
+            plan,
+        ));
         check(exact_apple_stamp::classify::unlinked_orientationlock(plan));
     }
     if let Err(message) = audio(plan, &manifest.json, standalone) {
@@ -420,6 +423,11 @@ pub fn check_ios_plan(
         exact_module_schema::local::check_ios_location(&manifest.json, false)
     {
         refusals.push(app_error(None, message, None));
+    }
+    if standalone && !check_links {
+        if let Err(message) = link::check_uikit_decorations(plan) {
+            refusals.push(app_error(Some("prop.decorations".into()), message, None));
+        }
     }
     return_if!(is_origin || !check_links => refusals.is_empty().then_some(omitted).ok_or(refusals));
     let vectors = selection::native(plan, "Svg");
