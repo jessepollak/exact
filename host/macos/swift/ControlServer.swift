@@ -16,6 +16,7 @@ private final class MacControlTrace {
   // `queue`.
   private var height = 0
   private var frames: [(atMs: Double, revision: UInt64, applyMs: Double)] = []
+  private var dropped = 0
   private var failure: String?
   private var closed = false
 
@@ -41,7 +42,10 @@ private final class MacControlTrace {
     if always {
       acquiredSlot = false
     } else {
-      guard pendingSlots.wait(timeout: .now()) == .success else { return nil }
+      guard pendingSlots.wait(timeout: .now()) == .success else {
+        queue.async { [self] in dropped += 1 }
+        return nil
+      }
       acquiredSlot = true
     }
     // Laying out for the capture can commit another revision.
@@ -136,7 +140,7 @@ private final class MacControlTrace {
     }
   }
 
-  private func finishOnQueue() -> (frames: Int, failure: String?) {
+  private func finishOnQueue() -> (frames: Int, dropped: Int, failure: String?) {
     if !closed {
       closed = true
       do {
@@ -145,10 +149,11 @@ private final class MacControlTrace {
         failure = failure ?? "could not close frames.gray: \(error.localizedDescription)"
       }
     }
-    if let failure { return (frames.count, failure) }
+    if let failure { return (frames.count, dropped, failure) }
     let first = frames.first?.atMs ?? 0
     let record: [String: Any] = [
       "width": width, "height": height,
+      "dropped": dropped,
       "startWallMs": first, "times": frames.map { $0.atMs - first },
       "frames": frames.map {
         ["atMs": $0.atMs, "revision": $0.revision, "applyMs": $0.applyMs] as [String: Any]
@@ -160,20 +165,20 @@ private final class MacControlTrace {
     } catch {
       failure = "could not write frames.json: \(error.localizedDescription)"
     }
-    return (frames.count, failure)
+    return (frames.count, dropped, failure)
   }
 
   /// Drains pending frames on `queue`, closes `frames.gray`, publishes `frames.json` only on
   /// success, and invokes `completion` on `queue`.
-  func finish(_ completion: @escaping (Int, String?) -> Void) {
+  func finish(_ completion: @escaping (Int, Int, String?) -> Void) {
     queue.async { [self] in
       let result = finishOnQueue()
-      completion(result.frames, result.failure)
+      completion(result.frames, result.dropped, result.failure)
     }
   }
 
   /// Synchronous drain used only when the host is tearing down.
-  func finishSync() -> (frames: Int, failure: String?) {
+  func finishSync() -> (frames: Int, dropped: Int, failure: String?) {
     queue.sync { finishOnQueue() }
   }
 }
@@ -340,11 +345,11 @@ final class MacControlServer {
       host.revisionCommitted = nil
       self.trace = nil
       _ = trace.capture(host, always: true)
-      trace.finish { frames, failure in
+      trace.finish { frames, dropped, failure in
         if let failure {
           reply(Self.failure(failure))
         } else {
-          reply(["ok": true, "frames": frames, "dir": trace.dir.path])
+          reply(["ok": true, "frames": frames, "dropped": dropped, "dir": trace.dir.path])
         }
       }
       return
@@ -415,6 +420,29 @@ final class MacControlServer {
     }
     func control() -> NSView? { target().flatMap { host.views[$0] } }
     func field() -> UInt32? { testId.flatMap(host.nodeByTestId) }
+    func rectJSON(_ rect: CGRect) -> Message {
+      [
+        "x": Double(rect.origin.x),
+        "y": Double(rect.origin.y),
+        "width": Double(rect.size.width),
+        "height": Double(rect.size.height),
+      ]
+    }
+    func scrollJSON(_ scroll: NSScrollView) -> Message {
+      let clip = scroll.contentView
+      return [
+        "offsetY": Double(clip.bounds.minY + clip.contentInsets.top),
+        "contentHeight": Double(clip.documentRect.height),
+        "viewportHeight": Double(clip.bounds.height),
+      ]
+    }
+    func scrollView(for view: NSView) -> NSScrollView? {
+      if let scroll = view as? NSScrollView { return scroll }
+      if let child = view.subviews.first(where: { $0 is NSScrollView }) as? NSScrollView {
+        return child
+      }
+      return view.enclosingScrollView
+    }
     let op = cmd["op"] as? String ?? ""
     switch op {
     case "ping":
@@ -520,6 +548,46 @@ final class MacControlServer {
       return [
         "ok": true, "revision": revision(), "atMs": macControlNowMs(),
         "lastApplyMs": host.lastApplyMs, "commits": host.commitCount,
+      ]
+    case "resize":
+      guard let width = cmd["width"].flatMap(Self.jsonNumber),
+        let height = cmd["height"].flatMap(Self.jsonNumber),
+        width > 0, height > 0
+      else { return Self.failure("resize width and height must be positive numbers") }
+      guard let window = host.window else { return Self.failure("window not ready") }
+      window.setContentSize(NSSize(width: width, height: height))
+      host.layoutSubtreeIfNeeded()
+      return show(true)
+    case "layout":
+      host.layoutSubtreeIfNeeded()
+      if let rawTestId = cmd["testId"], !(rawTestId is NSNull) {
+        guard let id = target(), let view = host.views[id] else {
+          return Self.failure("unknown testId")
+        }
+        var reply: Message = [
+          "ok": true,
+          "frame": rectJSON(view.convert(view.bounds, to: host)),
+        ]
+        if let scroll = scrollView(for: view) {
+          reply["scroll"] = scrollJSON(scroll)
+        }
+        return reply
+      }
+      let scrollViews: [Message] = host.views
+        .sorted { $0.key < $1.key }
+        .compactMap { id, view in
+          guard let scroll = view as? NSScrollView else { return nil }
+          var entry: Message = [
+            "frame": rectJSON(scroll.convert(scroll.bounds, to: host)),
+            "scroll": scrollJSON(scroll),
+          ]
+          if let name = host.testIds[id] { entry["testId"] = name }
+          return entry
+        }
+      return [
+        "ok": true,
+        "frame": rectJSON(host.bounds),
+        "scrollViews": scrollViews,
       ]
     case "back":
       return show(host.performNavigationBack())

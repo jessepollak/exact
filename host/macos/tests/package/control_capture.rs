@@ -139,6 +139,10 @@ pub(in super::super) fn run() {
         let metrics = r#"{"op":"metrics"}"#;
         let press = r#"{"op":"press","testId":"add"}"#;
         let wheel = r#"{"op":"scroll","testId":"rows","deltaY":40}"#;
+        let layout_rows = r#"{"op":"layout","testId":"rows"}"#;
+        let layout_add = r#"{"op":"layout","testId":"add"}"#;
+        let layout_window = r#"{"op":"layout"}"#;
+        let resize = r#"{"op":"resize","width":520,"height":440}"#;
         let bad_scrolls = [
             r#"{"op":"scroll","testId":"rows","deltaY":"40"}"#,
             r#"{"op":"scroll","testId":"rows","deltaY":true}"#,
@@ -148,6 +152,11 @@ pub(in super::super) fn run() {
             r#"{"op":"scroll","testId":"rows","offset":10,"y":20}"#,
             r#"{"op":"scroll","testId":"rows","offset":10,"deltaY":20}"#,
             r#"{"op":"scroll","testId":"rows","deltaY":20,"y":10}"#,
+            r#"{"op":"resize","width":"520","height":440}"#,
+            r#"{"op":"resize","width":true,"height":440}"#,
+            r#"{"op":"resize","width":0,"height":440}"#,
+            r#"{"op":"resize","width":520,"height":-10}"#,
+            r#"{"op":"layout","testId":"missing"}"#,
         ];
         let watcher = WindowWatcher::start(&watcher_bin);
         let (pid, replies) = super::control_replies_with_args(
@@ -155,13 +164,18 @@ pub(in super::super) fn run() {
             &["--exact-appearance", scheme],
             [
                 &shot("top"),
+                layout_rows,
+                layout_add,
                 wheel,
+                layout_rows,
                 &shot("scrolled"),
                 metrics,
                 &start,
                 press,
                 metrics,
                 stop,
+                resize,
+                layout_window,
                 stop,
                 bad_scrolls[0],
                 bad_scrolls[1],
@@ -171,16 +185,57 @@ pub(in super::super) fn run() {
                 bad_scrolls[5],
                 bad_scrolls[6],
                 bad_scrolls[7],
+                bad_scrolls[8],
+                bad_scrolls[9],
+                bad_scrolls[10],
+                bad_scrolls[11],
+                bad_scrolls[12],
             ],
         );
         let (sampled, visible) = watcher.finish(pid);
-        let [top, _, _, before, _, _, after, stopped, again, bad @ ..] = &replies;
+        let [
+            top,
+            rows_top,
+            add_layout,
+            _,
+            rows_scrolled,
+            _,
+            before,
+            _,
+            _,
+            after,
+            stopped,
+            resized,
+            window_layout,
+            again,
+            bad @ ..,
+        ] = &replies;
         assert!(
-            replies[..8].iter().all(|reply| reply["ok"] == true),
+            replies[..13].iter().all(|reply| reply["ok"] == true),
             "{replies:?}"
         );
         assert_eq!(again["ok"], false);
         assert!(bad.iter().all(|reply| reply["ok"] == false), "{bad:?}");
+        assert_eq!(rows_top["frame"]["width"].as_f64(), Some(300.0), "{rows_top}");
+        assert_eq!(rows_top["frame"]["height"].as_f64(), Some(100.0), "{rows_top}");
+        assert_eq!(rows_top["scroll"]["offsetY"].as_f64(), Some(0.0), "{rows_top}");
+        assert_eq!(rows_top["scroll"]["contentHeight"].as_f64(), Some(600.0), "{rows_top}");
+        assert_eq!(rows_top["scroll"]["viewportHeight"].as_f64(), Some(100.0), "{rows_top}");
+        assert!(
+            rows_scrolled["scroll"]["offsetY"].as_f64() > Some(0.0),
+            "{rows_scrolled}"
+        );
+        assert!(add_layout["frame"]["width"].as_f64() > Some(0.0), "{add_layout}");
+        assert!(add_layout["frame"]["height"].as_f64() > Some(0.0), "{add_layout}");
+        assert!(add_layout.get("scroll").is_none(), "{add_layout}");
+        assert!(resized["revision"].is_u64(), "{resized}");
+        assert_eq!(window_layout["frame"]["width"].as_f64(), Some(520.0), "{window_layout}");
+        assert_eq!(window_layout["frame"]["height"].as_f64(), Some(440.0), "{window_layout}");
+        assert_eq!(
+            window_layout["scrollViews"].as_array().map(Vec::len),
+            Some(1),
+            "{window_layout}"
+        );
         assert!(top["atMs"].as_f64() < after["atMs"].as_f64());
         assert!(after["lastApplyMs"].as_f64() > Some(0.0));
         for key in ["revision", "commits"] {
@@ -198,6 +253,8 @@ pub(in super::super) fn run() {
             frames.len() >= 3 && stopped["frames"] == frames.len(),
             "{record}"
         );
+        assert_eq!(stopped["dropped"], 0, "{stopped}");
+        assert_eq!(record["dropped"], 0, "{record}");
         assert_eq!(frames.last().unwrap()["revision"], after["revision"]);
         let size =
             (record["width"].as_u64().unwrap() * record["height"].as_u64().unwrap()) as usize;
