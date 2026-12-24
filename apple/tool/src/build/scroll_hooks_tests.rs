@@ -554,6 +554,7 @@ final class SessionView: UIView {
   func nodeColour(_ id: UInt32) -> UIColor? { nil }
   func backgroundColour(_ id: UInt32) -> UIColor? { nil }
   func packedColour(_ light: UInt32, _ dark: UInt32) -> UIColor { .clear }
+  func dynamicColor(_ light: UInt32, _ dark: UInt32) -> UIColor { .clear }
   func labelInk(_ row: ExactSceneTextColour?) -> UIColor { .label }
 }
 "#,
