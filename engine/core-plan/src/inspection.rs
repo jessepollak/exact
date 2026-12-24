@@ -1,6 +1,7 @@
 //! Admission of the tables, bindings and nodes selected by a product.
 use super::*;
 use crate::sites::{node_bindings, BindingKey};
+use exact_core_regions::mounted_text::MountedText;
 
 mod resources;
 mod selected;
@@ -840,6 +841,9 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32>(
     };
     let mut horizontal_ports = None;
     let mut glyph_sites = None;
+    let inline_text = core::cell::LazyCell::new(|| {
+        MountedText::subtrees(p, |n| n.node_type == NodeType::Text as u8)
+    });
     let mut offsets = bound_styles.and_then(|s| Some((s.offsets?, s.parse, Default::default())));
     // When the style checks own the index, text-only products retain its destructor.
     let index = (SELECT & COMPONENTS != 0).then(Default::default);
@@ -1306,7 +1310,7 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32>(
                     && links.native.is_some_and(|n| n.selectable_paragraphs)
                     && selection_binding(p, &b)
                     && selectable_text::<SELECT>(p, node_id)
-                    && (is_leaf(i) || sites::inline_text_only(p, node_id))
+                    && (is_leaf(i) || inline_text.subtree(node_id))
                     && sites::native_paragraph(&opt_outs.mounts, node_id, &mut glyph_sites))
             {
                 mark(location, &format!("value.{bname}"), true);

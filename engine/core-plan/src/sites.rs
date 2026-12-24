@@ -2,6 +2,7 @@
 use crate::vocab::{NodeType, PropId, StyleId};
 use alloc::vec::Vec;
 use exact_core::layout_seam::LayoutKind;
+use exact_core_regions::mounted_text::{slot_fills, MountedText};
 use exact_plan::{BindingKind, BindingsRow, EventKind, NodesId, NodesRow, Opcode, Plan, StrId};
 
 pub fn node_bindings<'a>(p: &'a Plan, node: &NodesRow) -> impl Iterator<Item = BindingsRow> + 'a {
@@ -119,47 +120,6 @@ pub(super) fn native_paragraph<const SELECT: u32>(
     true
 }
 
-fn arms_only_text(p: &Plan, mut stack: alloc::vec::Vec<exact_plan::ArmsId>) -> bool {
-    let mut seen = alloc::vec![false; p.arms.len()];
-    while let Some(arm) = stack.pop() {
-        let idx = arm.0 as usize;
-        if seen.get(idx).copied().unwrap_or(true) {
-            continue;
-        }
-        seen[idx] = true;
-        for i in 0..p.nodes.len() {
-            let n = p.node(NodesId(i as u32));
-            if n.arm == Some(arm) && n.parent.is_none() {
-                if n.node_type != NodeType::Text as u8 {
-                    return false;
-                }
-            }
-        }
-        for r in &p.regions {
-            if r.arm == Some(arm) && r.parent.is_none() {
-                stack.extend(r.arms.iter());
-            }
-        }
-        for u in &p.component_uses {
-            if u.arm == Some(arm) && u.parent.is_none() {
-                stack.push(p.component_def(u.def).arm);
-            }
-        }
-        for s in &p.component_slots {
-            if s.arm == Some(arm) && s.parent.is_none() {
-                for f in &p.component_use_frames {
-                    if let Some(fill) = f.slot_arm {
-                        if p.component_use(f.use_id).def == s.def {
-                            stack.push(fill);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    true
-}
-
 /// Record tree-structure gaps and plain-text mounted-child gaps.
 pub(super) fn tree_and_mount_gaps(
     p: &Plan,
@@ -176,122 +136,29 @@ pub(super) fn tree_and_mount_gaps(
         colour_roles,
         &mut record,
     );
+    let text =
+        core::cell::LazyCell::new(|| MountedText::new(p, |n| n.node_type == NodeType::Text as u8));
     for r in &p.regions {
         if let Some(pid) = r.parent {
-            if boxes[pid.0 as usize].is_plain_text() && !arms_only_text(p, r.arms.iter().collect())
-            {
+            if boxes[pid.0 as usize].is_plain_text() && !text.only(r.arms.iter()) {
                 record("regions.container");
             }
         }
     }
     for u in &p.component_uses {
         if let Some(pid) = u.parent {
-            if boxes[pid.0 as usize].is_plain_text()
-                && !arms_only_text(p, alloc::vec![p.component_def(u.def).arm])
-            {
+            if boxes[pid.0 as usize].is_plain_text() && !text.only([p.component_def(u.def).arm]) {
                 record("nodes.parent.non-container");
             }
         }
     }
     for s in &p.component_slots {
         if let Some(pid) = s.parent {
-            if boxes[pid.0 as usize].is_plain_text() {
-                let fills: alloc::vec::Vec<_> = p
-                    .component_use_frames
-                    .iter()
-                    .filter_map(|f| {
-                        f.slot_arm
-                            .filter(|_| p.component_use(f.use_id).def == s.def)
-                    })
-                    .collect();
-                if !arms_only_text(p, fills) {
-                    record("nodes.parent.non-container");
-                }
+            if boxes[pid.0 as usize].is_plain_text() && !text.only(slot_fills(p, s.def)) {
+                record("nodes.parent.non-container");
             }
         }
     }
-}
-
-/// Whether `id` is a valid inline-text paragraph whose entire static and mounted
-/// descendant subtree consists exclusively of `<text>` nodes.
-pub(super) fn inline_text_only(p: &Plan, id: NodesId) -> bool {
-    let mut nodes = alloc::vec![id];
-    let mut seen_nodes = alloc::vec![false; p.nodes.len()];
-    let mut seen_arms = alloc::vec![false; p.arms.len()];
-    let mut arms = alloc::vec::Vec::new();
-    while let Some(cur) = nodes.pop() {
-        let idx = cur.0 as usize;
-        if seen_nodes.get(idx).copied().unwrap_or(true) {
-            continue;
-        }
-        seen_nodes[idx] = true;
-        if p.node(cur).node_type != NodeType::Text as u8 {
-            return false;
-        }
-        for i in 0..p.nodes.len() {
-            let cid = NodesId(i as u32);
-            if p.node(cid).parent == Some(cur) {
-                nodes.push(cid);
-            }
-        }
-        for r in &p.regions {
-            if r.parent == Some(cur) {
-                arms.extend(r.arms.iter());
-            }
-        }
-        for u in &p.component_uses {
-            if u.parent == Some(cur) {
-                arms.push(p.component_def(u.def).arm);
-            }
-        }
-        for s in &p.component_slots {
-            if s.parent == Some(cur) {
-                for f in &p.component_use_frames {
-                    if let Some(fill) = f.slot_arm {
-                        if p.component_use(f.use_id).def == s.def {
-                            arms.push(fill);
-                        }
-                    }
-                }
-            }
-        }
-        while let Some(arm) = arms.pop() {
-            let aidx = arm.0 as usize;
-            if seen_arms.get(aidx).copied().unwrap_or(true) {
-                continue;
-            }
-            seen_arms[aidx] = true;
-            for i in 0..p.nodes.len() {
-                let cid = NodesId(i as u32);
-                let n = p.node(cid);
-                if n.arm == Some(arm) && n.parent.is_none() {
-                    nodes.push(cid);
-                }
-            }
-            for r in &p.regions {
-                if r.arm == Some(arm) && r.parent.is_none() {
-                    arms.extend(r.arms.iter());
-                }
-            }
-            for u in &p.component_uses {
-                if u.arm == Some(arm) && u.parent.is_none() {
-                    arms.push(p.component_def(u.def).arm);
-                }
-            }
-            for s in &p.component_slots {
-                if s.arm == Some(arm) && s.parent.is_none() {
-                    for f in &p.component_use_frames {
-                        if let Some(fill) = f.slot_arm {
-                            if p.component_use(f.use_id).def == s.def {
-                                arms.push(fill);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    true
 }
 
 /// A foreground text filter draws the label's own ink, including its font and colour.

@@ -1,8 +1,9 @@
 //! Document-ordered nodes and regions in the lexical frame that owns them.
 use super::Budget;
+use crate::mounted_text::{slot_fills, MountedText};
 use alloc::rc::Rc;
 use alloc::{boxed::Box, format, string::String, vec, vec::Vec};
-use core::cell::{Cell, OnceCell, RefCell};
+use core::cell::{Cell, LazyCell, OnceCell, RefCell};
 use exact_core::keyed::{
     instances::{Context, Instances, LocalWrites},
     schedule::{Group, Place, Site, Topology},
@@ -519,51 +520,6 @@ fn is_text_container_kind(kind: LayoutKind) -> bool {
     matches!(kind, LayoutKind::Text | LayoutKind::AbsentText)
 }
 
-fn arms_only_text_kinds(
-    p: &Plan,
-    mut stack: Vec<exact_plan::ArmsId>,
-    kind: &impl Fn(&exact_plan::NodesRow) -> Option<LayoutKind>,
-) -> bool {
-    let mut seen = alloc::vec![false; p.arms.len()];
-    while let Some(arm) = stack.pop() {
-        let idx = arm.0 as usize;
-        if seen.get(idx).copied().unwrap_or(true) {
-            continue;
-        }
-        seen[idx] = true;
-        for i in 0..p.nodes.len() {
-            let n = p.node(NodesId(i as u32));
-            if n.arm == Some(arm) && n.parent.is_none() {
-                if !kind(&n).is_some_and(is_text_container_kind) {
-                    return false;
-                }
-            }
-        }
-        for r in &p.regions {
-            if r.arm == Some(arm) && r.parent.is_none() {
-                stack.extend(r.arms.iter());
-            }
-        }
-        for u in &p.component_uses {
-            if u.arm == Some(arm) && u.parent.is_none() {
-                stack.push(p.component_def(u.def).arm);
-            }
-        }
-        for s in &p.component_slots {
-            if s.arm == Some(arm) && s.parent.is_none() {
-                for f in &p.component_use_frames {
-                    if let Some(fill) = f.slot_arm {
-                        if p.component_use(f.use_id).def == s.def {
-                            stack.push(fill);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    true
-}
-
 fn parent_arms(p: &Plan, parent: NodesId, skip: &[bool]) -> Vec<exact_plan::ArmsId> {
     let mut stack = Vec::new();
     for (i, r) in p.regions.iter().enumerate() {
@@ -578,13 +534,7 @@ fn parent_arms(p: &Plan, parent: NodesId, skip: &[bool]) -> Vec<exact_plan::Arms
     }
     for s in &p.component_slots {
         if s.parent == Some(parent) {
-            for f in &p.component_use_frames {
-                if let Some(fill) = f.slot_arm {
-                    if p.component_use(f.use_id).def == s.def {
-                        stack.push(fill);
-                    }
-                }
-            }
+            stack.extend(slot_fills(p, s.def));
         }
     }
     stack
@@ -604,11 +554,11 @@ fn build_topology(
         .map(|id| id.0);
     let root_id = NodesId(span.parent);
     let root = p.node(root_id);
+    let text =
+        LazyCell::new(|| MountedText::new(p, |n| kind(n).is_some_and(is_text_container_kind)));
     let valid_parent = |id: NodesId, row: &exact_plan::NodesRow| match kind(row) {
         Some(k) if k == LayoutKind::Metadata => false,
-        Some(k) if is_text_container_kind(k) => {
-            arms_only_text_kinds(p, parent_arms(p, id, &skip_regions), &kind)
-        }
+        Some(k) if is_text_container_kind(k) => text.only(parent_arms(p, id, &skip_regions)),
         Some(k) => !k.is_leaf(),
         None => false,
     };
@@ -623,9 +573,7 @@ fn build_topology(
             continue;
         };
         let prow = p.node(pid);
-        if kind(&prow).is_some_and(is_text_container_kind)
-            && !arms_only_text_kinds(p, r.arms.iter().collect(), &kind)
-        {
+        if kind(&prow).is_some_and(is_text_container_kind) && !text.only(r.arms.iter()) {
             return Err("regions.container");
         }
     }
