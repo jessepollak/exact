@@ -77,7 +77,7 @@ private final class MacOuterShadowView: SceneIdentifiedView {
 @MainActor final class MacBoxShadowHost {
   private struct Paint: Equatable {
     let wire: String
-    let dark, hidden, flipped: Bool
+    let dark, hidden: Bool
     let size, bounds: CGSize
     let corner: CGFloat
   }
@@ -112,7 +112,7 @@ private final class MacOuterShadowView: SceneIdentifiedView {
     let base = row.map { MacBoxBorder(p: $0, dark: false).maxXRadius } ?? 0
     let paint = Paint(
       wire: wire, dark: host.isDarkAppearance, hidden: view.isHidden,
-      flipped: parent.isFlipped, size: frame.size, bounds: view.bounds.size, corner: base)
+      size: frame.size, bounds: view.bounds.size, corner: base)
     let changed = paint != entry.paint
     let position = (frame.origin, view.alphaValue, layer.zPosition)
     if !changed, let previous = entry.position, previous == position,
@@ -150,13 +150,17 @@ private final class MacOuterShadowView: SceneIdentifiedView {
         shape.fillColor = packedCGColor(rgba | 255)
         shape.shadowColor = shape.fillColor
         shape.shadowOpacity = Float(rgba & 255) / 255
-        shape.shadowOffset = CGSize(width: dx, height: -dy)
         shape.shadowRadius = blur / 2
-        // The inverse path casts into the rounded cutout.
+        // Window and snapshot renderers disagree on the sign of shadowOffset.height, so the path
+        // carries dy. Its opaque fill sits a full width aside, where the bounds clip it.
         let pad = max(blur * 2 + abs(spread) + 16, 32)
+        let aside = bounds.width + 2 * (pad + abs(dx))
+        shape.shadowOffset = CGSize(width: dx + aside, height: 0)
         let path = CGMutablePath()
-        path.addRect(bounds.insetBy(dx: -pad, dy: -pad))
+        path.addRect(
+          bounds.insetBy(dx: -pad - abs(dx), dy: -pad - abs(dy)).offsetBy(dx: -aside, dy: 0))
         let hole = bounds.insetBy(dx: spread, dy: spread)
+          .offsetBy(dx: -aside, dy: view.isFlipped ? dy : -dy)
         if !hole.isEmpty {
           let r = max(0, min(radius - spread, min(hole.width, hole.height) / 2))
           path.addRoundedRect(in: hole, cornerWidth: r, cornerHeight: r)
@@ -192,7 +196,7 @@ private final class MacOuterShadowView: SceneIdentifiedView {
           let corner =
             base > 0 ? min(max(0, base + spread), min(frame.width, frame.height) / 2 + spread) : 0
           carrier.raster = .init(
-            color: rgba, offset: CGSize(width: dx, height: paint.flipped ? dy : -dy),
+            color: rgba, offset: CGSize(width: dx, height: -dy),
             blur: blur, corner: corner, inset: pad - spread, size: target.size)
         }
       }

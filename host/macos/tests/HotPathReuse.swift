@@ -74,7 +74,11 @@ private func checkLiveRecycleAndRetiredSubtreeLeaves() {
   host.shadows.sync(box, 12, snap, host)
   let layers = box.layer!.sublayers!
   precondition(layers.count == 4 && layers.first === face && layers.last === child)
-  precondition(layers[1].shadowOffset.width == -3 && layers[2].shadowOffset.width == 1)
+  func castX(_ layer: CALayer) -> CGFloat {
+    let path = (layer as! CAShapeLayer).path!
+    return layer.shadowOffset.width + path.boundingBox.midX - layer.bounds.midX
+  }
+  precondition(castX(layers[1]) == -3 && castX(layers[2]) == 1)
   let carrier = host.shadows.outerCarriers(for: 12)[0]
   carrier.removeFromSuperview()
   host.shadows.sync(box, 12, snap, host)
@@ -208,7 +212,41 @@ final class ReferenceDrawShadowView: NSView {
   }
 }
 
+@MainActor private func checkShadowDirection() {
+  let frame = NSRect(x: 60, y: 80, width: 80, height: 40)
+  for (inset, flip, flippedTarget) in [
+    (false, true, true), (false, false, true), (true, true, true), (true, false, true),
+    (true, true, false), (true, false, false),
+  ] {
+    let win = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    let host = SessionView(frame: win.contentView!.bounds)
+    host.wantsLayer = true
+    host.flip = flip
+    win.contentView = host
+    let target =
+      flippedTarget ? SceneIdentifiedView(frame: frame, autoresizes: true) : NSView(frame: frame)
+    target.wantsLayer = true
+    host.addSubview(target)
+    let snap = Snapshot()
+    snap.shadows.insert(1)
+    snap.wire = inset ? insetDropWire : outerDropWire
+    let shadowHost = MacBoxShadowHost()
+    shadowHost.sync(target, 1, snap, host)
+    let pixels = captureRGBA(host)
+    let scale = Int(win.backingScaleFactor)
+    let row = pixels.count / (200 * scale)
+    func alpha(_ y: Int) -> UInt8 { pixels[y * scale * row + 100 * scale * 4 + 3] }
+    let (top, bottom) = inset ? (alpha(84), alpha(116)) : (alpha(74), alpha(126))
+    precondition(
+      inset ? top > 200 && bottom < 50 : top < 50 && bottom > 200,
+      "positive y shadow inset \(inset), flipped \(flip) \(flippedTarget): \(top), \(bottom)")
+  }
+}
+
 @MainActor private func checkOuterShadows() {
+  checkShadowDirection()
   func pixels(_ x: CGFloat, _ y: CGFloat) -> Data {
     let image = MacOuterShadowView.Raster(
       color: 20, offset: CGSize(width: x, height: y), blur: 2, corner: 6, inset: 12,
@@ -299,7 +337,9 @@ final class ReferenceDrawShadowView: NSView {
         let refView = ReferenceDrawShadowView(
           frame: NSRect(x: 10, y: 10, width: sz.width + 2 * pad, height: sz.height + 2 * pad),
           color: packedCGColor(rgba),
-          offset: CGSize(width: CGFloat(outerSpec.offsetX), height: CGFloat(outerSpec.offsetY)),
+          offset: CGSize(
+            width: CGFloat(outerSpec.offsetX),
+            height: CGFloat(flip ? -outerSpec.offsetY : outerSpec.offsetY)),
           blur: CGFloat(outerSpec.blur), rect: sRect, corner: clampedCr)
         host.addSubview(refView)
         let ref = captureRGBA(host)
