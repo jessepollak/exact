@@ -92,11 +92,15 @@ struct MacInlineHits {
     return fragments
   }
 
+  @MainActor mutating func fragment(in view: SceneTextView, at local: NSPoint) -> (CGRect, UInt32)? {
+    layout(view).first { $0.0.contains(local) }
+  }
+
   @MainActor mutating func link(in view: SceneTextView, at point: NSPoint) -> SceneLinkTextView? {
     guard view.label?.runs.joined != nil, !view.isHidden, view.frame.contains(point)
     else { return nil }
     let local = view.convert(point, from: view.superview)
-    guard let (_, id) = layout(view).first(where: { $0.0.contains(local) }) else { return nil }
+    guard let (_, id) = fragment(in: view, at: local) else { return nil }
     var stack = view.subviews
     while let child = stack.popLast() {
       if let link = child as? SceneLinkTextView, link.nodeId == id {

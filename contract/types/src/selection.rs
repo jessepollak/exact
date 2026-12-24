@@ -78,6 +78,7 @@ pub fn event_record(attr: &str) -> Option<&'static str> {
         "atompress" => Some("AtomEvent"),
         "keydown" | "key" | "keycapture" | "keyup" => Some("KeyboardEvent"),
         "scroll" => Some("ScrollEvent"),
+        "hover" => Some("HoverEvent"),
         "keyboardgeometrychange" => Some("KeyboardGeometryEvent"),
         // A scroll drag's release, as UIKit's `scrollViewWillEndDragging` gives it (:value`).
         "scrolldragend" => Some("ScrollDragEvent"),
@@ -251,6 +252,16 @@ pub(super) fn declare(shapes: &mut Shapes) {
             ("velocityY".into(), Ty::Number),
             ("targetLeft".into(), target()),
             ("targetTop".into(), target()),
+        ],
+    );
+    shapes.map.insert(
+        "HoverEvent".into(),
+        vec![
+            ("x".into(), Ty::Number),
+            ("y".into(), Ty::Number),
+            ("width".into(), Ty::Number),
+            ("height".into(), Ty::Number),
+            ("pointerType".into(), Ty::String),
         ],
     );
     shapes.map.insert(

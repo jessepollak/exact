@@ -833,7 +833,24 @@ where
                     return Verdict::Dropped;
                 };
                 let entered = kind == NativeEvent::HoverEnter;
-                self.deliver_action(id, event_kind, Some(Value::Bool(entered)), writes)
+                let mut fields = vec![Value::Number(0.); 4];
+                if !value.is_empty() {
+                    let mut parts = value.split_ascii_whitespace();
+                    for (i, field) in fields.iter_mut().enumerate() {
+                        let Some(n) = parts.next().and_then(|s| s.parse::<f64>().ok()) else {
+                            return Verdict::AppRefused;
+                        };
+                        if !n.is_finite() || (i >= 2 && n < 0.) {
+                            return Verdict::AppRefused;
+                        }
+                        *field = Value::Number(n);
+                    }
+                    if parts.next().is_some() {
+                        return Verdict::AppRefused;
+                    }
+                }
+                fields.push(Value::str("mouse"));
+                self.deliver_action_args(id, event_kind, &[Value::Bool(entered), Value::record(fields)], writes)
             }
             NativeEvent::ReorderDrop => self.dispatch_native_reorder_drop(target, value, writes),
             // Only the gesture parser admits the remaining native records.

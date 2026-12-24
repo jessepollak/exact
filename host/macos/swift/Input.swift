@@ -106,7 +106,7 @@ extension SessionView {
     // A list moving under a resting pointer hands hover to its row once it settles.
     if resting, appDefersRestingPointer(hit) { return }
     if let motion { pointerInput.moved(self, motion, hit) }
-    updateHover(hit)
+    updateHover(hit, windowPoint: windowPoint)
     if let cursor = pointerInput.cursor(hit) {
       currentCursor = cursor
     } else if hit == nil {
