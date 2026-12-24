@@ -219,6 +219,16 @@
       ],
       "verify": null,
       "note": "Builds on ios-pages-move-with-keyboard and ios-filling-tab-bar-behind-keyboard; unfiled upstream."
+    },
+    {
+      "id": "mounted-text-index",
+      "title": "Answer text-only mounts from one pass over the plan",
+      "issue": null,
+      "commits": [
+        "af7cddf2a4b05d6b44081aca32ea42ef24cf4cb0"
+      ],
+      "verify": null,
+      "note": "Removes quadratic text-mount scans from admission and region setup; unfiled upstream."
     }
   ]
 }
