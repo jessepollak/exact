@@ -232,10 +232,20 @@ pub(super) fn check_focus(probe: &serde_json::Value, focused: &str, steps: u64, 
     assert_eq!(probe["focused_test_id"], focused, "{probe}");
 }
 
+pub(super) mod control_capture;
+
 pub(super) fn control_replies<const N: usize>(
     executable: &Path,
     requests: [&str; N],
 ) -> [serde_json::Value; N] {
+    control_replies_with_args(executable, &[], requests).1
+}
+
+pub(super) fn control_replies_with_args<const N: usize>(
+    executable: &Path,
+    extra_args: &[&str],
+    requests: [&str; N],
+) -> (u32, [serde_json::Value; N]) {
     use std::io::ErrorKind::{ConnectionRefused, NotFound};
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
@@ -243,10 +253,12 @@ pub(super) fn control_replies<const N: usize>(
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("control");
     let mut child = Command::new(executable)
+        .args(extra_args)
         .args(["--exact-background", "--exact-control-socket"])
         .arg(&socket)
         .spawn()
         .unwrap();
+    let pid = child.id();
     let call = |request: &str| -> std::io::Result<serde_json::Value> {
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut stream = loop {
@@ -281,7 +293,7 @@ pub(super) fn control_replies<const N: usize>(
     assert_eq!(ping["ok"], true);
     assert_eq!(ping["host"], "macos");
     assert_eq!(closed["ok"], true);
-    replies
+    (pid, replies)
 }
 
 #[test]

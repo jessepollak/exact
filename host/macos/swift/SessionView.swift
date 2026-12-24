@@ -459,9 +459,11 @@ final class SessionView: SessionViewBase {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        let applyStarted = CACurrentMediaTime()
+        let applyStarted = controlServerStorage != nil ? CACurrentMediaTime() : nil
         try apply(revision)
-        lastApplyMs = (CACurrentMediaTime() - applyStarted) * 1000
+        if let applyStarted {
+          lastApplyMs = (CACurrentMediaTime() - applyStarted) * 1000
+        }
         let accepted = acknowledgeAppRevision(self, session, &ack)
         if accepted { commitCount &+= 1 }
         geometryObservers.applied(self, revision, accepted)
@@ -807,17 +809,23 @@ final class SessionView: SessionViewBase {
     }
   }
 
-  func captureSnapshotPNG(to url: URL) throws -> Bool {
-    let (rep, worldsCaptured) = try captureSnapshot()
+  func writeSnapshotPNG(_ rep: NSBitmapImageRep, to url: URL) throws {
     guard let png = rep.representation(using: .png, properties: [:]) else {
       throw CocoaError(.fileWriteUnknown)
     }
     try png.write(to: url, options: .atomic)
+  }
+
+  func captureSnapshotPNG(to url: URL) throws -> Bool {
+    let (rep, worldsCaptured, _) = try captureSnapshot()
+    try writeSnapshotPNG(rep, to: url)
     return worldsCaptured
   }
 
   /// Renders the front content in process, so it needs neither a visible window nor an awake display.
-  func captureSnapshot() throws -> (rep: NSBitmapImageRep, worldsCaptured: Bool) {
+  func captureSnapshot() throws -> (
+    rep: NSBitmapImageRep, worldsCaptured: Bool, incompleteMetal: Bool
+  ) {
     let content = routeSheets.front?.contentView ?? self
     content.layoutSubtreeIfNeeded()
     content.displayIfNeeded()
@@ -862,7 +870,8 @@ final class SessionView: SessionViewBase {
       throw CocoaError(.fileWriteUnknown)
     }
     cacheMacDisplay(self, content, rep)
-    return (rep, anyWorldFound && allWorldsCaptured && macWorldSnapshotSupported())
+    let worldsCaptured = anyWorldFound && allWorldsCaptured && macWorldSnapshotSupported()
+    return (rep, worldsCaptured, anyWorldFound && !worldsCaptured)
   }
 
   func nodeByTestId(_ tid: String) -> UInt32? {

@@ -121,6 +121,7 @@ final class MacWorldView: NSView, WorldGamepadHost {
 
   private static let wantsSnapshotCapture =
     ProcessInfo.processInfo.arguments.contains("--exact-snapshot-png")
+    || ProcessInfo.processInfo.arguments.contains("--exact-control-socket")
   private static let isOffscreenBackgroundProbe =
     wantsSnapshotCapture && ProcessInfo.processInfo.arguments.contains("--exact-background")
 

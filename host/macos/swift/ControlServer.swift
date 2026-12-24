@@ -4,10 +4,12 @@ import Foundation
 /// One `trace`: 8-bit luma frames appended to `frames.gray` and described by `frames.json`.
 /// The main thread only renders. Scaling, conversion and writing run on `queue`.
 private final class MacControlTrace {
+  private static let maxPendingFrames = 8
   let dir: URL
   private let width: Int
   private let file: FileHandle
   private let queue = DispatchQueue(label: "exact.macos.control.trace", qos: .userInitiated)
+  private let pendingSlots = DispatchSemaphore(value: maxPendingFrames)
   // Main thread.
   private var capturing = false
   private var lastRevision: UInt64?
@@ -15,6 +17,7 @@ private final class MacControlTrace {
   private var height = 0
   private var frames: [(atMs: Double, revision: UInt64, applyMs: Double)] = []
   private var failure: String?
+  private var closed = false
 
   init(dir: URL, width: Int) throws {
     self.dir = dir
@@ -32,23 +35,60 @@ private final class MacControlTrace {
 
   /// A nested `take()` reports its revision before the outer one does, so a repeat is skipped
   /// unless `always` is set.
-  @MainActor func capture(_ host: SessionView, always: Bool = false) {
-    guard !capturing, always || host.snapshot?.header.revision != lastRevision else { return }
+  @MainActor func capture(_ host: SessionView, always: Bool = false) -> String? {
+    guard !capturing, always || host.snapshot?.header.revision != lastRevision else { return nil }
+    let acquiredSlot: Bool
+    if always {
+      acquiredSlot = false
+    } else {
+      guard pendingSlots.wait(timeout: .now()) == .success else { return nil }
+      acquiredSlot = true
+    }
     // Laying out for the capture can commit another revision.
     capturing = true
-    defer { capturing = false }
-    let image = Result { try host.captureSnapshot().rep }
+    let captured:
+      Result<(rep: NSBitmapImageRep, worldsCaptured: Bool, incompleteMetal: Bool), Error>
+    do {
+      captured = .success(try host.captureSnapshot())
+    } catch {
+      captured = .failure(error)
+    }
+    capturing = false
     let revision = host.snapshot?.header.revision ?? 0
     let frame = (atMs: macControlNowMs(), revision: revision, applyMs: host.lastApplyMs)
     lastRevision = revision
+    let rep: NSBitmapImageRep
+    switch captured {
+    case .success(let snap):
+      if snap.incompleteMetal {
+        if acquiredSlot { pendingSlots.signal() }
+        let message = "incomplete metal capture"
+        recordFailure(message)
+        return message
+      }
+      rep = snap.rep
+    case .failure(let error):
+      if acquiredSlot { pendingSlots.signal() }
+      let message = "could not capture a trace frame: \(error.localizedDescription)"
+      recordFailure(message)
+      return message
+    }
     queue.async { [self] in
-      guard failure == nil else { return }
+      defer { if acquiredSlot { pendingSlots.signal() } }
+      guard failure == nil, !closed else { return }
       do {
-        try autoreleasepool { try file.write(contentsOf: luma(image.get())) }
+        try autoreleasepool { try file.write(contentsOf: luma(rep)) }
         frames.append(frame)
       } catch {
-        failure = "could not capture a trace frame: \(error.localizedDescription)"
+        failure = "could not write frames.gray: \(error.localizedDescription)"
       }
+    }
+    return nil
+  }
+
+  private func recordFailure(_ message: String) {
+    queue.async { [self] in
+      if failure == nil { failure = message }
     }
   }
 
@@ -88,28 +128,53 @@ private final class MacControlTrace {
     return gray
   }
 
-  /// Waits for the frames captured so far.
-  func currentFailure() -> String? { queue.sync { failure } }
+  func discard() {
+    queue.async { [self] in
+      guard !closed else { return }
+      closed = true
+      try? file.close()
+    }
+  }
 
-  func finish() -> (frames: Int, failure: String?) {
-    queue.sync {
-      let first = frames.first?.atMs ?? 0
-      let record: [String: Any] = [
-        "width": width, "height": height,
-        "startWallMs": first, "times": frames.map { $0.atMs - first },
-        "frames": frames.map {
-          ["atMs": $0.atMs, "revision": $0.revision, "applyMs": $0.applyMs] as [String: Any]
-        },
-      ]
+  private func finishOnQueue() -> (frames: Int, failure: String?) {
+    if !closed {
+      closed = true
       do {
         try file.close()
-        try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]).write(
-          to: dir.appendingPathComponent("frames.json"), options: .atomic)
       } catch {
-        failure = failure ?? "could not write frames.json: \(error.localizedDescription)"
+        failure = failure ?? "could not close frames.gray: \(error.localizedDescription)"
       }
-      return (frames.count, failure)
     }
+    if let failure { return (frames.count, failure) }
+    let first = frames.first?.atMs ?? 0
+    let record: [String: Any] = [
+      "width": width, "height": height,
+      "startWallMs": first, "times": frames.map { $0.atMs - first },
+      "frames": frames.map {
+        ["atMs": $0.atMs, "revision": $0.revision, "applyMs": $0.applyMs] as [String: Any]
+      },
+    ]
+    do {
+      try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]).write(
+        to: dir.appendingPathComponent("frames.json"), options: .atomic)
+    } catch {
+      failure = "could not write frames.json: \(error.localizedDescription)"
+    }
+    return (frames.count, failure)
+  }
+
+  /// Drains pending frames on `queue`, closes `frames.gray`, publishes `frames.json` only on
+  /// success, and invokes `completion` on `queue`.
+  func finish(_ completion: @escaping (Int, String?) -> Void) {
+    queue.async { [self] in
+      let result = finishOnQueue()
+      completion(result.frames, result.failure)
+    }
+  }
+
+  /// Synchronous drain used only when the host is tearing down.
+  func finishSync() -> (frames: Int, failure: String?) {
+    queue.sync { finishOnQueue() }
   }
 }
 
@@ -178,10 +243,12 @@ final class MacControlServer {
     acceptSource?.cancel()
     acceptSource = nil
     unlink(socketPath)
-    if let failure = trace?.finish().failure {
-      fputs("exact-macos control server: \(failure)\n", stderr)
+    if let active = trace {
+      trace = nil
+      if let failure = active.finishSync().failure {
+        fputs("exact-macos control server: \(failure)\n", stderr)
+      }
     }
-    trace = nil
   }
 
   private func acceptClient(_ fd: Int32) {
@@ -225,10 +292,13 @@ final class MacControlServer {
       let end = requestBytes.firstIndex(of: 0x0A) ?? requestBytes.endIndex
       let parsed = try? JSONSerialization.jsonObject(with: requestBytes[..<end]) as? Message
       DispatchQueue.main.async { [weak self] in
-        let reply = self?.handleRequest(parsed) ?? Self.failure("host closed")
-        DispatchQueue.global(qos: .userInitiated).async {
-          Self.writeReplyAndClose(clientFd, reply: reply)
+        let respond: (Message) -> Void = { reply in
+          DispatchQueue.global(qos: .userInitiated).async {
+            Self.writeReplyAndClose(clientFd, reply: reply)
+          }
         }
+        guard let self else { return respond(Self.failure("host closed")) }
+        self.handleRequest(parsed, reply: respond)
       }
     }
   }
@@ -255,10 +325,35 @@ final class MacControlServer {
     ["ok": false, "error": reason]
   }
 
+  private static func jsonNumber(_ value: Any) -> Double? {
+    guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+    let number = n.doubleValue
+    return number.isFinite ? number : nil
+  }
+
   @MainActor
-  private func handleRequest(_ request: Message?) -> Message {
-    guard let cmd = request else { return Self.failure("invalid request") }
-    guard let host else { return Self.failure("host closed") }
+  private func handleRequest(_ request: Message?, reply: @escaping (Message) -> Void) {
+    guard let cmd = request else { return reply(Self.failure("invalid request")) }
+    guard let host else { return reply(Self.failure("host closed")) }
+    if (cmd["op"] as? String) == "trace", (cmd["action"] as? String) == "stop" {
+      guard let trace else { return reply(Self.failure("trace not started")) }
+      host.revisionCommitted = nil
+      self.trace = nil
+      _ = trace.capture(host, always: true)
+      trace.finish { frames, failure in
+        if let failure {
+          reply(Self.failure(failure))
+        } else {
+          reply(["ok": true, "frames": frames, "dir": trace.dir.path])
+        }
+      }
+      return
+    }
+    reply(handleSyncRequest(cmd, host: host))
+  }
+
+  @MainActor
+  private func handleSyncRequest(_ cmd: Message, host: SessionView) -> Message {
     func currentURL() -> String { host.session.map { queryAppSessionURL($0) } ?? "/" }
     func show(_ ok: Bool) -> Message {
       let url = currentURL()
@@ -293,31 +388,25 @@ final class MacControlServer {
     func startTrace() -> Message {
       guard trace == nil else { return Self.failure("trace already started") }
       guard let dir = absolute("dir") else { return Self.failure("dir must be an absolute path") }
-      let width = cmd["width"] == nil ? 720 : cmd["width"] as? Int ?? 0
+      let width: Int =
+        cmd["width"].map { Self.jsonNumber($0).flatMap(Int.init(exactly:)) ?? 0 } ?? 720
       guard (1...8192).contains(width) else {
         return Self.failure("width must be an integer from 1 to 8192")
       }
       do {
         let started = try MacControlTrace(dir: dir, width: width)
-        started.capture(host, always: true)
-        if let failure = started.currentFailure() { return Self.failure(failure) }
+        if let failure = started.capture(host, always: true) {
+          started.discard()
+          return Self.failure(failure)
+        }
         trace = started
         host.revisionCommitted = { [weak host, weak started] in
-          if let host { started?.capture(host) }
+          if let host { _ = started?.capture(host) }
         }
         return ["ok": true, "dir": dir.path, "width": width]
       } catch {
         return Self.failure("could not start the trace: \(error.localizedDescription)")
       }
-    }
-    func stopTrace() -> Message {
-      guard let trace else { return Self.failure("trace not started") }
-      host.revisionCommitted = nil
-      self.trace = nil
-      trace.capture(host, always: true)
-      let (frames, failure) = trace.finish()
-      if let failure { return Self.failure(failure) }
-      return ["ok": true, "frames": frames, "dir": trace.dir.path]
     }
     let testId = cmd["testId"] as? String
     func target() -> UInt32? {
@@ -343,12 +432,16 @@ final class MacControlServer {
       return show(host.postScriptText(id, value))
     case "scroll":
       guard let id = target() else { return Self.failure("unknown scroll testId") }
-      if let deltaY = cmd["deltaY"] {
-        guard cmd["offset"] == nil, cmd["y"] == nil else {
-          return Self.failure("scroll takes offset or deltaY, not both")
-        }
+      let rawOffset = cmd["offset"]
+      let rawDeltaY = cmd["deltaY"]
+      let rawY = cmd["y"]
+      let scrollArgCount = [rawOffset != nil, rawDeltaY != nil, rawY != nil].filter { $0 }.count
+      guard scrollArgCount <= 1 else {
+        return Self.failure("scroll takes at most one of offset, deltaY or y")
+      }
+      if let rawDeltaY {
         // As on the web, a positive delta scrolls towards the end. AppKit's sign is the reverse.
-        guard let delta = (deltaY as? NSNumber)?.doubleValue,
+        guard let delta = Self.jsonNumber(rawDeltaY),
           let wheel = Int32(exactly: -delta.rounded()),
           let scroll = host.views[id] as? NSScrollView,
           let event = CGEvent(
@@ -359,8 +452,15 @@ final class MacControlServer {
         scroll.scrollWheel(with: event)
         return show(true)
       }
-      let offset =
-        (cmd["offset"] as? NSNumber)?.doubleValue ?? (cmd["y"] as? NSNumber)?.doubleValue ?? 0
+      let offset: Double
+      if let raw = rawOffset ?? rawY {
+        guard let value = Self.jsonNumber(raw) else {
+          return Self.failure("scroll offset must be a number")
+        }
+        offset = value
+      } else {
+        offset = 0
+      }
       let ok = scriptAppScroll(host, id, offset)
       if ok { _ = scriptAppScrollSettle(host, id) }
       return show(ok)
@@ -404,7 +504,9 @@ final class MacControlServer {
         return Self.failure("path must be an absolute path")
       }
       do {
-        _ = try host.captureSnapshotPNG(to: path)
+        let (rep, _, incompleteMetal) = try host.captureSnapshot()
+        if incompleteMetal { return Self.failure("incomplete metal capture") }
+        try host.writeSnapshotPNG(rep, to: path)
       } catch {
         return Self.failure("could not save the snapshot: \(error.localizedDescription)")
       }
@@ -412,7 +514,6 @@ final class MacControlServer {
     case "trace":
       switch cmd["action"] as? String {
       case "start": return startTrace()
-      case "stop": return stopTrace()
       default: return Self.failure("trace action must be start or stop")
       }
     case "metrics":
