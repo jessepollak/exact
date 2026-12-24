@@ -104,7 +104,13 @@ struct TabKeyboardMain {
       slot.addChild(hidden)
       slot.view.addSubview(hidden.view)
       hidden.view.frame = slot.view.bounds
+      var moves = 0
+      let still = tabs.view.layer.observe(\.bounds) { _, _ in moves += 1 }
       settle(floor - 300)
+      settle(nil)
+      settle(floor - 300)
+      still.invalidate()
+      expect(CGFloat(moves), 0, "times the keyboard resized the tabs")
       expect(bottom(of: tabs.tabBar), bar, "behind the keyboard the bar ends at")
       expect(bottom(of: page), floor - 300, "above the keyboard the page ends at")
       expect(content(), floor - 300, "above the keyboard the content ends at")
@@ -146,6 +152,27 @@ struct TabKeyboardMain {
       expect(bottom(of: tabs.tabBar), bar, "behind the toolbar the bar ends at")
       if !cover { expect(content(), min(clear, toolbar), "above the toolbar the content ends at") }
       settle(floor - 300)
+      if fills {
+        // The scene resizes the mount after the session, in the same animation.
+        mount.autoresizingMask = []
+        var early = 0
+        let watch = tabs.view.layer.observe(\.bounds) { _, _ in early += 1 }
+        for top in [nil, floor - 300] as [CGFloat?] {
+          UIView.animate(withDuration: 0.1) {
+            keyboardTop = top
+            session.frame = rest
+            if let top { session.frame.size.height = top - rest.minY }
+            session.layoutTabBarHost()
+            expect(nav.view.frame.height, session.bounds.height, "before the mount the page is")
+            mount.frame = session.bounds
+            session.layoutTabBarHost()
+            expect(nav.view.frame.height, session.bounds.height, "after the mount the page is")
+          }
+        }
+        watch.invalidate()
+        expect(CGFloat(early), 0, "times a late mount resized the tabs")
+        mount.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      }
       settle(nil)
       expect(bottom(of: tabs.tabBar), bar, "after dismissal the bar ends at")
       expect(bottom(of: page), pageEnd, "after dismissal the page ends at")

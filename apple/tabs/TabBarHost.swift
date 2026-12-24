@@ -56,6 +56,7 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
   private var appliedMinimize: UInt32 = 0
   private weak var mountParent: UIView?
   private var underKeyboard: CGFloat = 0
+  private var filledBounds: CGRect?
   private var barNode: UInt32 = 0
   private var outletNode: UInt32 = 0
   private var currentItems: [ItemSpec] = []
@@ -200,6 +201,8 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
       // UIKit copies tab identifiers to its buttons when the controller first appears.
       syncTabs(tbc: tbc, items: items, structureChanged: structureChanged, on: session)
       selectTab(tbc: tbc, index: selectedTabIndex)
+      // `layout` sizes these tabs. Resizing with the session too would animate the bar away and back.
+      tbc.view.autoresizingMask = []
       tabController = tbc
       ensureTabController(tbc: tbc, outlet: bar.outlet, on: session)
     }
@@ -309,7 +312,13 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
     // Tabs inside another view keep the size that the scene gives that view, unless it fills the
     // session and so ends at the keyboard too.
     let mount = tbc.view.superview
-    let fills = mount === session || mount?.convert(targetBounds, to: session) == session.bounds
+    // The keyboard resizes the session before the scene resizes that view. Use the session's height
+    // in between, so the page moves with the keyboard and the bar stays in place.
+    let lags = UIView.inheritedAnimationDuration > 0 && targetBounds == filledBounds
+    let fills =
+      mount === session || lags || mount?.convert(targetBounds, to: session) == session.bounds
+    filledBounds = fills ? targetBounds : nil
+    if lags { targetBounds.size.height = session.bounds.height }
     underKeyboard = fills ? keyboardCover(session) : 0
     targetBounds.size.height += underKeyboard
     if tbc.view.frame != targetBounds {
@@ -474,6 +483,7 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
     menuPressHeld = false
     mountParent = nil
     underKeyboard = 0
+    filledBounds = nil
     slotControllers.removeAll()
     selectedTabIndex = 0
     currentItems.removeAll()
