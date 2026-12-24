@@ -84,15 +84,25 @@ extension SessionView {
     let word = (text.string as NSString).range(of: "chip")
     check(stripInlineSpacers(text.attributedSubstring(from: word)) == "chip", "copy without spacer")
     check(stripInlineSpacers(text.attributedSubstring(from: NSRange(location: 0, length: NSMaxRange(word)))) == "chip", "copy with spacer")
-    let label = TypographyLabel()
-    label.numberOfLines = 1
-    label.lineBreakMode = .byTruncatingTail
-    label.attributedText = text
-    label.frame = CGRect(x: 0, y: 0, width: 58, height: 24)
-    label.overrideUserInterfaceStyle = .light
-    check(bands(paint(label), 0).count == 1, "one symbol on a truncated light chip")
-    label.overrideUserInterfaceStyle = .dark
-    check(bands(paint(label), 0).isEmpty, "symbol tint updates for dark traits")
+    let frame = CGRect(x: 0, y: 0, width: 58, height: 24)
+    let window = UIWindow(frame: frame)
+    for tracked in [false, true] {
+      let label = TypographyLabel(frame: frame)
+      label.numberOfLines = 1
+      label.lineBreakMode = .byTruncatingTail
+      if tracked { text.addAttribute(.kern, value: 0.25, range: word) }
+      label.attributedText = text
+      window.addSubview(label)
+      check(label.projectsText == tracked, "light/dark covers both label draw paths")
+      label.overrideUserInterfaceStyle = .light
+      if #available(iOS 17, *) { label.updateTraitsIfNeeded() }
+      check(bands(paint(label), 0).count == 1, "one symbol on a truncated light chip")
+      label.overrideUserInterfaceStyle = .dark
+      if #available(iOS 17, *) { label.updateTraitsIfNeeded() }
+      check(label.traitCollection.userInterfaceStyle == .dark, "label has dark traits")
+      check(bands(paint(label), 0).isEmpty, "symbol tint updates for dark traits (tracked: (tracked))")
+      label.removeFromSuperview()
+    }
   }
 
   static func main() {

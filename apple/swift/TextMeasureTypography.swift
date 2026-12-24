@@ -329,11 +329,11 @@ private func drawInlinePills(
 }
 
 @MainActor
-func drawInlinePills(_ label: UILabel, in content: CGRect) {
+func drawInlinePills(_ label: UILabel, in content: CGRect, traits: UITraitCollection) {
   guard let attr = label.attributedText else { return }
   drawInlinePills(
     attr, in: content, lines: label.numberOfLines, mode: label.lineBreakMode,
-    traits: label.traitCollection,
+    traits: traits,
     dy: label.textRect(forBounds: content, limitedToNumberOfLines: label.numberOfLines).minY)
 }
 

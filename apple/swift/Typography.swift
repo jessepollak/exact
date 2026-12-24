@@ -144,6 +144,10 @@ private struct TextInsets: Equatable {
 
 class PlainTypographyLabel: UILabel {
   fileprivate var applied: ((ObjectIdentifier, TypographyAttrKey, UInt32), String)?
+  override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+    super.traitCollectionDidChange(previous)
+    if traitCollection.hasDifferentColorAppearance(comparedTo: previous) { setNeedsDisplay() }
+  }
   var textContentBounds: CGRect { bounds }
   func selectionBounds(for display: UILabel) -> CGRect {
     var content = textContentBounds
@@ -162,7 +166,7 @@ class PlainTypographyLabel: UILabel {
       context.translateBy(x: 0, y: offset)
     }
     defer { context?.restoreGState() }
-    drawInlinePills(projected ?? self, in: content)
+    drawInlinePills(projected ?? self, in: content, traits: traitCollection)
     if let projected {
       projected.drawText(in: content)
     } else {
@@ -377,7 +381,7 @@ func markdownText(
 private func inlineParagraph(
   _: some UIView, _: UInt32, _: UILabel?, _: CGFloat?, _: NSWritingDirection, _: Bool, _: UInt32
 ) -> NSAttributedString? { nil }
-private func drawInlinePills(_: some UIView, in _: CGRect) {}
+private func drawInlinePills(_: some UIView, in _: CGRect, traits _: UITraitCollection) {}
 func paragraphSettings(_ clamp: UInt32, _ overflow: UInt32, _ whitespace: UInt32) -> (
   Int, NSLineBreakMode
 ) {

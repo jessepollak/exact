@@ -58,6 +58,11 @@ import UIKit
   }
 
   #if TYPOGRAPHY
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      if traitCollection.hasDifferentColorAppearance(comparedTo: previous) { setNeedsDisplay() }
+    }
+
     override func draw(_ rect: CGRect) {
       drawInlinePills(self, in: bounds)
       super.draw(rect)
