@@ -1192,6 +1192,20 @@ extension SessionView {
     defer { joinsLayout = previous }
     return body()
   }
+  /// UIKit and Core Animation raise when a parent is added below its own descendant.
+  private func refusesCycle(
+    _ id: UInt32, _ view: UIView?, _ layer: CALayer, in target: UIView
+  ) -> Bool {
+    if layer.superlayer === target.layer, view == nil || view?.superview === target { return false }
+    var above: CALayer? = target.layer
+    while let at = above, at !== layer { above = at.superlayer }
+    guard above != nil || view.map(target.isDescendant(of:)) == true else { return false }
+    let name = { (view: UIView?) in view.map { "\(type(of: $0))#\($0.tag)" } ?? "none" }
+    NSLog(
+      "Exact mount refused a cycle: node=%u child=%@ target=%@ superview=%@", id,
+      view == nil ? "\(type(of: layer))" : name(view), name(target), name(view?.superview))
+    return true
+  }
   func mount(_ id: UInt32, ordering: Bool = true, framing: Bool = true) {
     var (lv, ll) = ([ObjectIdentifier: UIView](), [ObjectIdentifier: CALayer]())
     _ = mount(
@@ -1229,6 +1243,15 @@ extension SessionView {
         return target
       }
       if mountTabBarAccessoryHook(self, id, object, frame, framing) { return target }
+      // Frame the carried subtree, but let the inspector return it once
+      // UIKit has attached the destination page to the window.
+      #if NAVIGATION
+        let held = object.superview === self && modals.holdsEditor(object, under: target)
+      #else
+        let held = false
+      #endif
+      // A refused view keeps its old parent, so the new parent's frame does not apply to it.
+      if !held && refusesCycle(id, object, object.layer, in: target) { return nil }
       let instantFrame = foldInstantFrame(self, id, object, target)
       if object.superview !== target { joinsLayout = false }
       // Insertion can call the native child's didMoveToWindow synchronously.
@@ -1240,13 +1263,6 @@ extension SessionView {
           placed = frameNewNativeView(self, object, frame)
         }
       }
-      // Frame the carried subtree, but let the inspector return it once
-      // UIKit has attached the destination page to the window.
-      #if NAVIGATION
-        let held = object.superview === self && modals.holdsEditor(object, under: target)
-      #else
-        let held = false
-      #endif
       if !held && ordering && !tail && !fixedTextRoot(self) {
         let (prev, prevL) = (previousView(lastView[key], in: target), lastLayer[key])
         let keeps = object.superview === target && orderIndex != nil ? keeping(target) : []
@@ -1316,7 +1332,7 @@ extension SessionView {
       if object is UIScrollView { locateScrollInset(id, under: target) }
     }
     #if APPEARANCE
-      if let layer = layers[id], !groupedPaint(self, id) {
+      if let layer = layers[id], !groupedPaint(self, id), !refusesCycle(id, nil, layer, in: target) {
         if layer.superlayer !== target.layer { joinsLayout = false }
         stackLayer(
           layer, for: view, in: target, ordering: ordering, tail: tail,
