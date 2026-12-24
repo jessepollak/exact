@@ -183,7 +183,8 @@
         "fb09cf7105194cf2a3a01051a22dda776bf43163",
         "d74582a06b1a98a75c0206a3134e9425f480a100",
         "24fffea5f7ee3bc3e8ced0c017e850de3690553d",
-        "4ff8f96269dce3f1bc1fd1b849b8f6c89a0b1584"
+        "4ff8f96269dce3f1bc1fd1b849b8f6c89a0b1584",
+        "c28848d5bdca860204e58d89cd1c1bb52e55a82c"
       ],
       "verify": null,
       "note": "Adds native inline symbols and pill edges, and an optional hover rectangle; unfiled upstream."
