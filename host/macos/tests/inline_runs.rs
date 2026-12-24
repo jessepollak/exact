@@ -11,6 +11,7 @@ fn macos_appkit_inline_runs_pills_and_pressable_spans() {
         include_str!("../swift/Text.swift"),
         include_str!("../swift/InlineRuns.swift"),
         include_str!("../swift/InlineLinks.swift"),
+        include_str!("../swift/InlineToolTips.swift"),
         include_str!("../../../apple/selection/ParagraphStorage.swift"),
         include_str!("../swift/SelectableParagraph.swift"),
         include_str!("InlineRunsParity.swift"),

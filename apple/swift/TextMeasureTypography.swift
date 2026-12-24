@@ -204,6 +204,49 @@ func stripInlineSpacers(_ source: NSAttributedString) -> String {
   return out
 }
 
+// The pill's glyphs on one line, without the spaces that hang at a wrap, and its vertical edges.
+private func inlinePillLine(
+  _ pill: InlinePill, _ layout: NSLayoutManager, _ text: NSAttributedString, _ range: NSRange,
+  _ glyphs: NSRange, _ line: CGRect, _ lineGlyphs: NSRange, truncates: Bool
+) -> (NSRange, CGFloat, CGFloat)? {
+  var run = NSIntersectionRange(glyphs, lineGlyphs)
+  // A tail ellipsis belongs to none of the runs it hides.
+  if truncates && lineGlyphs.length > 0 {
+    let hidden = layout.truncatedGlyphRange(inLineFragmentForGlyphAt: lineGlyphs.location)
+    if hidden.location != NSNotFound {
+      run = NSIntersectionRange(run, NSRange(location: 0, length: hidden.location))
+    }
+  }
+  if NSMaxRange(run) == NSMaxRange(lineGlyphs) {
+    let string = text.string as NSString
+    while run.length > 0,
+      [9, 10, 13, 32, 0x2028, 0x2029].contains(
+        string.character(at: layout.characterIndexForGlyph(at: NSMaxRange(run) - 1)))
+    {
+      run.length -= 1
+    }
+  }
+  guard run.length > 0 else { return nil }
+  var (top, bottom) = (CGFloat.infinity, -CGFloat.infinity)
+  let characters = NSIntersectionRange(
+    range, layout.characterRange(forGlyphRange: run, actualGlyphRange: nil))
+  text.enumerateAttribute(.font, in: characters) { value, range, _ in
+    guard let font = value as? UIFont else { return }
+    let glyph = max(run.location, layout.glyphIndexForCharacter(at: range.location))
+    let baseline = line.minY + layout.location(forGlyphAt: glyph).y
+    top = min(top, baseline - font.ascender)
+    bottom = max(bottom, baseline - font.descender)
+  }
+  guard top < bottom else { return nil }
+  // Vertical padding stops short of the line's edges, so pills on consecutive
+  // lines stay apart. The glyph box itself is never cut.
+  let inset = min(1, max(0, (line.height - (bottom - top)) / 2))
+  return (
+    run, min(top, max(top - pill.top, line.minY + inset)),
+    max(bottom, min(bottom + pill.bottom, line.maxY - inset))
+  )
+}
+
 @MainActor
 private func drawInlinePills(
   _ attr: NSAttributedString, in content: CGRect, lines: Int, mode: NSLineBreakMode,
@@ -229,15 +272,22 @@ private func drawInlinePills(
     let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
     guard glyphs.length > 0 else { return }
     pill.color.resolvedColor(with: traits).setFill()
-    layout.enumerateEnclosingRects(
-      forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
-      in: box
-    ) { rect, _ in
-      let r = rect.offsetBy(dx: content.minX, dy: y0).inset(
-        by: UIEdgeInsets(top: -pill.top, left: 0, bottom: -pill.bottom, right: 0))
-      if r.width > 0 && r.height > 0 {
-        UIBezierPath(roundedRect: r, cornerRadius: min(pill.radius, min(r.width, r.height) / 2))
-          .fill()
+    layout.enumerateLineFragments(forGlyphRange: glyphs) { line, _, _, lineGlyphs, _ in
+      guard
+        let (run, top, bottom) = inlinePillLine(
+          pill, layout, attr, range, glyphs, line, lineGlyphs,
+          truncates: mode == .byTruncatingTail)
+      else { return }
+      layout.enumerateEnclosingRects(
+        forGlyphRange: run, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+        in: box
+      ) { rect, _ in
+        let r = CGRect(
+          x: content.minX + rect.minX, y: y0 + top, width: rect.width, height: bottom - top)
+        if r.width > 0 && r.height > 0 {
+          UIBezierPath(roundedRect: r, cornerRadius: min(pill.radius, min(r.width, r.height) / 2))
+            .fill()
+        }
       }
     }
   }

@@ -185,6 +185,7 @@ struct MacUpdateFonts {
     _ extra: ExactSceneTextStyle?
   ) -> NSFont {
     let size = CGFloat(row?.size ?? 14)
+    if row?.family == 1 { return .monospacedSystemFont(ofSize: size, weight: .regular) }
     return (row?.weight ?? 400) >= 600
       ? NSFont.systemFont(ofSize: size, weight: .semibold) : NSFont.systemFont(ofSize: size)
   }
@@ -264,6 +265,201 @@ private func renderView(_ view: NSView) -> CGImage {
   view.displayIgnoringOpacity(view.bounds, in: NSGraphicsContext.current!)
   NSGraphicsContext.restoreGraphicsState()
   return rep.cgImage!
+}
+
+// Prose at 14/22 around one 13-point monospace pill with 4-point padding at each side.
+@MainActor private func checkCodePills(_ host: SessionView) {
+  let snap = Snapshot()
+  snap.nodes[1] = ExactSceneNode(node: 1)
+  snap.childrenMap[1] = [2, 3, 4]
+  for id in 2...4 as ClosedRange<UInt32> { snap.nodes[id] = ExactSceneNode(node: id) }
+  snap.textStyles[3] = ExactSceneTextStyle(size: 13, family: 1)
+  snap.textRows[1] = ExactSceneText(selectable: 1)
+  var paint = ExactScenePaint()
+  paint.background_light = 0xFF00_00FF
+  paint.background_dark = 0xFF00_00FF
+  paint.top_left_x = 4
+  snap.paints[3] = paint
+  let mono = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+  let prose = NSFont.systemFont(ofSize: 14)
+  func width(_ text: String, _ font: NSFont) -> CGFloat {
+    (text as NSString).size(withAttributes: [.font: font]).width
+  }
+  var fonts = MacUpdateFonts()
+  func rects(
+    _ before: String, _ code: String, _ after: String, width: CGFloat, vertical: CGFloat = 0,
+    alignment: NSTextAlignment = .left, clamp: Int = 0
+  ) -> [CGRect] {
+    (snap.texts[2], snap.texts[3], snap.texts[4]) = (before, code, after)
+    snap.insetsMap[3] = NSEdgeInsets(top: vertical, left: 4, bottom: vertical, right: 4)
+    let view = SceneTextView(frame: NSRect(x: 0, y: 0, width: width, height: 120))
+    host.addSubview(view)
+    defer { view.removeFromSuperview() }
+    view.configure(
+      text: "", font: prose, lightInk: 0x0000_00FF, darkInk: 0x0000_00FF, hasInk: true,
+      alignment: alignment, decoration: 0, spacing: 0, lineHeight: 22, clamp: clamp,
+      ellipsis: clamp > 0, whitespace: 0, runs: MacInlineRuns(host, snap, 1, "", &fonts))
+    MacParagraph.configure(host, view, snap, 1, true, false)
+    let reader = MacParagraph.reader(view)!
+    return macParagraphPillRects(reader, in: reader.bounds).map(\.rect)
+  }
+  func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) <= 0.5 }
+
+  let single = rects("a (", "foo", ") b", width: 300)
+  precondition(single.count == 1)
+  precondition(
+    near(single[0].minX, width("a (", prose))
+      && near(single[0].width, width("foo", mono) + 8),
+    "pill overlaps a parenthesis or has uneven padding: \(single)")
+  precondition(
+    near(single[0].height, mono.ascender - mono.descender),
+    "pill fills the line instead of the font's box: \(single)")
+
+  for vertical in [0, 4] as [CGFloat] {
+    let wrapped = rects("see ", "alpha beta gamma delta", " end", width: 100, vertical: vertical)
+    precondition(wrapped.count == 3, "\(wrapped)")
+    for (upper, lower) in zip(wrapped, wrapped.dropFirst()) {
+      precondition(
+        upper.maxY + (vertical == 0 ? 2 : 1) <= lower.minY, "pills touch: \(wrapped)")
+    }
+    precondition(
+      near(wrapped[0].maxX, width("see ", prose) + 4 + width("alpha", mono))
+        && near(wrapped[1].maxX, width("beta gamma", mono))
+        && near(wrapped[2].maxX, width("delta", mono) + 4),
+      "pill covers the space at a wrap: \(wrapped)")
+  }
+
+  let centered = rects(
+    "see ", "alpha beta gamma delta", " end", width: 100, alignment: .center)
+  let firstLine = width("see ", prose) + 4 + width("alpha", mono)
+  precondition(
+    centered.count == 3
+      && near(centered[0].minX, (100 - firstLine) / 2 + width("see ", prose)),
+    "pill ignores the line's alignment: \(centered)")
+
+  let clamped = rects("see ", "alpha beta gamma delta", " end", width: 100, clamp: 1)
+  precondition(
+    clamped.count == 1 && abs(clamped[0].minX - width("see ", prose)) <= 1.5
+      && clamped[0].maxX > 80 && clamped[0].maxX < 96,
+    "clamped pill must stay between the prose and the ellipsis: \(clamped)")
+
+  // Non-selectable CoreText pills clamp vertical padding to their line box.
+  (snap.texts[2], snap.texts[3], snap.texts[4]) = ("see ", "alpha beta gamma delta", " end")
+  snap.insetsMap[3] = NSEdgeInsets(top: 8, left: 4, bottom: 8, right: 4)
+  let plainView = SceneTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 80))
+  plainView.appearance = NSAppearance(named: .aqua)
+  host.addSubview(plainView)
+  defer { plainView.removeFromSuperview() }
+  plainView.configure(
+    text: "", font: prose, lightInk: 0x0000_00FF, darkInk: 0x0000_00FF, hasInk: true,
+    alignment: .left, decoration: 0, spacing: 0, lineHeight: 22, clamp: 0,
+    ellipsis: false, whitespace: 0, runs: MacInlineRuns(host, snap, 1, "", &fonts))
+  plainView.updateLayer(allowDefer: false)
+  let img = plainView.layer!.contents as! CGImage
+  let pxScale = max(1, img.width / 100)
+  func rowHasRed(_ y: Int) -> Bool {
+    (0..<img.width).contains {
+      let p = rgbaPixel(in: img, x: $0, y: y)
+      return p.r > 200 && p.g < 50 && p.b < 50 && p.a > 200
+    }
+  }
+  precondition(
+    rowHasRed(11 * pxScale) && rowHasRed(33 * pxScale),
+    "non-selectable wrapped pills must paint on both lines")
+  precondition(
+    !rowHasRed(22 * pxScale),
+    "non-selectable pill vertical padding overflowed its line box into the next line")
+}
+
+@MainActor private func checkInlineToolTips(_ host: SessionView) {
+  let snap = Snapshot()
+  snap.nodes[1] = ExactSceneNode(node: 1)
+  snap.childrenMap[1] = [2, 3]
+  snap.nodes[2] = ExactSceneNode(node: 2)
+  snap.texts[2] = "See "
+  snap.nodes[3] = ExactSceneNode(node: 3, flags: SceneFlag.pressable)
+  snap.roles[3] = .link
+  snap.texts[3] = "docs"
+  var fonts = MacUpdateFonts()
+  let view = SceneTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 40))
+  host.addSubview(view)
+  func configure(
+    alignment: NSTextAlignment = .left, clamp: Int = 0, ellipsis: Bool = false
+  ) {
+    view.configure(
+      text: "", font: .systemFont(ofSize: 14), lightInk: 0x0000_00FF, darkInk: 0x0000_00FF,
+      hasInk: true, alignment: alignment, decoration: 0, spacing: 0, lineHeight: nil,
+      clamp: clamp, ellipsis: ellipsis, whitespace: 0,
+      runs: MacInlineRuns(host, snap, 1, "", &fonts))
+    host.layoutSubtreeIfNeeded()
+  }
+  func tip(_ point: NSPoint) -> String? {
+    (view.inlineHits.toolTips as? MacInlineToolTips)?.text(at: point)
+  }
+  func middle() -> NSPoint {
+    let rect = view.inlineHits.layout(view).first { $0.1 == 3 }!.0
+    return NSPoint(x: rect.midX, y: rect.midY)
+  }
+  configure()
+  let untitled = view.trackingAreas.count
+  let link = SceneLinkTextView(nodeId: 3, frame: .zero)
+  link.toolTip = "Open the docs"
+  view.addSubview(link)
+  host.layoutSubtreeIfNeeded()
+  precondition(tip(middle()) == "Open the docs", "inline link has no tooltip")
+  precondition(tip(NSPoint(x: 2, y: middle().y)) == nil, "tooltip covers the prose")
+  precondition(view.trackingAreas.count == untitled + 1, "AppKit has no tooltip area")
+
+  // Text, title and appearance changes replace the area instead of adding another.
+  let before = middle()
+  snap.texts[2] = "Before you start, see "
+  configure()
+  precondition(middle().x > before.x + 40)
+  precondition(tip(middle()) == "Open the docs" && tip(before) == nil, "tooltip did not move")
+  link.toolTip = "Read the guide"
+  host.layoutSubtreeIfNeeded()
+  precondition(tip(middle()) == "Read the guide", "tooltip kept its old title")
+  view.appearance = NSAppearance(named: .darkAqua)
+  host.layoutSubtreeIfNeeded()
+  precondition(tip(middle()) == "Read the guide", "appearance change dropped the tooltip")
+  precondition(view.trackingAreas.count == untitled + 1, "stale tooltip area")
+
+  // Truncated right-aligned paragraphs align the tooltip to the truncated line and skip the ellipsis.
+  snap.nodes[4] = ExactSceneNode(node: 4)
+  snap.childrenMap[1] = [2, 3, 4]
+  (snap.texts[2], snap.texts[3], snap.texts[4]) = ("See ", "docs", " and more words that overflow")
+  view.frame = NSRect(x: 0, y: 0, width: 120, height: 24)
+  configure(alignment: .right, clamp: 1, ellipsis: true)
+  let truncRect = view.inlineHits.layout(view).first { $0.1 == 3 }!.0
+  precondition(
+    truncRect.minX < 45 && truncRect.maxX < 80,
+    "right-aligned truncated link kept untruncated x: \(truncRect)")
+  precondition(
+    tip(NSPoint(x: truncRect.midX, y: truncRect.midY)) == "Read the guide"
+      && tip(NSPoint(x: 115, y: truncRect.midY)) == nil,
+    "tooltip must match truncated right-aligned link and skip ellipsis")
+
+  // A link partially or fully hidden by the ellipsis never registers a tooltip over the ellipsis.
+  view.frame = NSRect(x: 0, y: 0, width: 55, height: 24)
+  configure(alignment: .right, clamp: 1, ellipsis: true)
+  let partialRect = view.inlineHits.layout(view).first { $0.1 == 3 }!.0
+  precondition(
+    partialRect.maxX < 48
+      && tip(NSPoint(x: partialRect.midX, y: partialRect.midY)) == "Read the guide"
+      && tip(NSPoint(x: 52, y: partialRect.midY)) == nil,
+    "partially truncated link registered tooltip over ellipsis: \(partialRect)")
+  view.frame = NSRect(x: 0, y: 0, width: 32, height: 24)
+  configure(alignment: .right, clamp: 1, ellipsis: true)
+  precondition(
+    view.inlineHits.layout(view).first { $0.1 == 3 } == nil && tip(NSPoint(x: 28, y: 10)) == nil,
+    "fully truncated link must not register a tooltip over the ellipsis")
+
+  link.removeFromSuperview()
+  view.resetForRecycle()
+  precondition(
+    view.inlineHits.toolTips == nil && view.trackingAreas.count == untitled,
+    "recycled paragraph kept a tooltip area")
+  view.removeFromSuperview()
 }
 
 private func measureRuns(_ runs: [(String, Float)]) -> ExactSceneMetrics {
@@ -703,6 +899,9 @@ MainActor.assumeIsolated {
       plainRows == pillRows && plainRows.minY <= plainRows.maxY,
       "inline pill baseline jump vs singleLineFit: plain=\(plainRows) pill=\(pillRows)")
   }
+
+  checkCodePills(host)
+  checkInlineToolTips(host)
 
   print("INLINE_RUNS_PARITY_OK")
 }

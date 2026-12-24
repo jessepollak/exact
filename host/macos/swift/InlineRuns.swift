@@ -356,37 +356,30 @@ struct MacInlineRuns: Hashable {
     return attrs
   }
 
-  func drawPills(_ line: CTLine, origin: CGPoint, baseline: CGFloat, in ctx: CGContext) {
+  func drawPills(
+    _ line: CTLine, origin: CGPoint, baseline: CGFloat, lineHeight: CGFloat?, in ctx: CGContext
+  ) {
     guard hasPills else { return }
-    drawMacInlinePills(line, origin: origin, baseline: baseline, in: ctx)
+    let metrics = macLineMetrics(line, lineHeight)
+    let lineTop = baseline + metrics.baseline
+    drawMacInlinePills(
+      line, origin: origin, baseline: baseline, lineBottom: lineTop - metrics.height,
+      lineTop: lineTop, in: ctx)
   }
 
   func drawTruncated(
     _ tail: NSAttributedString, first: NSRange, in drawRect: CGRect, alignment: NSTextAlignment,
-    baseline: CGFloat, in ctx: CGContext
+    baseline: CGFloat, line: CTLine, lineHeight: CGFloat?, in ctx: CGContext
   ) -> Bool {
     guard hasPills else { return false }
-    var sliceLen = first.length
-    let ns = tail.string as NSString
-    while sliceLen > 0 {
-      let ch = ns.character(at: sliceLen - 1)
-      if ch == 10 || ch == 13 { sliceLen -= 1 } else { break }
-    }
-    let lineStr = NSMutableAttributedString(
-      attributedString: tail.attributedSubstring(from: NSRange(location: 0, length: sliceLen)))
-    var tokenAttrs = tail.attributes(at: max(0, sliceLen - 1), effectiveRange: nil)
-    tokenAttrs.removeValue(forKey: Self.pillKey)
-    tokenAttrs.removeValue(forKey: .backgroundColor)
-    let ellipsis = NSAttributedString(string: "\u{2026}", attributes: tokenAttrs)
-    if first.length < tail.length { lineStr.append(ellipsis) }
-    let full = CTLineCreateWithAttributedString(lineStr)
-    let token = CTLineCreateWithAttributedString(ellipsis)
-    if let truncated = CTLineCreateTruncatedLine(full, Double(drawRect.width), .end, token) {
-      let flush: CGFloat = alignment == .center ? 0.5 : (alignment == .right ? 1.0 : 0.0)
-      let x =
-        drawRect.minX
-        + CGFloat(CTLineGetPenOffsetForFlush(truncated, flush, Double(drawRect.width)))
-      drawMacInlinePills(truncated, origin: CGPoint(x: x, y: 0), baseline: baseline, in: ctx)
+    if let (truncated, x) = macTruncatedLine(
+      tail, first: first, in: drawRect, alignment: alignment)
+    {
+      let metrics = macLineMetrics(line, lineHeight)
+      let lineTop = baseline + metrics.baseline
+      drawMacInlinePills(
+        truncated, origin: CGPoint(x: x, y: 0), baseline: baseline,
+        lineBottom: lineTop - metrics.height, lineTop: lineTop, in: ctx)
       ctx.textPosition = CGPoint(x: x, y: baseline)
       CTLineDraw(truncated, ctx)
     }
@@ -409,20 +402,79 @@ struct MacInlineRuns: Hashable {
   static let spacerKey = NSAttributedString.Key("MacInlineSpacer")
 }
 
-func drawMacInlinePills(_ line: CTLine, origin: CGPoint, baseline: CGFloat, in ctx: CGContext) {
+// The line's extent without the spaces that hang at a wrap.
+private func macVisibleSpan(_ line: CTLine, _ runs: [CTRun]) -> (minX: CGFloat, maxX: CGFloat) {
+  let hanging = CGFloat(CTLineGetTrailingWhitespaceWidth(line))
+  let end = CTLineGetStringRange(line)
+  guard hanging > 0,
+    let tail = runs.first(where: {
+      let range = CTRunGetStringRange($0)
+      return range.location + range.length == end.location + end.length
+    })
+  else { return (-.infinity, .infinity) }
+  var start = CGPoint.zero
+  CTRunGetPositions(tail, CFRange(location: 0, length: 1), &start)
+  if CTRunGetStatus(tail).contains(.rightToLeft) { return (start.x + hanging, .infinity) }
+  let width = CGFloat(CTRunGetTypographicBounds(tail, CFRange(), nil, nil, nil))
+  return (-.infinity, start.x + width - hanging)
+}
+
+func macTruncatedLine(
+  _ tail: NSAttributedString, first: NSRange, in rect: CGRect, alignment: NSTextAlignment
+) -> (line: CTLine, x: CGFloat)? {
+  guard tail.length > 0 else { return nil }
+  var sliceLen = first.length
+  let ns = tail.string as NSString
+  while sliceLen > 0 {
+    let ch = ns.character(at: sliceLen - 1)
+    if ch == 10 || ch == 13 { sliceLen -= 1 } else { break }
+  }
+  let lineStr = NSMutableAttributedString(
+    attributedString: tail.attributedSubstring(from: NSRange(location: 0, length: sliceLen)))
+  var tokenAttrs = tail.attributes(at: max(0, sliceLen - 1), effectiveRange: nil)
+  tokenAttrs.removeValue(forKey: MacInlineRuns.pillKey)
+  tokenAttrs.removeValue(forKey: MacInlineRuns.linkKey)
+  tokenAttrs.removeValue(forKey: .backgroundColor)
+  let ellipsis = NSAttributedString(string: "\u{2026}", attributes: tokenAttrs)
+  if first.length < tail.length { lineStr.append(ellipsis) }
+  let full = CTLineCreateWithAttributedString(lineStr)
+  let token = CTLineCreateWithAttributedString(ellipsis)
+  guard let truncated = CTLineCreateTruncatedLine(full, Double(rect.width), .end, token) else {
+    return nil
+  }
+  let flush: CGFloat = alignment == .center ? 0.5 : (alignment == .right ? 1.0 : 0.0)
+  let x = rect.minX + CGFloat(CTLineGetPenOffsetForFlush(truncated, flush, Double(rect.width)))
+  return (truncated, x)
+}
+
+func drawMacInlinePills(
+  _ line: CTLine, origin: CGPoint, baseline: CGFloat, lineBottom: CGFloat, lineTop: CGFloat,
+  in ctx: CGContext
+) {
   let runs = CTLineGetGlyphRuns(line) as! [CTRun]
   var active: MacInlinePill?
   var minX: CGFloat = 0
   var maxX: CGFloat = 0
   var maxAscent: CGFloat = 0
   var maxDescent: CGFloat = 0
+  let visible = macVisibleSpan(line, runs)
+  let lineHeight = lineTop - lineBottom
   func flush() {
+    minX = max(minX, visible.minX)
+    maxX = min(maxX, visible.maxX)
     guard let pill = active, maxX > minX, maxAscent + maxDescent > 0 else { return }
+    let glyphTop = baseline + maxAscent
+    let glyphBottom = baseline - maxDescent
+    // Vertical padding stops short of the line's edges, so pills on
+    // consecutive lines stay apart. The glyph box itself is never cut.
+    let inset = min(1, max(0, (lineHeight - maxAscent - maxDescent) / 2))
+    let top = max(glyphTop, min(glyphTop + pill.padTop, lineTop - inset))
+    let bottom = min(glyphBottom, max(glyphBottom - pill.padBottom, lineBottom + inset))
     let rect = CGRect(
       x: origin.x + minX,
-      y: baseline - maxDescent - pill.padBottom,
+      y: bottom,
       width: maxX - minX,
-      height: maxAscent + maxDescent + pill.padTop + pill.padBottom)
+      height: top - bottom)
     let r = min(pill.radius, min(rect.width, rect.height) / 2)
     ctx.saveGState()
     ctx.setFillColor(pill.color.cgColor)
@@ -465,11 +517,48 @@ func drawMacInlinePills(_ line: CTLine, origin: CGPoint, baseline: CGFloat, in c
   flush()
 }
 
-@MainActor func drawMacParagraphPills(_ view: NSTextView, in rect: NSRect) {
+private func isMacLineSpace(_ unit: unichar) -> Bool {
+  switch unit {
+  case 9, 10, 13, 32, 0x2028, 0x2029: return true
+  default: return false
+  }
+}
+
+private func macPillSpan(
+  _ line: NSTextLineFragment, _ range: NSRange, truncates: Bool
+) -> (minX: CGFloat, maxX: CGFloat)? {
+  let text = line.attributedString.string as NSString
+  let first = line.characterRange.location
+  let last = NSMaxRange(line.characterRange)
+  var end = NSMaxRange(range)
+  if end == last {
+    while end > range.location, isMacLineSpace(text.character(at: end - 1)) { end -= 1 }
+  }
+  if truncates {
+    // TextKit reports zero for each character the ellipsis hides. The last
+    // nonzero position before them belongs to the ellipsis.
+    func hidden(_ i: Int) -> Bool {
+      i > first && i < last && line.locationForCharacter(at: i).x == 0
+    }
+    if hidden(range.location) { return nil }
+    if let cut = (range.location...end).first(where: hidden) { end = cut - 1 }
+  }
+  guard end > range.location else { return nil }
+  let a = line.locationForCharacter(at: range.location).x
+  let b = line.locationForCharacter(at: end).x
+  return a == b ? nil : (min(a, b), max(a, b))
+}
+
+// Rectangles are in the view's coordinates, one for each line a pill crosses.
+@MainActor func macParagraphPillRects(_ view: NSTextView, in rect: NSRect) -> [(
+  rect: CGRect, pill: MacInlinePill
+)] {
   guard let layoutManager = view.textLayoutManager, let storage = view.textStorage,
     storage.length > 0
-  else { return }
+  else { return [] }
   let origin = view.textContainerOrigin
+  let truncates = view.textContainer?.lineBreakMode == .byTruncatingTail
+  var rects: [(rect: CGRect, pill: MacInlinePill)] = []
   layoutManager.enumerateTextLayoutFragments(
     from: layoutManager.documentRange.location, options: [.ensuresLayout]
   ) { fragment in
@@ -480,37 +569,50 @@ func drawMacInlinePills(_ line: CTLine, origin: CGPoint, baseline: CGFloat, in c
       let lineRange = lineFrag.characterRange
       guard lineRange.length > 0 else { continue }
       let lineStr = lineFrag.attributedString
-      let lineTop = fragFrame.minY + lineFrag.typographicBounds.minY
-      let lineHeight = lineFrag.typographicBounds.height
+      let line = lineFrag.typographicBounds.offsetBy(dx: fragFrame.minX, dy: fragFrame.minY)
+      let baseline = line.minY + lineFrag.glyphOrigin.y
       lineStr.enumerateAttribute(MacInlineRuns.pillKey, in: lineRange, options: []) {
         value, subRange, _ in
         guard let pill = value as? MacInlinePill else { return }
         if lineStr.attribute(.backgroundColor, at: subRange.location, effectiveRange: nil) != nil {
           return
         }
-        let startX = lineFrag.locationForCharacter(at: subRange.location).x
-        let endIdx = subRange.location + subRange.length
-        let endX =
-          endIdx < lineRange.location + lineRange.length
-          ? lineFrag.locationForCharacter(at: endIdx).x
-          : lineFrag.typographicBounds.maxX
-        let x0 = min(startX, endX)
-        let x1 = max(startX, endX)
-        guard x1 > x0 else { return }
-        let pillRect = NSRect(
-          x: fragFrame.minX + x0,
-          y: lineTop - pill.padTop,
-          width: x1 - x0,
-          height: lineHeight + pill.padTop + pill.padBottom)
-        let r = min(pill.radius, min(pillRect.width, pillRect.height) / 2)
-        pill.color.setFill()
-        if r > 0 {
-          NSBezierPath(roundedRect: pillRect, xRadius: r, yRadius: r).fill()
-        } else {
-          pillRect.fill()
+        guard let span = macPillSpan(lineFrag, subRange, truncates: truncates) else { return }
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+        lineStr.enumerateAttribute(.font, in: subRange, options: []) { value, _, _ in
+          guard let font = value as? NSFont else { return }
+          ascent = max(ascent, font.ascender)
+          descent = max(descent, -font.descender)
         }
+        guard ascent + descent > 0 else { return }
+        // Vertical padding stops short of the line's edges, so pills on
+        // consecutive lines stay apart. The glyph box itself is never cut.
+        let inset = min(1, max(0, (line.height - ascent - descent) / 2))
+        let top = min(baseline - ascent, max(baseline - ascent - pill.padTop, line.minY + inset))
+        let bottom = max(
+          baseline + descent, min(baseline + descent + pill.padBottom, line.maxY - inset))
+        rects.append(
+          (
+            CGRect(
+              x: line.minX + span.minX, y: top, width: span.maxX - span.minX, height: bottom - top),
+            pill
+          ))
       }
     }
     return true
+  }
+  return rects
+}
+
+@MainActor func drawMacParagraphPills(_ view: NSTextView, in rect: NSRect) {
+  for (rect, pill) in macParagraphPillRects(view, in: rect) {
+    let r = min(pill.radius, min(rect.width, rect.height) / 2)
+    pill.color.setFill()
+    if r > 0 {
+      NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill()
+    } else {
+      rect.fill()
+    }
   }
 }

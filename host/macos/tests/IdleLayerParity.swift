@@ -129,10 +129,12 @@ struct MacInlineRuns: Hashable {
   func attributed(_ style: NSMutableParagraphStyle, _ color: Any, _ dark: Bool)
     -> NSAttributedString?
   { nil }
-  func drawPills(_ line: CTLine, origin: CGPoint, baseline: CGFloat, in ctx: CGContext) {}
+  func drawPills(
+    _ line: CTLine, origin: CGPoint, baseline: CGFloat, lineHeight: CGFloat?, in ctx: CGContext
+  ) {}
   func drawTruncated(
     _ tail: NSAttributedString, first: NSRange, in drawRect: CGRect, alignment: NSTextAlignment,
-    baseline: CGFloat, in ctx: CGContext
+    baseline: CGFloat, line: CTLine, lineHeight: CGFloat?, in ctx: CGContext
   ) -> Bool { false }
 }
 

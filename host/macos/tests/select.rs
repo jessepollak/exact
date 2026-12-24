@@ -762,6 +762,10 @@ fn mac_inline_runs_link_for_text_containers_and_markdown_readers() {
             "text:\n      text \"Badge\" role=\"button\" press=go\n      text \"B\"",
             true,
         ),
+        (
+            "text:\n      text \"A\" href=\"https://example.test/\" title=\"Open\"\n      text \"B\"",
+            true,
+        ),
         (r#"text "**Updated**" markup="markdown""#, true),
         (r#"text "Today" markup="none""#, false),
     ] {
@@ -792,6 +796,11 @@ fn mac_inline_runs_link_for_text_containers_and_markdown_readers() {
             assert_eq!(
                 links.contains(include_str!("../swift/InlineLinks.swift")),
                 expected && (view.contains("href=") || view.contains("press=")),
+                "{view}"
+            );
+            assert_eq!(
+                links.contains(include_str!("../swift/InlineToolTips.swift")),
+                view.contains("title="),
                 "{view}"
             );
             assert_eq!(

@@ -4,6 +4,8 @@ import AppKit
 struct MacInlineHits {
   private var size = CGSize.zero
   private var fragments: [(CGRect, UInt32)] = []
+  // Set only when the app uses titles. Discarding the hits also removes their tooltips.
+  var toolTips: AnyObject?
 
   @MainActor mutating func layout(_ view: SceneTextView) -> [(CGRect, UInt32)] {
     guard size != view.bounds.size else { return fragments }
@@ -11,8 +13,32 @@ struct MacInlineHits {
     fragments.removeAll(keepingCapacity: true)
     guard let label = view.label, label.runs.hasLinks else { return [] }
     let content = label.contentRect(view.bounds)
-    let (lines, origins) = view.textLines(label, view.readerText(label))
-    for (line, origin) in zip(lines, origins) {
+    let attr = view.readerText(label)
+    let (lines, origins) = view.textLines(label, attr)
+    let limit = origins.count
+    let truncates =
+      label.ellipsis && limit > 0
+      && (limit < lines.count
+        || CTLineGetTypographicBounds(lines[limit - 1], nil, nil, nil) > Double(content.width))
+    for i in 0..<limit {
+      let line: CTLine
+      var origin = origins[i]
+      if i == limit - 1 && truncates {
+        let start = CTLineGetStringRange(lines[i]).location
+        let end = macTruncationEnd(
+          lines, from: i, width: content.width, text: attr.string as NSString)
+        guard start >= 0 && start < end && end <= attr.length else { continue }
+        let tail = attr.attributedSubstring(from: NSRange(location: start, length: end - start))
+        let first = (tail.string as NSString).lineRange(for: NSRange(location: 0, length: 0))
+        guard
+          let (truncated, x) = macTruncatedLine(
+            tail, first: first, in: content, alignment: label.alignment)
+        else { continue }
+        line = truncated
+        origin.x = x
+      } else {
+        line = lines[i]
+      }
       var activeId: UInt32?
       var minX: CGFloat = 0
       var maxX: CGFloat = 0

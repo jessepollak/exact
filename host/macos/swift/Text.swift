@@ -703,6 +703,7 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
 
   override func invalidateDisplay() {
     inlineHits = MacInlineHits()
+    if label?.runs.joined != nil { needsLayout = true }
     super.invalidateDisplay()
   }
 
@@ -748,6 +749,7 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
       if reader.frame != rect { reader.frame = rect }
       edgeLayers?.layout(self)
     }
+    if label?.runs.joined != nil { updateTrackingAreas() }
   }
 
   // Scrolling can move the cached image without drawing the glyphs again.
@@ -903,9 +905,11 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
           let end = macTruncationEnd(
             lines, from: i, width: rect.width, text: attr.string as NSString)
           drawTruncatedTail(
-            attr, from: start, to: end, label: label, ink: ink, baseline: baseline, in: ctx)
+            attr, from: start, to: end, label: label, ink: ink, baseline: baseline, line: line,
+            in: ctx)
         } else {
-          label.runs.drawPills(line, origin: origins[i], baseline: baseline, in: ctx)
+          label.runs.drawPills(
+            line, origin: origins[i], baseline: baseline, lineHeight: label.lineHeight, in: ctx)
           ctx.textPosition = CGPoint(x: origins[i].x, y: baseline)
           CTLineDraw(line, ctx)
         }
@@ -916,7 +920,7 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
 
   private func drawTruncatedTail(
     _ text: NSAttributedString, from start: Int, to end: Int, label: MacLabel, ink: CGColor,
-    baseline: CGFloat, in context: CGContext
+    baseline: CGFloat, line: CTLine, in context: CGContext
   ) {
     guard start >= 0 && start < text.length else { return }
     let paragraph = NSMutableParagraphStyle()
@@ -952,7 +956,7 @@ final class SceneTextView: MacTextBox, MacTextRaster, MacBorderSurface, MacAcces
       let drawRect = lineRect(asc, desc, lead)
       if label.runs.drawTruncated(
         tail, first: first, in: drawRect, alignment: label.alignment, baseline: baseline,
-        in: context)
+        line: line, lineHeight: label.lineHeight, in: context)
       {
         return
       }
