@@ -172,6 +172,21 @@
       ],
       "verify": null,
       "note": "Negates y in the outer shadow raster and carries y in the inset path, so positive offsets fall down in both Core Animation and cacheDisplay; landed from ask/30ce7a, unfiled upstream."
+    },
+    {
+      "id": "inline-chip-adornments-and-hover-fragments",
+      "title": "Paint inline chip symbols and report hovered fragments",
+      "issue": null,
+      "commits": [
+        "05a9d7bceda97ed924302ca25fe1c443f9fab5ae",
+        "d709cf899df517be3f14f3afe86620ebc4b4aa46",
+        "fb09cf7105194cf2a3a01051a22dda776bf43163",
+        "d74582a06b1a98a75c0206a3134e9425f480a100",
+        "24fffea5f7ee3bc3e8ced0c017e850de3690553d",
+        "4ff8f96269dce3f1bc1fd1b849b8f6c89a0b1584"
+      ],
+      "verify": null,
+      "note": "Adds native inline symbols and pill edges, and an optional hover rectangle; unfiled upstream."
     }
   ]
 }
