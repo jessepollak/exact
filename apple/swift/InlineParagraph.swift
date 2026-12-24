@@ -99,15 +99,25 @@ private func inlineParagraph(
   {
     #if APPEARANCE
       let p: ExactScenePaint? = snapshot.row(node, .paint)
-      let adorn: ExactSceneInlineAdornment? = snapshot.row(node, .inlineadornment)
       let light = p?.background_light ?? 0
       let dark = p?.background_dark ?? 0
-      if (light | dark) & 255 != 0 || adorn != nil {
-        let symbol = adorn == nil ? "" : stringBytes {
-          exact_snapshot_side_text(snapshot.raw, SceneTable.inlineadornment.rawValue, UInt64(node), $0)
+      var symbol = ""
+      var edge: UIColor?
+      var tint: UIColor?
+      #if NATIVE_HINTS
+        if let row: ExactSceneInlineAdornment = snapshot.row(node, .inlineadornment) {
+          symbol = stringBytes {
+            exact_snapshot_side_text(snapshot.raw, SceneTable.inlineadornment.rawValue, UInt64(node), $0)
+          }
+          if (row.edge_light | row.edge_dark) & 255 != 0 {
+            edge = host.dynamicColor(row.edge_light, row.edge_dark)
+          }
+          if (row.symbol_light | row.symbol_dark) != 0 {
+            tint = host.dynamicColor(row.symbol_light, row.symbol_dark)
+          }
         }
-        let edge = adorn.flatMap { ($0.edge_light | $0.edge_dark) & 255 == 0 ? nil : host.packedColour($0.edge_light, $0.edge_dark) }
-        let tint = adorn.flatMap { ($0.symbol_light | $0.symbol_dark) == 0 ? nil : host.packedColour($0.symbol_light, $0.symbol_dark) }
+      #endif
+      if (light | dark) & 255 != 0 || edge != nil || !symbol.isEmpty {
         return InlinePill(
           id: node, color: host.packedColour(light, dark),
           radius: CGFloat(p.map { max(0, $0.top_left_x, $0.top_right_x, $0.bottom_right_x, $0.bottom_left_x) } ?? 0),

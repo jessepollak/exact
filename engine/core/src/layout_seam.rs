@@ -492,6 +492,7 @@ pub(crate) struct LayoutRow {
     #[cfg(exact_markdown_runs)]
     markdown: bool,
     formatted_time: bool,
+    inline_symbol: bool,
     reads_body: bool,
     kind: LayoutKind,
     pub(crate) text: Text,
@@ -918,6 +919,7 @@ impl LayoutSeam {
             #[cfg(exact_markdown_runs)]
             markdown: false,
             formatted_time: false,
+            inline_symbol: false,
             reads_body: false,
             kind,
             text,

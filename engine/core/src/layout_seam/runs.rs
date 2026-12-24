@@ -45,6 +45,25 @@ pub(super) fn inline_edge_units(
     }
 }
 
+impl crate::Turn<'_> {
+    pub fn set_inline_symbol(&mut self, id: SlotId, enabled: bool) -> Result<(), CoreFault> {
+        self.stage(|s| {
+            let Some(row) = s.layout.rows.get(id) else {
+                return Ok(());
+            };
+            if !is_text_slot(row.kind) || row.inline_symbol == enabled {
+                return Ok(());
+            }
+            s.layout.edit(id, &mut s.scratch.journal)?.inline_symbol = enabled;
+            s.layout.sync_paragraph_runs(id, None, &mut s.layout_links.driver)
+        })
+    }
+}
+
+fn symbol_advance(enabled: bool, size: f32) -> f32 {
+    if enabled { (((size + 0.5) as u32) as f32 - 2.).max(0.) + 4. } else { 0. }
+}
+
 fn inline_horizontal_pad(style: &ComputedStyle, body: BodyFont) -> (f32, f32) {
     let left = inline_edge_units(style.padding[3], style.font_size, body) as f32 / 64.0;
     let right = inline_edge_units(style.padding[1], style.font_size, body) as f32 / 64.0;
@@ -137,7 +156,7 @@ impl LayoutSeam {
                     if out.len() > start {
                         let (pad_left, pad_right) =
                             inline_horizontal_pad(&row.style.get(), self.body);
-                        out[start].pad_left += pad_left;
+                        out[start].pad_left += pad_left + symbol_advance(row.inline_symbol, out[start].size);
                         if let Some(last) = out.last_mut() {
                             last.pad_right += pad_right;
                         }
@@ -154,7 +173,7 @@ impl LayoutSeam {
                         let mut runs = self.read_markdown(row)?;
                         let (pad_left, pad_right) = inline_horizontal_pad(&style, self.body);
                         if let Some(first) = runs.first_mut() {
-                            first.pad_left += pad_left;
+                            first.pad_left += pad_left + symbol_advance(row.inline_symbol, first.size);
                         }
                         if let Some(last) = runs.last_mut() {
                             last.pad_right += pad_right;
@@ -187,6 +206,7 @@ impl LayoutSeam {
                     } else {
                         inline_horizontal_pad(&style, self.body)
                     };
+                    let symbol = symbol_advance(row.inline_symbol && !text.is_empty(), size);
                     out.push(OwnedTextRun {
                         whitespace: style.typography().whitespace,
                         text,
@@ -197,7 +217,7 @@ impl LayoutSeam {
                         letter_spacing: f32::from_bits(style.typography().spacing),
                         color_rgba,
                         decorations: run_decorations(&style),
-                        pad_left,
+                        pad_left: pad_left + symbol,
                         pad_right,
                     });
                 }

@@ -97,6 +97,9 @@ fn publish(
         operand => operand,
     };
     let ok = turn.set_column(store, id, column, kind, operand)?;
+    if cfg!(any(exact_host_appkit, target_os = "ios")) && column == crate::vocab::PropId::InlineSymbol as u16 {
+        turn.set_inline_symbol(id, ok && value.and_then(Value::as_str).is_some_and(|s| !s.is_empty()))?;
+    }
     if column == crate::vocab::PropId::ButtonStyle as u16 {
         use exact_core::style_ir::{StyleOperand, StylePropId, StyleValue};
         let ordinal = value

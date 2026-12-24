@@ -89,6 +89,46 @@ fn shown_hover_rechecks_the_mount_after_an_earlier_crossing() {
     );
 }
 
+#[cfg(exact_native)]
+#[test]
+fn shown_hover_delivers_optional_rectangle_in_declared_order() {
+    let plan = contract::compile(
+        r#"component App
+  state log = ""
+  action record(active: bool, event: HoverEvent)
+    log = (active ? event.pointerType : "out") + (event.x == 12 ? ":x" : "") + (event.y == 70 ? ":y" : "") + (event.width == 60 ? ":w" : "") + (event.height == 20 ? ":h" : "")
+  view
+    column
+      button "Chip" testId="chip" hover=record
+      text log testId="log"
+"#,
+    )
+    .unwrap();
+    let mut host = Host::new(&plan);
+    host.engine.install_hover_receiver();
+    host.engine.open("/").unwrap();
+    host.apply(&Op::Present);
+    let revision = host.scene.header.revision;
+    let node = host.node("chip");
+    let generation = host.scene.item(node).unwrap().node.generation;
+    let identity = host.engine.shown_identity();
+    for (wire, expected) in [("12 70 NaN 20", Verdict::AppRefused), ("12 70 60 20", Verdict::Accepted)] {
+        assert_eq!(host.engine.post_shown(identity, revision, generation, Event::Native {
+            target: Target::new(revision, node, generation),
+            kind: exact_scene::NativeEvent::HoverEnter,
+            request: 0,
+            value: wire.to_owned(),
+        }), Verdict::Queued);
+        assert_eq!(host.engine.run(), expected);
+    }
+    host.apply(&Op::Present);
+    let node = host.node("log");
+    assert_eq!(
+        host.engine.sync(Question::Text { node }).unwrap(),
+        Answered::Texts(vec!["mouse:x:y:w:h".to_owned()])
+    );
+}
+
 #[test]
 fn field_focus_bubbles_from_the_shown_target_in_order() {
     let plan = contract::compile(

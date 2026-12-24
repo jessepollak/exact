@@ -503,6 +503,12 @@ func postAppWake(_ session: UnsafeMutableRawPointer, _ token: OpaquePointer?, _ 
 fn emit_feature_flags_and_rows(selected: &SelectedPlan, swift: &mut String) {
     selected.emit_swift_flags(swift);
     swift_sources!(swift; selected.native_hints || selected.tier2 || selected.archive_plan.images => [include_str!("../swift/SideText.swift")]);
+    swift.push_str("typealias MacInlineAdornment = (symbol: String, symbolLight: UInt32, symbolDark: UInt32, edgeLight: UInt32, edgeDark: UInt32)\n");
+    swift_sources!(swift; selected.native_hints => [r#"func macInlineAdornment(_ snapshot: Snapshot, _ id: UInt32) -> MacInlineAdornment? {
+  guard let row: ExactSceneInlineAdornment = snapshot.row(id, .inlineadornment) else { return nil }
+  return (snapshot.sideText(id, .inlineadornment), row.symbol_light, row.symbol_dark, row.edge_light, row.edge_dark)
+}
+"#] else "@inline(__always) func macInlineAdornment(_: Snapshot, _: UInt32) -> MacInlineAdornment? { nil }\n");
     swift_sources!(swift; selected.scroll && !selected.transform && !selected.pinned_headers => [include_str!("../swift/DocumentMotion.swift")]
         else r#"extension PixelGrid {
   @inline(__always) func snapRect(_ frame: CGRect, origin: CGPoint, in parent: NSView) -> CGRect {

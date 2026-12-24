@@ -501,6 +501,8 @@ pub(crate) fn select_with_modules(
     s.native_hints = shown
         || needs.hint
         || has_prop(PropId::NavigationHistory)
+        || has_prop(PropId::InlineSymbol)
+        || has_prop(PropId::InlinePillEdgeColor)
         || s.image_events.any()
         || selection::shared_native_hints(plan)
         || node_has(plan, NodeType::TextInput, PropId::Type);

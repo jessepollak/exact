@@ -64,7 +64,39 @@ extension SessionView {
     }.cgImage!
   }
 
+  static func checkSymbol() {
+    let font = UIFont.systemFont(ofSize: 14)
+    let chip = InlinePill(id: 1, color: .red, radius: 4, top: 0, bottom: 0, padded: true, edge: .black)
+    var attrs = lineAttributes(font, 24, .left)
+    attrs[inlinePill] = chip
+    attrs[.foregroundColor] = UIColor.black
+    let glyph = UIGraphicsImageRenderer(size: CGSize(width: 12, height: 12)).image { r in
+      r.fill(CGRect(x: 0, y: 0, width: 12, height: 12))
+    }.withRenderingMode(.alwaysTemplate)
+    var pad = attrs
+    pad[inlineSymbol] = InlineSymbol(image: glyph, points: 12, left: 4, tint: UIColor {
+      $0.userInterfaceStyle == .dark ? .white : .blue
+    })
+    let text = NSMutableAttributedString(attributedString: inlinePadSpacer(20, leading: true, attrs: pad))
+    text.append(NSAttributedString(string: "chip later", attributes: attrs))
+    let paragraph = SelectableParagraph()
+    paragraph.display(text)
+    let word = (text.string as NSString).range(of: "chip")
+    check(stripInlineSpacers(text.attributedSubstring(from: word)) == "chip", "copy without spacer")
+    check(stripInlineSpacers(text.attributedSubstring(from: NSRange(location: 0, length: NSMaxRange(word)))) == "chip", "copy with spacer")
+    let label = TypographyLabel()
+    label.numberOfLines = 1
+    label.lineBreakMode = .byTruncatingTail
+    label.attributedText = text
+    label.frame = CGRect(x: 0, y: 0, width: 58, height: 24)
+    label.overrideUserInterfaceStyle = .light
+    check(bands(paint(label), 0).count == 1, "one symbol on a truncated light chip")
+    label.overrideUserInterfaceStyle = .dark
+    check(bands(paint(label), 0).isEmpty, "symbol tint updates for dark traits")
+  }
+
   static func main() {
+    checkSymbol()
     let body = UIFont.systemFont(ofSize: 16)
     let code = UIFont.monospacedSystemFont(ofSize: 14, weight: .regular)
     for height: CGFloat? in [nil, 18, 24, 25.5, 32] {

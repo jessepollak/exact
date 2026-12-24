@@ -206,8 +206,8 @@ struct MacInlineRuns: Hashable {
     -> PillStyle?
   {
     let paint: ExactScenePaint? = snapshot.row(id, .paint)
-    let adorn: ExactSceneInlineAdornment? = snapshot.row(id, .inlineadornment)
-    let symbol = adorn.map { _ in snapshot.sideText(id, .inlineadornment) } ?? ""
+    let adorn = macInlineAdornment(snapshot, id)
+    let symbol = adorn?.symbol ?? ""
     let bgLight = paint?.background_light ?? 0
     let bgDark = paint?.background_dark ?? 0
     guard (bgLight | bgDark) & 255 != 0 || adorn != nil else { return nil }
@@ -216,8 +216,8 @@ struct MacInlineRuns: Hashable {
       id: id, bgLight: bgLight, bgDark: bgDark, radius: radius,
       padTop: Float(max(0, insets.top)), padBottom: Float(max(0, insets.bottom)),
       hasHorizPad: insets.left > 0 || insets.right > 0, symbol: symbol,
-      symbolLight: adorn?.symbol_light ?? 0, symbolDark: adorn?.symbol_dark ?? 0,
-      edgeLight: adorn?.edge_light ?? 0, edgeDark: adorn?.edge_dark ?? 0, left: Float(max(0, insets.left)))
+      symbolLight: adorn?.symbolLight ?? 0, symbolDark: adorn?.symbolDark ?? 0,
+      edgeLight: adorn?.edgeLight ?? 0, edgeDark: adorn?.edgeDark ?? 0, left: Float(max(0, insets.left)))
   }
 
   @MainActor init(
@@ -314,7 +314,7 @@ struct MacInlineRuns: Hashable {
           let last = collected[startIndex...].lastIndex(where: { $0.length > 0 })
         {
           if padLeft > 0 || symbolPill != nil {
-            let extra = symbolPill == nil ? 0 : Float(collected[first].font.pointSize.rounded() + 2)
+            let extra = symbolPill == nil ? 0 : Float(max(0, collected[first].font.pointSize.rounded() - 2) + 4)
             collected[first].leadingPads.insert(
               EdgePad(width: padLeft + extra, pill: pill, target: target), at: 0)
           }

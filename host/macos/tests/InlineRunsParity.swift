@@ -23,7 +23,25 @@ enum SceneFlag {
   static let pressable: UInt32 = 1 << 0
   static let disabled: UInt32 = 1 << 1
 }
-enum SceneTable { case paint, textstyle, textcolour, text }
+enum SceneTable { case paint, textstyle, textcolour, text, inlineadornment }
+
+struct ExactSceneInlineAdornment {
+  var symbol_light, symbol_dark, edge_light, edge_dark: UInt32
+}
+
+func macInlineAdornment(_ snapshot: Snapshot, _ id: UInt32) -> (symbol: String, symbolLight: UInt32, symbolDark: UInt32, edgeLight: UInt32, edgeDark: UInt32)? {
+  guard let row = snapshot.adornments[id] else { return nil }
+  return ("symbol:test", row.symbol_light, row.symbol_dark, row.edge_light, row.edge_dark)
+}
+
+func macTemplateIcon(_ name: String, _ points: CGFloat, tint: NSColor? = nil) -> NSImage? {
+  guard name == "test" else { return nil }
+  return NSImage(size: NSSize(width: points, height: points), flipped: false) { r in
+    (tint ?? .black).setFill()
+    r.fill()
+    return true
+  }
+}
 
 struct ExactSceneMetrics {
   var width: Float = 0
@@ -197,6 +215,8 @@ final class Snapshot {
   var texts: [UInt32: String] = [:]
   var roles: [UInt32: SceneRole] = [:]
   var paints: [UInt32: ExactScenePaint] = [:]
+  var adornments: [UInt32: ExactSceneInlineAdornment] = [:]
+  func sideText(_ id: UInt32, _ table: SceneTable) -> String { adornments[id] == nil ? "" : "symbol:test" }
   var textStyles: [UInt32: ExactSceneTextStyle] = [:]
   var textColours: [UInt32: ExactSceneTextColour] = [:]
   var insetsMap: [UInt32: NSEdgeInsets] = [:]
@@ -209,6 +229,7 @@ final class Snapshot {
   func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
     switch table {
     case .paint: return paints[id] as? T
+    case .inlineadornment: return adornments[id] as? T
     case .textstyle: return textStyles[id] as? T
     case .textcolour: return textColours[id] as? T
     case .text: return textRows[id] as? T
@@ -646,7 +667,15 @@ MainActor.assumeIsolated {
 
   // 4. Multi-line wrapping pill: verify pill wraps across 2 lines with hit fragments on both lines
   snap.texts[3] = "long wrapping pill badge"
+  snap.adornments[3] = ExactSceneInlineAdornment(
+    symbol_light: 0x0033FFFF, symbol_dark: 0x33FF00FF, edge_light: 0x000000FF, edge_dark: 0xFFFFFFFF)
   let wrapRuns = MacInlineRuns(host, snap, 1, "", &fonts)
+  let symbolText = wrapRuns.attributed(NSParagraphStyle.default, NSColor.labelColor, false)!
+  let longWord = (symbolText.string as NSString).range(of: "long")
+  let withPrefix = NSRange(location: longWord.location - 2, length: longWord.length + 2)
+  precondition(macCleanInlineText(symbolText, in: [withPrefix]).0 == "long")
+  precondition(macCleanInlineText(symbolText, in: [longWord]).0 == "long")
+  precondition(symbolText.attribute(MacInlineRuns.symbolKey, at: withPrefix.location, effectiveRange: nil) != nil)
   let wrapTv = SceneTextView(frame: NSRect(x: 0, y: 50, width: 100, height: 80))
   wrapTv.appearance = NSAppearance(named: .aqua)
   host.addSubview(wrapTv)
@@ -658,6 +687,11 @@ MainActor.assumeIsolated {
   precondition(
     wrapFrags.count >= 2, "expected wrapped pill across >=2 lines, got \(wrapFrags.count)")
   precondition(wrapFrags[1].0.minY > wrapFrags[0].0.minY)
+  for (rect, id) in wrapFrags {
+    let hit = wrapTv.inlineHits.fragment(in: wrapTv, at: CGPoint(x: rect.midX, y: rect.midY))
+    precondition(hit?.0 == rect && hit?.1 == id)
+  }
+  snap.adornments[3] = nil
 
   // 5. Selectable MacParagraph: pill draws, pressable badge still hits, copy strips spacers, reconfigure preserves selection
   snap.texts[3] = "badge"
