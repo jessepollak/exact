@@ -49,13 +49,13 @@ function worktreeCount(dir) {
     .stdout.split('\n').filter((l) => l.startsWith('worktree ')).length;
 }
 
-test('live manifest parses and validates with 12 patches and 17 commits from roots/main-ab16457ea9', () => {
+test('live manifest parses and validates with 14 patches and 20 commits from roots/main-ab16457ea9', () => {
   const manifest = loadManifest(path.join(HERE, 'manifest.json'));
   assert.equal(manifest.version, 1);
   assert.equal(manifest.upstreamRepo, 'expo/exact');
-  assert.equal(manifest.patches.length, 12);
+  assert.equal(manifest.patches.length, 14);
   const commitTotal = manifest.patches.reduce((n, p) => n + p.commits.length, 0);
-  assert.equal(commitTotal, 17);
+  assert.equal(commitTotal, 20);
   const pan = manifest.patches.find((p) => p.issue === 8309);
   assert.ok(pan.commits.some((c) => c.startsWith('cb63dfc473')));
   assert.ok(manifest.patches.some((p) => p.commits.some((c) => c.startsWith('9037ded9a2'))));
@@ -69,6 +69,10 @@ test('live manifest parses and validates with 12 patches and 17 commits from roo
   assert.deepEqual(nestedText.commits.map((c) => c.slice(0, 10)), ['8153a78aa8']);
   const showBack = manifest.patches.find((p) => p.id === 'macos-withheld-toolbar-showback-fix');
   assert.deepEqual(showBack.commits.map((c) => c.slice(0, 10)), ['57e64076e3']);
+  const pills = manifest.patches.find((p) => p.id === 'inline-pill-geometry-and-mac-tooltips');
+  assert.deepEqual(pills.commits.map((c) => c.slice(0, 10)), ['d9e7614419']);
+  const ctrl = manifest.patches.find((p) => p.id === 'macos-control-socket-offscreen-capture');
+  assert.deepEqual(ctrl.commits.map((c) => c.slice(0, 10)), ['a51d62da69', '2c00ba4735']);
   for (const p of manifest.patches) {
     assert.equal(p.verify, null);
   }

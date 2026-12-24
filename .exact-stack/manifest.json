@@ -128,6 +128,27 @@
       ],
       "verify": null,
       "note": "Avoids Swift showBack redeclaration between upstream 57ba4e4df2 and macos-withheld-toolbar; unfiled upstream."
+    },
+    {
+      "id": "inline-pill-geometry-and-mac-tooltips",
+      "title": "Fit inline pills to their glyphs and show inline link titles on macOS",
+      "issue": null,
+      "commits": [
+        "d9e76144190f19d28b278e2b4eaa78c6b1602d48"
+      ],
+      "verify": null,
+      "note": "Clamps Mac and iOS inline pill boxes to font ascent/descent inside line fragments, trims wrapped trailing whitespace and truncated glyphs, and registers inline link tooltips on macOS paragraphs; unfiled upstream."
+    },
+    {
+      "id": "macos-control-socket-offscreen-capture",
+      "title": "Capture macOS sessions offscreen through the control socket",
+      "issue": null,
+      "commits": [
+        "a51d62da692f8e4c8362f800704a2504dc99d8b2",
+        "2c00ba473570729ba7e416cde6f154c91928f8c0"
+      ],
+      "verify": null,
+      "note": "Adds snapshot, revision-hooked trace, wheel-delta scroll, and metrics ops to MacControlServer for sleep-proof --exact-background drives; unfiled upstream."
     }
   ]
 }
