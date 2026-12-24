@@ -270,6 +270,7 @@ pub(crate) const fn disposition(id: PropId) -> Disposition {
             Inert("the browser owns native scroll and indicator adjustment"),
         P::KeyboardDismissMode => Inert("the browser controls software keyboard dismissal during scroll"),
         P::Refreshing => Attribute("data-exact-refreshing", Printer::Boolean, Target::Any),
+        P::InlineSymbol | P::InlineSymbolColor | P::InlinePillEdgeColor => Inert("native inline adornments have no browser counterpart"),
         P::ShowsScrollIndicator | P::Selectable | P::Focusable | P::ScrollLocked | P::NativeViewModuleName |
         P::NativeViewProps | P::ScrollTop | P::ScrollFollowEnd | P::SwipeIndicator |
         P::ScrollLeft | P::EmojiPicker | P::NavigationSource | P::ListItemKey |
