@@ -175,6 +175,8 @@ func inlinePadSpacer(
   join.removeValue(forKey: .attachment)
   join[NSAttributedString.Key("ExactInlineSpacer")] = true
   var pad = join
+  pad[inlineSymbol] = attrs[inlineSymbol]
+  join.removeValue(forKey: inlineSymbol)
   pad[.attachment] = att
   let out = NSMutableAttributedString(
     string: leading ? "\u{FFFC}" : "\u{2060}", attributes: leading ? pad : join)
@@ -189,8 +191,18 @@ struct InlinePill: Hashable {
   let color: UIColor
   let radius, top, bottom: CGFloat
   let padded: Bool
+  var edge: UIColor? = nil
+  var symbol: String = ""
+  var tint: UIColor? = nil
 }
 
+struct InlineSymbol: Hashable {
+  let image: UIImage
+  let points, left: CGFloat
+  let tint: UIColor?
+}
+
+let inlineSymbol = NSAttributedString.Key("ExactInlineSymbol")
 let inlinePill = NSAttributedString.Key("ExactInlinePill")
 
 func stripInlineSpacers(_ source: NSAttributedString) -> String {
@@ -285,9 +297,32 @@ private func drawInlinePills(
         let r = CGRect(
           x: content.minX + rect.minX, y: y0 + top, width: rect.width, height: bottom - top)
         if r.width > 0 && r.height > 0 {
-          UIBezierPath(roundedRect: r, cornerRadius: min(pill.radius, min(r.width, r.height) / 2))
-            .fill()
+          let path = UIBezierPath(roundedRect: r, cornerRadius: min(pill.radius, min(r.width, r.height) / 2))
+          path.fill()
+          if let edge = pill.edge, let ctx = UIGraphicsGetCurrentContext() {
+            ctx.saveGState()
+            path.addClip()
+            edge.resolvedColor(with: traits).setStroke()
+            path.lineWidth = 2
+            path.stroke()
+            ctx.restoreGState()
+          }
         }
+      }
+      let chars = layout.characterRange(forGlyphRange: run, actualGlyphRange: nil)
+      attr.enumerateAttribute(inlineSymbol, in: chars) { value, range, _ in
+        guard let symbol = value as? InlineSymbol,
+          let font = attr.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont else { return }
+        let glyph = layout.glyphIndexForCharacter(at: range.location)
+        let location = layout.location(forGlyphAt: glyph)
+        let size = symbol.image.size
+        let x = content.minX + line.minX + location.x + symbol.left + (symbol.points - size.width) / 2
+        let y = y0 + line.minY + location.y - font.capHeight / 2 - size.height / 2
+        let scale = max(1, traits.displayScale)
+        let ink = symbol.tint ?? attr.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? UIColor ?? .label
+        symbol.image.withTintColor(ink.resolvedColor(with: traits), renderingMode: .alwaysOriginal)
+          .draw(in: CGRect(x: (x * scale).rounded() / scale, y: (y * scale).rounded() / scale,
+            width: size.width, height: size.height))
       }
     }
   }

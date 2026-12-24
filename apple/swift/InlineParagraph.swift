@@ -98,13 +98,20 @@ private func inlineParagraph(
   func pillFor(_ node: UInt32, _ e: (t: CGFloat, r: CGFloat, b: CGFloat, l: CGFloat)) -> InlinePill?
   {
     #if APPEARANCE
-      if let p: ExactScenePaint = snapshot.row(node, .paint),
-        (p.background_light | p.background_dark) & 0xFF != 0
-      {
+      let p: ExactScenePaint? = snapshot.row(node, .paint)
+      let adorn: ExactSceneInlineAdornment? = snapshot.row(node, .inlineadornment)
+      let light = p?.background_light ?? 0
+      let dark = p?.background_dark ?? 0
+      if (light | dark) & 255 != 0 || adorn != nil {
+        let symbol = adorn == nil ? "" : stringBytes {
+          exact_snapshot_side_text(snapshot.raw, SceneTable.inlineadornment.rawValue, UInt64(node), $0)
+        }
+        let edge = adorn.flatMap { ($0.edge_light | $0.edge_dark) & 255 == 0 ? nil : host.packedColour($0.edge_light, $0.edge_dark) }
+        let tint = adorn.flatMap { ($0.symbol_light | $0.symbol_dark) == 0 ? nil : host.packedColour($0.symbol_light, $0.symbol_dark) }
         return InlinePill(
-          id: node, color: host.packedColour(p.background_light, p.background_dark),
-          radius: CGFloat(max(0, p.top_left_x, p.top_right_x, p.bottom_right_x, p.bottom_left_x)),
-          top: e.t, bottom: e.b, padded: e.l > 0 || e.r > 0)
+          id: node, color: host.packedColour(light, dark),
+          radius: CGFloat(p.map { max(0, $0.top_left_x, $0.top_right_x, $0.bottom_right_x, $0.bottom_left_x) } ?? 0),
+          top: e.t, bottom: e.b, padded: e.l > 0 || e.r > 0, edge: edge, symbol: symbol, tint: tint)
       }
     #endif
     return nil
@@ -113,7 +120,7 @@ private func inlineParagraph(
     attrs[inlinePill] = nil
     attrs[.backgroundColor] = nil
     guard let pill else { return }
-    if pill.radius > 0 || pill.top > 0 || pill.bottom > 0 || pill.padded {
+    if pill.radius > 0 || pill.top > 0 || pill.bottom > 0 || pill.padded || pill.edge != nil || !pill.symbol.isEmpty {
       attrs[inlinePill] = pill
     } else {
       attrs[.backgroundColor] = pill.color
@@ -174,11 +181,23 @@ private func inlineParagraph(
       var a = content.attributes(at: at, effectiveRange: nil)
       applyPill(pill, to: &a)
       a[inlineTarget] = control.map(NSNumber.init(value:))
-      let s = inlinePadSpacer(w, leading: leading, attrs: a)
+      var width = w
+      if leading, let pill, pill.id == child, !pill.symbol.isEmpty, let font = a[.font] as? UIFont {
+        let points = max(0, font.pointSize.rounded() - 2)
+        width += points + 4
+        #if VECTORS && IMAGES
+          let name = String(pill.symbol.dropFirst(pill.symbol.hasPrefix("symbol:") ? 7 : 0))
+          let scale = max(1, label?.traitCollection.displayScale ?? host.traitCollection.displayScale)
+          if let image = host.vectorCatalogue?.templateImage(name, points: points, scale: scale) {
+            a[inlineSymbol] = InlineSymbol(image: image, points: points, left: w, tint: pill.tint)
+          }
+        #endif
+      }
+      let s = inlinePadSpacer(width, leading: leading, attrs: a)
       if leading { content.insert(s, at: at) } else { content.append(s) }
     }
     if styled, content.length > start {
-      if e.l > 0 { pad(e.l, true, start) }
+      if e.l > 0 || (pill?.id == child && pill?.symbol.isEmpty == false) { pad(e.l, true, start) }
       if e.r > 0 { pad(e.r, false, content.length - 1) }
     }
   }

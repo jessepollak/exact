@@ -10,20 +10,22 @@ final class MacInlinePill: NSObject {
   let radius: CGFloat
   let padTop: CGFloat
   let padBottom: CGFloat
+  let edge: UInt32
 
-  init(id: UInt32, packed: UInt32, radius: CGFloat, padTop: CGFloat, padBottom: CGFloat) {
+  init(id: UInt32, packed: UInt32, radius: CGFloat, padTop: CGFloat, padBottom: CGFloat, edge: UInt32 = 0) {
     self.id = id
     self.packed = packed
     self.color = packedNSColor(packed)
     self.radius = radius
     self.padTop = padTop
     self.padBottom = padBottom
+    self.edge = edge
   }
 
   override func isEqual(_ object: Any?) -> Bool {
     guard let other = object as? MacInlinePill else { return false }
     return id == other.id && packed == other.packed && radius == other.radius
-      && padTop == other.padTop && padBottom == other.padBottom
+      && padTop == other.padTop && padBottom == other.padBottom && edge == other.edge
   }
 
   override var hash: Int {
@@ -33,8 +35,49 @@ final class MacInlinePill: NSObject {
     hasher.combine(radius)
     hasher.combine(padTop)
     hasher.combine(padBottom)
+    hasher.combine(edge)
     return hasher.finalize()
   }
+}
+
+private struct MacInlineSymbol: Hashable {
+  let name: String
+  let tint: UInt32
+  let left: CGFloat
+
+  func draw(_ font: NSFont, x: CGFloat, baseline: CGFloat, flipped: Bool, fallback: NSColor?, in ctx: CGContext) {
+    let points = font.pointSize.rounded() - 2
+    guard points > 0, let image = macTemplateIcon(
+      String(name.dropFirst(name.hasPrefix("symbol:") ? 7 : 0)), points,
+      tint: tint == 0 ? fallback ?? .labelColor : packedNSColor(tint)) else { return }
+    let center = baseline + (flipped ? -1 : 1) * font.capHeight / 2
+    let raw = CGRect(x: x + left + (points - image.size.width) / 2,
+      y: center - image.size.height / 2, width: image.size.width, height: image.size.height)
+    let device = ctx.convertToDeviceSpace(raw)
+    let snapped = ctx.convertToUserSpace(CGRect(origin: CGPoint(x: device.minX.rounded(), y: device.minY.rounded()), size: device.size))
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: flipped)
+    image.draw(in: snapped, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    NSGraphicsContext.restoreGraphicsState()
+  }
+}
+
+private func macPaintPill(_ pill: MacInlinePill, _ rect: CGRect, in ctx: CGContext) {
+  let r = min(pill.radius, min(rect.width, rect.height) / 2)
+  ctx.saveGState()
+  ctx.setFillColor(pill.color.cgColor)
+  let path = CGPath(roundedRect: rect, cornerWidth: r, cornerHeight: r, transform: nil)
+  ctx.addPath(path)
+  ctx.fillPath()
+  if pill.edge & 255 != 0 {
+    ctx.addPath(path)
+    ctx.clip()
+    ctx.addPath(path)
+    ctx.setStrokeColor(packedNSColor(pill.edge).cgColor)
+    ctx.setLineWidth(2)
+    ctx.strokePath()
+  }
+  ctx.restoreGState()
 }
 
 private final class MacPadBox {
@@ -71,6 +114,7 @@ private func macInlineSpacer(
   var joinAttrs = attrs
   joinAttrs.removeValue(forKey: .kern)
   joinAttrs[MacInlineRuns.spacerKey] = true
+  joinAttrs.removeValue(forKey: MacInlineRuns.symbolKey)
   let out = NSMutableAttributedString()
   let pad = NSAttributedString(string: "\u{FFFC}", attributes: padAttrs)
   let join = NSAttributedString(string: "\u{2060}", attributes: joinAttrs)
@@ -129,8 +173,11 @@ struct MacInlineRuns: Hashable {
     let padTop: Float
     let padBottom: Float
     let hasHorizPad: Bool
+    let symbol: String
+    let symbolLight, symbolDark, edgeLight, edgeDark: UInt32
+    let left: Float
     var usesCustomPill: Bool {
-      ((bgLight & 0xFF) != 0 || (bgDark & 0xFF) != 0)
+      !symbol.isEmpty || (edgeLight | edgeDark) & 255 != 0 || ((bgLight & 0xFF) != 0 || (bgDark & 0xFF) != 0)
         && (radius > 0 || padTop > 0 || padBottom > 0 || hasHorizPad)
     }
   }
@@ -158,17 +205,19 @@ struct MacInlineRuns: Hashable {
   private static func pillStyle(_ snapshot: Snapshot, _ id: UInt32, _ insets: NSEdgeInsets)
     -> PillStyle?
   {
-    guard let paint: ExactScenePaint = snapshot.row(id, .paint) else { return nil }
-    let bgLight = paint.background_light
-    let bgDark = paint.background_dark
-    guard (bgLight & 0xFF) != 0 || (bgDark & 0xFF) != 0 else { return nil }
-    let radius = max(
-      0,
-      max(paint.top_left_x, max(paint.top_right_x, max(paint.bottom_right_x, paint.bottom_left_x))))
+    let paint: ExactScenePaint? = snapshot.row(id, .paint)
+    let adorn: ExactSceneInlineAdornment? = snapshot.row(id, .inlineadornment)
+    let symbol = adorn.map { _ in snapshot.sideText(id, .inlineadornment) } ?? ""
+    let bgLight = paint?.background_light ?? 0
+    let bgDark = paint?.background_dark ?? 0
+    guard (bgLight | bgDark) & 255 != 0 || adorn != nil else { return nil }
+    let radius = paint.map { max(0, $0.top_left_x, $0.top_right_x, $0.bottom_right_x, $0.bottom_left_x) } ?? 0
     return PillStyle(
       id: id, bgLight: bgLight, bgDark: bgDark, radius: radius,
       padTop: Float(max(0, insets.top)), padBottom: Float(max(0, insets.bottom)),
-      hasHorizPad: insets.left > 0 || insets.right > 0)
+      hasHorizPad: insets.left > 0 || insets.right > 0, symbol: symbol,
+      symbolLight: adorn?.symbol_light ?? 0, symbolDark: adorn?.symbol_dark ?? 0,
+      edgeLight: adorn?.edge_light ?? 0, edgeDark: adorn?.edge_dark ?? 0, left: Float(max(0, insets.left)))
   }
 
   @MainActor init(
@@ -259,13 +308,15 @@ struct MacInlineRuns: Hashable {
           }
         }
       }
-      if padLeft > 0 || padRight > 0 {
+      let symbolPill = pill.flatMap { $0.id == child && !$0.symbol.isEmpty ? $0 : nil }
+      if padLeft > 0 || padRight > 0 || symbolPill != nil {
         if let first = collected[startIndex...].firstIndex(where: { $0.length > 0 }),
           let last = collected[startIndex...].lastIndex(where: { $0.length > 0 })
         {
-          if padLeft > 0 {
+          if padLeft > 0 || symbolPill != nil {
+            let extra = symbolPill == nil ? 0 : Float(collected[first].font.pointSize.rounded() + 2)
             collected[first].leadingPads.insert(
-              EdgePad(width: padLeft, pill: pill, target: target), at: 0)
+              EdgePad(width: padLeft + extra, pill: pill, target: target), at: 0)
           }
           if padRight > 0 {
             collected[last].trailingPads.append(
@@ -298,7 +349,12 @@ struct MacInlineRuns: Hashable {
     for run in active {
       let attrs = Self.attributes(for: run, style: style, fallback: fallback, dark: dark)
       for pad in run.leadingPads {
-        let padAttrs = Self.spacerAttributes(from: attrs, pad: pad, dark: dark)
+        var padAttrs = Self.spacerAttributes(from: attrs, pad: pad, dark: dark)
+        if let pill = pad.pill, !pill.symbol.isEmpty, pad.width > pill.left {
+          let tint = dark ? pill.symbolDark : pill.symbolLight
+          padAttrs[Self.symbolKey] = MacInlineSymbol(
+            name: pill.symbol, tint: tint, left: CGFloat(pill.left))
+        }
         result.append(macInlineSpacer(CGFloat(pad.width), leading: true, attrs: padAttrs))
       }
       let slice = ns.substring(with: NSRange(location: start, length: run.length))
@@ -319,11 +375,11 @@ struct MacInlineRuns: Hashable {
     attrs.removeValue(forKey: .backgroundColor)
     guard let pill else { return }
     let bg = dark ? pill.bgDark : pill.bgLight
-    guard (bg & 0xFF) != 0 else { return }
     if pill.usesCustomPill {
       attrs[Self.pillKey] = MacInlinePill(
         id: pill.id, packed: bg, radius: CGFloat(pill.radius),
-        padTop: CGFloat(pill.padTop), padBottom: CGFloat(pill.padBottom))
+        padTop: CGFloat(pill.padTop), padBottom: CGFloat(pill.padBottom),
+        edge: dark ? pill.edgeDark : pill.edgeLight)
     } else {
       attrs[.backgroundColor] = packedNSColor(bg)
     }
@@ -398,6 +454,7 @@ struct MacInlineRuns: Hashable {
     runs.contains { !$0.leadingPads.isEmpty || !$0.trailingPads.isEmpty }
   }
   static let linkKey = NSAttributedString.Key("MacInlineLink")
+  static let symbolKey = NSAttributedString.Key("MacInlineSymbol")
   static let pillKey = NSAttributedString.Key("MacInlinePill")
   static let spacerKey = NSAttributedString.Key("MacInlineSpacer")
 }
@@ -433,6 +490,9 @@ func macTruncatedLine(
     attributedString: tail.attributedSubstring(from: NSRange(location: 0, length: sliceLen)))
   var tokenAttrs = tail.attributes(at: max(0, sliceLen - 1), effectiveRange: nil)
   tokenAttrs.removeValue(forKey: MacInlineRuns.pillKey)
+  tokenAttrs.removeValue(forKey: MacInlineRuns.symbolKey)
+  tokenAttrs.removeValue(forKey: .attachment)
+  tokenAttrs.removeValue(forKey: NSAttributedString.Key(kCTRunDelegateAttributeName as String))
   tokenAttrs.removeValue(forKey: MacInlineRuns.linkKey)
   tokenAttrs.removeValue(forKey: .backgroundColor)
   let ellipsis = NSAttributedString(string: "\u{2026}", attributes: tokenAttrs)
@@ -459,6 +519,7 @@ func drawMacInlinePills(
   var maxDescent: CGFloat = 0
   let visible = macVisibleSpan(line, runs)
   let lineHeight = lineTop - lineBottom
+  var symbols: [(MacInlineSymbol, NSFont, CGFloat, NSColor?)] = []
   func flush() {
     minX = max(minX, visible.minX)
     maxX = min(maxX, visible.maxX)
@@ -475,22 +536,17 @@ func drawMacInlinePills(
       y: bottom,
       width: maxX - minX,
       height: top - bottom)
-    let r = min(pill.radius, min(rect.width, rect.height) / 2)
-    ctx.saveGState()
-    ctx.setFillColor(pill.color.cgColor)
-    if r > 0 {
-      ctx.addPath(CGPath(roundedRect: rect, cornerWidth: r, cornerHeight: r, transform: nil))
-      ctx.fillPath()
-    } else {
-      ctx.fill(rect)
+    macPaintPill(pill, rect, in: ctx)
+    for (symbol, font, x, ink) in symbols where x >= minX && x + font.pointSize - 2 <= maxX {
+      symbol.draw(font, x: origin.x + x, baseline: baseline, flipped: false, fallback: ink, in: ctx)
     }
-    ctx.restoreGState()
   }
   for run in runs where CTRunGetGlyphCount(run) > 0 {
     let attrs = CTRunGetAttributes(run) as NSDictionary
     guard let pill = attrs[MacInlineRuns.pillKey] as? MacInlinePill else {
       flush()
       active = nil
+      symbols.removeAll(keepingCapacity: true)
       continue
     }
     var start = CGPoint.zero
@@ -500,13 +556,19 @@ func drawMacInlinePills(
     let width = CGFloat(CTRunGetTypographicBounds(run, CFRange(), &ascent, &descent, nil))
     let runMinX = start.x
     let runMaxX = start.x + width
+    if active != pill {
+      flush()
+      symbols.removeAll(keepingCapacity: true)
+    }
+    if let symbol = attrs[MacInlineRuns.symbolKey] as? MacInlineSymbol, let font = attrs[NSAttributedString.Key.font] as? NSFont {
+      symbols.append((symbol, font, start.x, attrs[NSAttributedString.Key.foregroundColor] as? NSColor))
+    }
     if active == pill {
       minX = min(minX, runMinX)
       maxX = max(maxX, runMaxX)
       maxAscent = max(maxAscent, ascent)
       maxDescent = max(maxDescent, descent)
     } else {
-      flush()
       active = pill
       minX = runMinX
       maxX = runMaxX
@@ -551,14 +613,14 @@ private func macPillSpan(
 
 // Rectangles are in the view's coordinates, one for each line a pill crosses.
 @MainActor func macParagraphPillRects(_ view: NSTextView, in rect: NSRect) -> [(
-  rect: CGRect, pill: MacInlinePill
+  rect: CGRect, pill: MacInlinePill, drawSymbol: ((CGContext) -> Void)?
 )] {
   guard let layoutManager = view.textLayoutManager, let storage = view.textStorage,
     storage.length > 0
   else { return [] }
   let origin = view.textContainerOrigin
   let truncates = view.textContainer?.lineBreakMode == .byTruncatingTail
-  var rects: [(rect: CGRect, pill: MacInlinePill)] = []
+  var rects: [(rect: CGRect, pill: MacInlinePill, drawSymbol: ((CGContext) -> Void)?)] = []
   layoutManager.enumerateTextLayoutFragments(
     from: layoutManager.documentRange.location, options: [.ensuresLayout]
   ) { fragment in
@@ -592,11 +654,21 @@ private func macPillSpan(
         let top = min(baseline - ascent, max(baseline - ascent - pill.padTop, line.minY + inset))
         let bottom = max(
           baseline + descent, min(baseline + descent + pill.padBottom, line.maxY - inset))
+        var drawSymbol: ((CGContext) -> Void)?
+        lineStr.enumerateAttribute(MacInlineRuns.symbolKey, in: subRange) { value, range, _ in
+          guard let symbol = value as? MacInlineSymbol,
+            let font = lineStr.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont,
+            let pad = macPillSpan(lineFrag, range, truncates: truncates) else { return }
+          let ink = lineStr.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor
+          drawSymbol = { ctx in
+            symbol.draw(font, x: line.minX + pad.minX, baseline: baseline, flipped: true, fallback: ink, in: ctx)
+          }
+        }
         rects.append(
           (
             CGRect(
               x: line.minX + span.minX, y: top, width: span.maxX - span.minX, height: bottom - top),
-            pill
+            pill, drawSymbol
           ))
       }
     }
@@ -606,13 +678,9 @@ private func macPillSpan(
 }
 
 @MainActor func drawMacParagraphPills(_ view: NSTextView, in rect: NSRect) {
-  for (rect, pill) in macParagraphPillRects(view, in: rect) {
-    let r = min(pill.radius, min(rect.width, rect.height) / 2)
-    pill.color.setFill()
-    if r > 0 {
-      NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill()
-    } else {
-      rect.fill()
-    }
+  guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+  for (rect, pill, drawSymbol) in macParagraphPillRects(view, in: rect) {
+    macPaintPill(pill, rect, in: ctx)
+    drawSymbol?(ctx)
   }
 }
