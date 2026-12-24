@@ -199,6 +199,16 @@
       ],
       "verify": null,
       "note": "Backport of upstream eeb534b73e; drop when the base passes it."
+    },
+    {
+      "id": "ios-filling-tab-bar-behind-keyboard",
+      "title": "Keep a tab bar that fills the session behind the keyboard",
+      "issue": null,
+      "commits": [
+        "e775490f0f95b1cc1d23ca64281d5af61163ec55"
+      ],
+      "verify": null,
+      "note": "Extends upstream dbf61e5c4b to tabs mounted by 494f5a44c2; unfiled upstream."
     }
   ]
 }
