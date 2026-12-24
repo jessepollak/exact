@@ -150,6 +150,18 @@
       ],
       "verify": null,
       "note": "Adds snapshot, revision-hooked trace, wheel-delta scroll, and metrics ops to MacControlServer for sleep-proof --exact-background drives; unfiled upstream."
+    },
+    {
+      "id": "ios-selectable-paragraph-pill-line-height",
+      "title": "Keep fixed line height in selectable paragraphs on iOS",
+      "issue": null,
+      "commits": [
+        "ac14805462e8f32fcbf8d245cd79206a70cf2c15",
+        "2c9ad9840eb3d19b4d3876bc0a044d74b730f948",
+        "913e72c84d11014087b507f2a5101a2106ec80ef"
+      ],
+      "verify": null,
+      "note": "Initializes SelectableParagraph with TextKit 1 NSLayoutManager so iOS wrapped inline-code pills stay vertically aligned with text; landed from ask/8c912b, unfiled upstream."
     }
   ]
 }
