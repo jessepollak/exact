@@ -49,13 +49,13 @@ function worktreeCount(dir) {
     .stdout.split('\n').filter((l) => l.startsWith('worktree ')).length;
 }
 
-test('live manifest parses and validates with 17 patches and 32 commits from roots/main-ab16457ea9', () => {
+test('live manifest parses and validates with 17 patches and 33 commits from roots/main-ab16457ea9', () => {
   const manifest = loadManifest(path.join(HERE, 'manifest.json'));
   assert.equal(manifest.version, 1);
   assert.equal(manifest.upstreamRepo, 'expo/exact');
   assert.equal(manifest.patches.length, 17);
   const commitTotal = manifest.patches.reduce((n, p) => n + p.commits.length, 0);
-  assert.equal(commitTotal, 32);
+  assert.equal(commitTotal, 33);
   const pan = manifest.patches.find((p) => p.issue === 8309);
   assert.ok(pan.commits.some((c) => c.startsWith('cb63dfc473')));
   assert.ok(manifest.patches.some((p) => p.commits.some((c) => c.startsWith('9037ded9a2'))));
@@ -81,6 +81,7 @@ test('live manifest parses and validates with 17 patches and 32 commits from roo
     "24fffea5f7ee3bc3e8ced0c017e850de3690553d",
     "4ff8f96269dce3f1bc1fd1b849b8f6c89a0b1584",
     "c28848d5bdca860204e58d89cd1c1bb52e55a82c",
+    "81ce121299481cc561b8cb548829e31688df6793",
   ]);
   for (const p of manifest.patches) {
     assert.equal(p.verify, null);
