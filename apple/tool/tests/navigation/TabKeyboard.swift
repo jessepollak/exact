@@ -19,7 +19,7 @@ struct TabKeyboardMain {
 
     func run(
       _ name: String, cover: Bool = false, owners: Bool = false, inner: Bool = false,
-      open: Bool = false, _ rest: CGRect
+      fills: Bool = false, open: Bool = false, _ rest: CGRect
     ) {
       ownerViewport = owners
       let session = SessionView(frame: rest)
@@ -30,8 +30,9 @@ struct TabKeyboardMain {
       session.owner = owner
       session.viewportCover = cover
       root.addSubview(session)
-      let mount = inner ? UIView(frame: session.bounds) : session
-      if inner {
+      let mount = inner || fills ? UIView(frame: session.bounds) : session
+      if inner || fills {
+        if fills { mount.autoresizingMask = [.flexibleWidth, .flexibleHeight] }
         session.addSubview(mount)
         session.outletMount = mount
       }
@@ -170,6 +171,8 @@ struct TabKeyboardMain {
     run("cover", cover: true, root.bounds)
     run("owners", owners: true, root.bounds)
     run("open", open: true, root.safeAreaLayoutGuide.layoutFrame)
+    run("fills", fills: true, root.safeAreaLayoutGuide.layoutFrame)
+    run("fills cover", cover: true, fills: true, root.bounds)
     run("inner", inner: true, root.safeAreaLayoutGuide.layoutFrame)
     if failures.isEmpty {
       print("TAB_KEYBOARD_PASSED")

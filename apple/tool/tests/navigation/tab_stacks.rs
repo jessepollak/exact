@@ -494,9 +494,15 @@ fn a_docked_keyboard_covers_the_tab_bar_and_shortens_its_pages() {
         ),
         (
             "moves-inner-tabs",
-            "target === session ? keyboardCover(session) : 0",
-            "keyboardCover(session)",
+            "underKeyboard = fills ? keyboardCover(session) : 0",
+            "underKeyboard = keyboardCover(session)",
             "the inner tabs end at",
+        ),
+        (
+            "lifts-filling-tabs",
+            "target === session || target.convert(targetBounds, to: session) == session.bounds",
+            "target === session",
+            "fills: behind the keyboard the bar ends at",
         ),
         (
             "stretches-on-sync",
