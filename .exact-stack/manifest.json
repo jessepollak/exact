@@ -189,6 +189,16 @@
       ],
       "verify": null,
       "note": "Adds native inline symbols and pill edges, and an optional hover rectangle; unfiled upstream."
+    },
+    {
+      "id": "ios-pages-move-with-keyboard",
+      "title": "Move iOS pages with the keyboard",
+      "issue": null,
+      "commits": [
+        "e7ee6b3a96b08b26c84284b585a0bc469b9fd14d"
+      ],
+      "verify": null,
+      "note": "Backport of upstream eeb534b73e; drop when the base passes it."
     }
   ]
 }

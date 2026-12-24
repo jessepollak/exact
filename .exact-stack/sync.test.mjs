@@ -49,13 +49,13 @@ function worktreeCount(dir) {
     .stdout.split('\n').filter((l) => l.startsWith('worktree ')).length;
 }
 
-test('live manifest parses and validates with 17 patches and 33 commits from roots/main-ab16457ea9', () => {
+test('live manifest parses and validates with 18 patches and 34 commits from roots/main-ab16457ea9', () => {
   const manifest = loadManifest(path.join(HERE, 'manifest.json'));
   assert.equal(manifest.version, 1);
   assert.equal(manifest.upstreamRepo, 'expo/exact');
-  assert.equal(manifest.patches.length, 17);
+  assert.equal(manifest.patches.length, 18);
   const commitTotal = manifest.patches.reduce((n, p) => n + p.commits.length, 0);
-  assert.equal(commitTotal, 33);
+  assert.equal(commitTotal, 34);
   const pan = manifest.patches.find((p) => p.issue === 8309);
   assert.ok(pan.commits.some((c) => c.startsWith('cb63dfc473')));
   assert.ok(manifest.patches.some((p) => p.commits.some((c) => c.startsWith('9037ded9a2'))));
@@ -73,7 +73,10 @@ test('live manifest parses and validates with 17 patches and 33 commits from roo
   assert.deepEqual(pills.commits.map((c) => c.slice(0, 10)), ['d9e7614419']);
   const ctrl = manifest.patches.find((p) => p.id === 'macos-control-socket-offscreen-capture');
   assert.deepEqual(ctrl.commits.map((c) => c.slice(0, 10)), ['a51d62da69', '2c00ba4735', '27db4745fb']);
-  assert.deepEqual(manifest.patches.at(-1).commits, [
+  const keyboard = manifest.patches.find((p) => p.id === 'ios-pages-move-with-keyboard');
+  assert.deepEqual(keyboard.commits.map((c) => c.slice(0, 10)), ['e7ee6b3a96']);
+  const chips = manifest.patches.find((p) => p.id === 'inline-chip-adornments-and-hover-fragments');
+  assert.deepEqual(chips.commits, [
     "05a9d7bceda97ed924302ca25fe1c443f9fab5ae",
     "d709cf899df517be3f14f3afe86620ebc4b4aa46",
     "fb09cf7105194cf2a3a01051a22dda776bf43163",
