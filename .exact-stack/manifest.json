@@ -209,6 +209,16 @@
       ],
       "verify": null,
       "note": "Extends upstream dbf61e5c4b to tabs mounted by 494f5a44c2; unfiled upstream."
+    },
+    {
+      "id": "ios-still-tabs-and-riding-composer",
+      "title": "Keep iOS tabs still while the keyboard moves",
+      "issue": null,
+      "commits": [
+        "1768c5327eb2bfdf6900055154ad5f2e5e8ccfb3"
+      ],
+      "verify": null,
+      "note": "Builds on ios-pages-move-with-keyboard and ios-filling-tab-bar-behind-keyboard; unfiled upstream."
     }
   ]
 }
