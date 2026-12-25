@@ -229,6 +229,16 @@
       ],
       "verify": null,
       "note": "Applies on ios-still-tabs-and-riding-composer; unfiled upstream."
+    },
+    {
+      "id": "ios-view-layer-cycle-guards",
+      "title": "Refuse UIView and CALayer cycles when mounting on iOS",
+      "issue": null,
+      "commits": [
+        "c315641448e12a04d7cb1fba3d2f3a86aba9d1ba"
+      ],
+      "verify": null,
+      "note": "Applies on ios-native-tab-menu; defensive cycle guards with NSLog diagnostics; unfiled upstream."
     }
   ]
 }
