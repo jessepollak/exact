@@ -219,6 +219,16 @@
       ],
       "verify": null,
       "note": "Builds on ios-pages-move-with-keyboard and ios-filling-tab-bar-behind-keyboard; unfiled upstream."
+    },
+    {
+      "id": "ios-native-tab-menu",
+      "title": "Open a tab's flat context menu natively on iOS",
+      "issue": null,
+      "commits": [
+        "baa3d381c0f7ad5077007a3c1f6ce7d86dee891e"
+      ],
+      "verify": null,
+      "note": "Applies on ios-still-tabs-and-riding-composer; unfiled upstream."
     }
   ]
 }
