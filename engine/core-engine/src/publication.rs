@@ -1351,7 +1351,19 @@ impl<const SELECT: u32> Sites<SELECT> {
                         .map(|s| s.try_string().map_err(fault))
                         .transpose()
                 };
-                let symbol = text(PropId::InlineSymbol)?.unwrap_or_default();
+                let mut symbol = text(PropId::InlineSymbol)?.unwrap_or_default();
+                #[cfg(exact_canvas_images)]
+                let portable = self.portable_symbols;
+                #[cfg(not(exact_canvas_images))]
+                let portable = false;
+                if !portable {
+                    let source = exact_core_plan::icons::resolve_source(&self.plan, &symbol);
+                    let role = source.as_deref().unwrap_or(&symbol).strip_prefix("symbol:");
+                    let key = role.map(exact_schema::apple_symbol_name).filter(|k| !k.is_empty());
+                    if let Some(key) = key.map(String::from) {
+                        symbol = key;
+                    }
+                }
                 let colour = |id| -> Result<Option<[u32; 2]>, String> {
                     Ok(text(id)?.as_deref().and_then(|s| exact_core_plan::inline_colour(&self.plan, s)))
                 };
