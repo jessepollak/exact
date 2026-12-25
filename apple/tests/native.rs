@@ -13,7 +13,9 @@ impl Platform for Measure {
     }
 }
 fn boot(source: &str) -> Session {
-    let plan = contract::compile(source).unwrap();
+    boot_plan(&contract::compile(source).unwrap())
+}
+fn boot_plan(plan: &exact_plan::Plan) -> Session {
     let mut s =
         Session::boot::<true>(&plan.encode(), 1, 390., 844., 17., Box::new(Measure)).unwrap();
     assert!(s.open("/"));
@@ -325,14 +327,27 @@ fn markdown_label_publishes_the_lines_and_faces_measured_for_uikit() {
 fn inline_symbol_name_reaches_the_snapshot_side_text() {
     use exact_apple_session::{exact_snapshot_apply, exact_snapshot_side_text, Held};
     use exact_scene::{Revision, Table};
-    let mut s = boot(
-        r##"component App:
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("inline-symbol");
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    let svg = r#"<svg viewBox="0 0 16 16"><path d="M1 1h9v9H1Z"/></svg>"#;
+    std::fs::write(dir.join("assets/mark.svg"), svg).unwrap();
+    let forma = "forma app\n\nicons\n  icon.mark = icon(svg \"mark.svg\")\n";
+    std::fs::write(dir.join("app.forma"), forma).unwrap();
+    let file = dir.join("app.contract");
+    let app = r##"fn glyph(chip: string) -> string = chip == "a" ? "symbol:icon.mark" : "symbol:star"
+
+component App:
+  state chip: string = "a"
   view:
-    text:
-      text "Open "
-      text "chip" inline-symbol="symbol:star" inline-symbol-color="#cc0000"
-"##,
-    );
+    column:
+      text:
+        text "Open "
+        text "chip" inline-symbol=glyph(chip) inline-symbol-color="#cc0000"
+        text "star" inline-symbol="symbol:star"
+      image glyph(chip)
+"##;
+    std::fs::write(&file, app).unwrap();
+    let mut s = boot_plan(&contract::compile_path(&file).unwrap());
     let revision = s.engine().unwrap().take_revision().unwrap().unwrap();
     let mut held = Held::default();
     let raw = std::ptr::from_mut(&mut held).cast();
@@ -355,6 +370,6 @@ fn inline_symbol_name_reaches_the_snapshot_side_text() {
                 (count > 0).then(|| std::slice::from_raw_parts(name, count).to_vec())
             })
             .collect();
-        assert_eq!(names, [b"symbol:star".to_vec()]);
+        assert_eq!(names, [b"mark.svg".to_vec(), b"star".to_vec()]);
     }
 }
