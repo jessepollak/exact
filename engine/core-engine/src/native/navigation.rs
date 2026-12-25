@@ -119,6 +119,7 @@ impl crate::publication::Projection {
         plan: &Plan,
         dialogs: bool,
         links: Option<NativeTables>,
+        sites: &crate::publication::Sites<SELECT>,
     ) -> Result<(), String> {
         let reader = core.reader();
         let backs = if let Some(nav) = with_bar::<SELECT, _>(self.nav.as_mut()) {
@@ -126,6 +127,9 @@ impl crate::publication::Projection {
         } else {
             Vec::new()
         };
+        if let Some(nav) = with_bar::<SELECT, _>(self.nav.as_ref()) {
+            sites.publish_tab_bars(&reader, numbers, &mut self.tables, nav.tabbed);
+        }
         if dialogs {
             self.dialogs
                 .publish(&mut self.tables, links, numbers, &self.rows, &reader, core)?;

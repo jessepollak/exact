@@ -14,6 +14,8 @@ pub(super) struct Menus {
     pub dialogs: BTreeSet<u32>,
     /// Buttons that act on a tap and open their menu on a hold.
     holds: BTreeMap<u32, u32>,
+    /// Tabs in the native bar and the flat menu their long press opens.
+    tabs: BTreeMap<u32, u32>,
     /// The menus of a navigation entry.
     entries: Named,
 }
@@ -240,6 +242,24 @@ impl Dialogs {
             add(&mut result.entries, route(reader, node));
         }
         for (&id, (props, press)) in &self.parts {
+            if props
+                .string(StringProperty::RoleTokens)
+                .is_some_and(|r| r == "tab")
+            {
+                if sides.tab_bar_items.contains_key(&u64::from(id)) {
+                    if let Some(name) = context_id(props) {
+                        let own = find(&beside, parent(reader, id), &name);
+                        let menu = match own {
+                            Some(menu) => Some(menu.ok_or(POPOVER_ERR)?),
+                            None => result.nearest(reader, id, &name)?,
+                        };
+                        if let Some(menu) = menu {
+                            result.tabs.insert(id, menu);
+                        }
+                    }
+                }
+                continue;
+            }
             // A button with an action keeps its menu for a hold.
             let key = if *press {
                 PropId::ContextPopover
@@ -328,6 +348,16 @@ impl Menus {
         let Some(id) = context_id(props) else {
             return Ok(None);
         };
+        // A tab outside the native bar, or whose menu is not mounted, opens nothing.
+        if props
+            .string(StringProperty::RoleTokens)
+            .is_some_and(|r| r == "tab")
+        {
+            let menu = self.tabs.get(&node);
+            return Ok(menu.map(|&root| {
+                exact_scene::ContextMenu::new(node, root, menu_order(props))
+            }));
+        }
         let held = self.holds.get(&node);
         if held.is_none() && props.string(StringProperty::Href).is_none() {
             return Err(POPOVER_ERR.into());

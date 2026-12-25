@@ -83,12 +83,14 @@ impl SwiftHooks {
         menus: bool,
         contexts: bool,
     ) {
+        let tab_menus = self.tab_menus && menus;
         self.menu_interactions |= menus && contexts;
         if chrome && menus {
             sources.group("swift", &["BarMenu", "BarSelection"]);
         }
         sources.swift(menus, "swift/ButtonMenu");
         sources.swift(menus && contexts, "swift/LinkMenu");
+        sources.swift(tab_menus, "tabs/TabMenu");
         swift_sources! { out;
             chrome && menus => ["@MainActor @inline(__always) func settleBarSelection(_ host: SessionView, _ accepted: Bool) {\n  BarPop.settle(host, accepted)\n  refreshBarMenus(host)\n}\n"];
             chrome && !menus => ["@MainActor @inline(__always) func barMenu(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) -> UIMenu? { nil }\n@MainActor @inline(__always) func barMenuFlag(_ host: SessionView, _ id: UInt32) -> UInt32 { 0 }\n"];
@@ -97,6 +99,7 @@ impl SwiftHooks {
             menus && self.images => [include_str!("../../../swift/MenuSymbol.swift")];
             menus && !self.images => ["@MainActor func menuSymbol(_ host: SessionView, _ scene: Snapshot, _ id: UInt32, render: Bool) -> (key: String?, image: UIImage?) { (nil, nil) }\n"];
             !menus => ["@inline(__always) func bindButtonMenu(_ host: SessionView, _ view: UIView, _ node: ExactSceneNode?) {}\n@inline(__always) func refreshButtonMenus(_ host: SessionView) {}\n"];
+            self.native_tab_bar && !tab_menus => ["@inline(__always) func opensTabMenu(_ scene: Snapshot, _ id: UInt32) -> Bool { false }\n@inline(__always) func bindTabMenu(_ host: SessionView, _ bar: UITabBar?, _ current: AnyObject?, _ tab: @escaping TabAtPoint) -> AnyObject? { nil }\n"];
             !(menus && contexts) => ["@inline(__always) func bindLinkMenu(_ host: SessionView, _ view: UIView, _ node: ExactSceneNode?) {}\n"];
         }
     }

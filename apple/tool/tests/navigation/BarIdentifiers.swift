@@ -1069,3 +1069,8 @@ enum Main {
     exit(0)
   }
 }
+
+func opensTabMenu(_: Snapshot, _: UInt32) -> Bool { false }
+@MainActor func bindTabMenu(
+  _: SessionView, _: UITabBar?, _: AnyObject?, _: @escaping TabAtPoint
+) -> AnyObject? { nil }

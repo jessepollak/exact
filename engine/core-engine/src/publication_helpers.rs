@@ -130,10 +130,8 @@ impl<const SELECT: u32> Sites<SELECT> {
             &self.plan,
             self.dialogs,
             self.native.copied(),
+            self,
         )?;
-        if let Some(nav) = crate::native::with_bar::<SELECT, _>(projection.nav.as_ref()) {
-            self.publish_tab_bars(&core.reader(), numbers, &mut projection.tables, nav.tabbed);
-        }
         Ok(())
     }
 

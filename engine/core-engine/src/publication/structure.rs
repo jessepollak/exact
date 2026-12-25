@@ -435,6 +435,7 @@ impl Built {
         last: &mut Projection,
         #[cfg(exact_native)] pushed: &BTreeSet<u64>,
         #[cfg(exact_native)] plan: &exact_plan::Plan,
+        #[cfg(exact_native)] sites: &Sites<SELECT>,
     ) -> Result<(), String> {
         numbers.install(self.numbers).map_err(fault)?;
         let tables = &mut last.tables;
@@ -538,6 +539,7 @@ impl Built {
                     plan,
                     rebuild_dialogs,
                     self.links,
+                    sites,
                 )?;
             }
         }

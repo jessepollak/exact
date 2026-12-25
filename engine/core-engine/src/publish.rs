@@ -326,6 +326,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
                                         last_mut,
                                         pushed,
                                         plan,
+                                        sites,
                                     )?;
                                     sites.update_stacking_inputs(last_mut, &removed_slots, fresh);
                                     Ok(())
@@ -338,7 +339,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
                         let mut next = last.clone();
                         core.table_work()
                             .count(|c| c.bytes_copied += last.tables.extent().1);
-                        built.install::<SELECT>(core, &mut numbers, &mut next, pushed, plan)?;
+                        built.install::<SELECT>(core, &mut numbers, &mut next, pushed, plan, sites)?;
                         let tables = &mut next.tables;
                         let items = Some(tables.items.as_slice());
                         sites.publish_scene_wide(core, &numbers, items, &mut tables.sides);

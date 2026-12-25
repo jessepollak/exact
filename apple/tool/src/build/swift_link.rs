@@ -507,6 +507,7 @@ pub(super) fn select_opt_in_hosts(
     hooks.remote_tab_icons = !canvas && (resident || own.config.uikit.remote_tab_icons);
     let tabs = hooks.remote_tab_icons || link::plan_uses_native_tab_bar(plan);
     hooks.native_tab_bar = host(tabs, "native UITabBarController")? || (!canvas && dynamic_core);
+    hooks.tab_menus = hooks.native_tab_bar && (reloadable || selection::tab_menus(plan));
     hooks.app_fonts = exact_apple_stamp::plist::collect_bundled_fonts(app_dir, plan);
     // The system faces have no line gap, also in italics and in the generic families.
     hooks.font_lines = reloadable || link::plan_uses_custom_fonts(plan);
