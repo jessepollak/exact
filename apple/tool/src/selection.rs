@@ -1256,6 +1256,15 @@ pub fn test_identifiers(plan: &Plan) -> bool {
     native_property(plan, &[PropId::TestId])
 }
 
+/// Whether a native tab can name a menu that opens on a long press.
+pub(crate) fn tab_menus(plan: &Plan) -> bool {
+    use exact_apple_stamp::popovers::{all_closed_words, last_prop};
+    exact_core_link::native_tab_bars(plan).flatten().any(|id| {
+        last_prop(plan, &plan.node(id), PropId::ContextPopover)
+            .is_some_and(|b| !all_closed_words(plan, &b, str::is_empty))
+    })
+}
+
 /// Opt-in SDUI host bridge selection (`LLP 1210.000`, `P9`: 0 B on apps without SDUI surfaces).
 pub(crate) fn sdui(plan: &Plan) -> bool {
     let has_x3rs_fetch = plan.fetches.iter().any(|fetch| {

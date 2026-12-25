@@ -464,3 +464,288 @@ fn bar_menu_checks_retained_spacers_and_slot_fills() {
             .any(|r| r.key.as_deref() == Some("host.ios.unpresented-popover")));
     }
 }
+
+const TAB_MENU: &str = r#"routes nav:
+  tab home "/"
+  tab saved "/saved"
+component App:
+  state picked = 0
+  state shown = true
+  state word = "row"
+  state blank = ""
+  action pick:
+    picked = picked + 1
+  view:
+    main:
+      row role="tablist":
+        for t in nav.tabs key=t.name:
+          Tab(label=t.name, menu="", pick=pick)
+        Tab(label="New", menu=(shown ? "new-menu" : ""), pick=pick)
+      text "Row" id=word
+      Menu()
+component Menu:
+  state chats = 0
+  action chat:
+    chats = chats + 1
+  view:
+    column id="new-menu" popover="auto" role="menu":
+      button press=chat popovertarget="new-menu" popovertargetaction="hide":
+        text "New chat"
+component Tab:
+  props:
+    label: string
+    menu: string
+    pick: action
+  view:
+    button role="tab" contextmenu=pick contextPopover=menu press=pick:
+      image "symbol:house" alt=""
+      text label
+"#;
+
+fn admits_tab_menu(source: &str) -> bool {
+    let (dir, plan) = compile_ios_plan(source);
+    admit_ios_plan(&plan, dir.path(), false).is_ok()
+}
+
+#[test]
+fn a_native_tab_opens_a_flat_context_menu() {
+    assert!(admits_tab_menu(TAB_MENU));
+    let root = "main navigationKey=`${top(nav).id}` navigationBack=\"back\":";
+    assert!(admits_tab_menu(&TAB_MENU.replace("main:", root)));
+    for (from, to) in [
+        ("contextmenu=pick ", ""),
+        ("\"new-menu\" : \"\"", "\"other\" : \"\""),
+        ("\"new-menu\" : \"\"", "\"new-menu\" : \"other\""),
+        ("press=chat ", ""),
+        ("action=\"hide\"", "action=\"show\""),
+        (
+            "text \"Row\" id=word",
+            "column id=\"new-menu\" popover=\"auto\"",
+        ),
+        // UIKit draws none of these tabs.
+        ("role=\"tab\"", "role=\"button\""),
+        ("  tab saved", "  saved"),
+        ("image \"symbol:house\" alt=\"\"", "text \"Icon\""),
+        ("symbol:house", "symbol:"),
+        ("      text \"Row\" id=word\n      Menu()", "        Menu()"),
+        ("text label", "text (label == \"\" ? \"\" : \" \")"),
+        ("text label", "text label display=\"none\""),
+        ("role=\"tab\"", "role=\"tab\" display=\"none\""),
+        ("role=\"tablist\"", "role=\"tablist\" appearance=\"none\""),
+        (
+            "role=\"tablist\"",
+            "role=\"tablist\" aria-orientation=\"vertical\"",
+        ),
+        (
+            "      row role=\"tablist\":",
+            "      row role=\"tablist\":\n        button \"Other\" press=pick",
+        ),
+        (
+            "      row role=\"tablist\":",
+            "      for e in stack(nav) key=e.id:\n       column navigationKey=`${e.id}`:\n        row role=\"tablist\":",
+        ),
+    ] {
+        let changed = TAB_MENU.replace(from, to);
+        assert_ne!(changed, TAB_MENU, "{from}");
+        let changed = if to.contains("navigationKey") {
+            changed
+                .replace("        for t in", "         for t in")
+                .replace("        Tab(label=\"New", "         Tab(label=\"New")
+        } else {
+            changed
+        };
+        assert!(!admits_tab_menu(&changed), "{from} -> {to}");
+    }
+}
+
+#[test]
+fn a_tab_menu_leaves_unrelated_menus_alone() {
+    let source = TAB_MENU.replace(
+        "      text \"Row\"",
+        r#"        Tab(label="Edit", menu="edit-menu", pick=pick)
+      column id="edit-menu" popover="auto" role="menu":
+        button press=pick popovertarget="edit-menu" popovertargetaction="hide":
+          text "Rename"
+      for e in stack(nav) key=e.id:
+        column navigationKey=`${e.id}`:
+          header:
+            h2 "Page"
+            row role="group":
+              button popovertarget="choices":
+                text "Choices"
+          column id="choices" popover="auto" role="menu":
+            button press=pick popovertarget="choices" popovertargetaction="hide":
+              text "Sort"
+          link href="/" contextmenu=pick contextPopover=`card-${e.id}`:
+            text "Lake"
+          column id=`card-${e.id}` popover="auto" role="menu":
+            button press=pick popovertarget=`card-${e.id}` popovertargetaction="hide":
+              text "Save"
+            button popovertarget=`inner-${e.id}`:
+              text "Collections"
+            column id=`inner-${e.id}` popover="auto" role="menu":
+              button press=pick popovertarget=`inner-${e.id}` popovertargetaction="hide":
+                text "City"
+      text "Row""#,
+    );
+    assert!(admits_tab_menu(&source));
+    // This link could name the tab's menu.
+    let shared = source.replace("contextPopover=`card-${e.id}`", "contextPopover=word");
+    assert!(!admits_tab_menu(&shared));
+}
+
+#[test]
+fn a_native_tab_needs_a_title() {
+    let menu_tab = |parts: &str| {
+        TAB_MENU.replace(
+            "        Tab(label=\"New\", menu=(shown ? \"new-menu\" : \"\"), pick=pick)",
+            &format!("        button role=\"tab\" contextmenu=pick contextPopover=\"new-menu\" press=pick{parts}"),
+        )
+    };
+    let icon = ":\n          image \"symbol:house\" alt=\"\"\n          text ";
+    for (parts, legal) in [
+        (format!("{icon}\"New\""), true),
+        (format!("{icon}blank"), false),
+        (format!("{icon}(shown ? \" \" : \"\")"), false),
+        (format!(" aria-label=\"New\"{icon}blank"), true),
+        (format!(" aria-label=blank{icon}blank"), false),
+        (format!("{icon}(shown ? \"New\" : \"\")"), true),
+    ] {
+        assert_eq!(admits_tab_menu(&menu_tab(&parts)), legal, "{parts}");
+    }
+    // One untitled tab keeps UIKit from drawing its neighbors.
+    let neighbor = TAB_MENU.replace(
+        "      text \"Row\"",
+        "        Tab(label=blank, menu=\"\", pick=pick)\n      text \"Row\"",
+    );
+    assert!(!admits_tab_menu(&neighbor));
+}
+
+#[test]
+fn a_native_bar_needs_two_shown_tabs() {
+    for (hidden, legal) in [("", true), (" display=\"none\"", false)] {
+        let source = TAB_MENU.replace(
+            "        for t in nav.tabs key=t.name:\n          Tab(label=t.name, menu=\"\", pick=pick)\n",
+            &format!("        button role=\"tab\" press=pick{hidden}:\n          image \"symbol:house\" alt=\"\"\n          text \"Home\"\n"),
+        );
+        assert_ne!(source, TAB_MENU);
+        assert_eq!(admits_tab_menu(&source), legal, "{hidden}");
+    }
+}
+
+#[test]
+fn a_native_bar_counts_only_tabs_that_show_together() {
+    let (head, rest) = TAB_MENU.split_once("        for t in").unwrap();
+    let (_, tail) = rest.split_once("      text \"Row\"").unwrap();
+    let menu = "Tab(label=\"New\", menu=\"new-menu\", pick=pick)";
+    let plain = "Tab(label=\"Home\", menu=\"\", pick=pick)";
+    // Whether the build links the native bar, and whether the menu is admitted.
+    for (tabs, bar, legal) in [
+        (format!("if shown:\n  {menu}"), false, false),
+        (
+            format!("if shown:\n  if picked == 0:\n    {menu}"),
+            false,
+            false,
+        ),
+        (
+            format!("if shown:\n  {menu}\nelse:\n  {plain}"),
+            false,
+            false,
+        ),
+        (
+            format!("if shown:\n  {menu}\nelse:\n  {plain}\n  {plain}"),
+            true,
+            false,
+        ),
+        (
+            format!("if shown:\n  {menu}\nelse:\n  for i in [1, 2] key=i:\n    {plain}"),
+            true,
+            false,
+        ),
+        (format!("{plain}\nif shown:\n  {menu}"), true, true),
+        (format!("if shown:\n  {menu}\n  {plain}"), true, true),
+        (
+            format!("if shown:\n  {menu}\nif picked == 0:\n  {plain}"),
+            true,
+            true,
+        ),
+        (format!("for i in [1, 2] key=i:\n  {menu}"), true, true),
+        (
+            format!("if shown:\n  for i in [1, 2] key=i:\n    {menu}"),
+            true,
+            true,
+        ),
+        (
+            format!("for i in [1, 2] key=i:\n  if i == 1:\n    {menu}"),
+            true,
+            true,
+        ),
+        (
+            format!("for i in [1, 2] key=i:\n  if i == 1:\n    {menu}\n  else:\n    {plain}"),
+            true,
+            true,
+        ),
+    ] {
+        let tabs: String = tabs.lines().map(|l| format!("        {l}\n")).collect();
+        let source = format!("{head}{tabs}      text \"Row\"{tail}");
+        let (dir, plan) = compile_ios_plan(&source);
+        assert_eq!(
+            exact_core_link::plan_uses_native_tab_bar(&plan),
+            bar,
+            "{tabs}"
+        );
+        assert_eq!(
+            admit_ios_plan(&plan, dir.path(), false).is_ok(),
+            legal,
+            "{tabs}"
+        );
+    }
+}
+
+#[test]
+fn a_tab_menu_and_a_link_menu_share_the_app_root() {
+    let source = TAB_MENU
+        .replace(
+            "main:",
+            "main navigationKey=`${top(nav).id}` navigationBack=\"back\":",
+        )
+        .replace(
+            "      text \"Row\"",
+            r#"      link href="/" contextmenu=pick contextPopover="card":
+        text "Lake"
+      column id="card" popover="auto" role="menu":
+        button press=pick popovertarget="card" popovertargetaction="hide":
+          text "Save"
+        button popovertarget="inner":
+          text "Collections"
+        column id="inner" popover="auto" role="menu":
+          button press=pick popovertarget="inner" popovertargetaction="hide":
+            text "City"
+      text "Row""#,
+        );
+    assert!(admits_tab_menu(&source));
+    // A tab opens only a flat menu.
+    let nested = source.replace("\"new-menu\" : \"\"", "\"card\" : \"\"");
+    assert_ne!(nested, source);
+    assert!(!admits_tab_menu(&nested));
+}
+
+#[test]
+fn a_tab_menu_mounts_once() {
+    let conditional = TAB_MENU.replace("      Menu()", "      if shown:\n        Menu()");
+    assert!(admits_tab_menu(&conditional));
+    let twice = TAB_MENU.replace("      Menu()", "      Menu()\n      Menu()");
+    assert!(!admits_tab_menu(&twice));
+    // Each outlet mounts the slot's menu again.
+    for (outlets, legal) in [(1, true), (2, false)] {
+        let source = TAB_MENU.replace("      Menu()", "      Panel():\n        Menu()")
+            + "component Panel:\n  slot\n  view:\n    column:\n"
+            + &"      children\n".repeat(outlets);
+        assert_eq!(admits_tab_menu(&source), legal, "{outlets}");
+    }
+    let repeated = TAB_MENU.replace(
+        "      Menu()",
+        "      for i in [1, 2] key=i:\n        Menu()",
+    );
+    assert!(!admits_tab_menu(&repeated));
+}

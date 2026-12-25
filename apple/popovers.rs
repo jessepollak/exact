@@ -19,7 +19,7 @@ use exact_schema::{NodeType, PropId};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MESSAGE: &str = "UIKit needs an unambiguous popover target and a supported opener";
-pub const GUIDANCE: &str = "Open a panel with a button or showPopover. Give the panel and any named source unique constant ids outside loops and conditions. Open a menu from a navigation bar button, a button beside it or a routed link.";
+pub const GUIDANCE: &str = "Open a panel with a button or showPopover. Give the panel and any named source unique constant ids outside loops and conditions. Open a menu from a navigation bar button, a button beside it, a native tab or a routed link.";
 
 pub fn last_prop(plan: &Plan, node: &NodesRow, prop: PropId) -> Option<BindingsRow> {
     node_props(plan, node)
@@ -540,6 +540,88 @@ fn menu_nodes(mounts: &Mounts<'_>, inactive_site: fn(&Plan, NodesId) -> bool) ->
             && children(root).all(|id| choice(id, root)))
         .then_some(opener)
     };
+    let may_be = |id, key, name: &str| {
+        prop(id, key).is_some_and(|b| {
+            let mut named = false;
+            if closed_string_words(plan, &b, |s| named |= s == name) {
+                return named;
+            }
+            pattern_may_match(&open_id_pattern(plan, &b), name)
+        })
+    };
+    // The engine projects a bar only when at least two tabs show and each has an icon and a
+    // title. A value that may qualify passes, since the engine checks the live one.
+    let shown = |id| {
+        let display = node_styles(plan, &plan.node(id))
+            .filter(|b| b.id == StyleId::Display as u16)
+            .last();
+        display.is_none_or(|b| !all_closed_words(plan, &b, |s| s == "none"))
+    };
+    let filled = |id, key| {
+        prop(id, key).is_some_and(|b| !all_closed_words(plan, &b, |s| s.trim().is_empty()))
+    };
+    let drawable = |tab: NodesId| {
+        let icon = |id| {
+            plan.node(id).node_type == NodeType::Image as u8
+                && prop(id, ImageSource).is_some_and(|b| {
+                    !all_closed_words(plan, &b, |src| {
+                        src.strip_prefix("symbol:").is_none_or(str::is_empty)
+                            && !exact_core_plan::native_tables::bundled_tab_icon(src)
+                    })
+                })
+        };
+        let title = |id| {
+            plan.node(id).node_type == NodeType::Text as u8
+                && (filled(id, Text) || !child_ids(id).is_empty())
+        };
+        children(tab).any(|id| shown(id) && icon(id))
+            && (filled(tab, AccessibilityLabel) || children(tab).any(|id| shown(id) && title(id)))
+    };
+    // UIKit draws a tab only when its whole bar qualifies outside the route pages. The app's
+    // navigation root also has a key, but only it binds the back action.
+    let native_tab = |id: NodesId, route: Option<NodesId>| {
+        let node = plan.node(id);
+        let bar = exact_core_plan::enclosing_row(plan, &node);
+        route.is_none_or(|route| has(route, NavigationBack))
+            && word(id, AccessibilityRole).as_deref() == Some("tab")
+            && node.node_type == NodeType::Pressable as u8
+            && handles(&node, EventKind::Contextmenu)
+            && ![Popovertarget, Popover, Commandfor, Href]
+                .into_iter()
+                .any(|key| has(id, key))
+            && bar.is_some_and(|bar| {
+                exact_core_link::native_tab_bars(plan).any(|tabs| {
+                    let mut bar = children(bar).filter(|&c| shown(c));
+                    tabs.contains(&id)
+                        && shown(id)
+                        && bar.clone().all(|c| tabs.contains(&c) && drawable(c))
+                        && bar.any(|c| exact_core_link::tabs_can_coexist(plan, id, c))
+                })
+            })
+    };
+    // A long press on a native tab opens a flat menu. Either can be absent while the other is
+    // mounted, so the engine pairs the live ones, but only one live menu may have the name.
+    let tab_openers = |root: NodesId| -> Option<Vec<NodesId>> {
+        let name = word(root, Id)?;
+        let named = |&&(id, _): &&(NodesId, _)| may_be(id, ContextPopover, &name);
+        let openers: Vec<_> = contexts.iter().filter(named).collect();
+        // One tab component can draw every tab, with an empty id where there is no menu.
+        let only = |id| {
+            prop(id, ContextPopover)
+                .is_some_and(|b| all_closed_words(plan, &b, |s| s.is_empty() || s == name))
+        };
+        let mut others = ids().filter(|&id| id != root && has(id, Popover));
+        (!name.is_empty()
+            && !openers.is_empty()
+            && openers
+                .iter()
+                .all(|&&(id, route)| only(id) && native_tab(id, route))
+            && single_mount_scope(plan, &plan.component_regions(), root).is_some()
+            && !others.any(|id| may_be(id, Id, &name))
+            && !child_ids(root).is_empty()
+            && children(root).all(|id| choice(id, root)))
+        .then(|| openers.iter().map(|&&(id, _)| id).collect())
+    };
     let group_opener = |id| {
         let n = plan.node(id);
         let mut labels = children(id);
@@ -668,14 +750,26 @@ fn menu_nodes(mounts: &Mounts<'_>, inactive_site: fn(&Plan, NodesId) -> bool) ->
             accepted.insert(root);
             continue;
         }
+        if let Some(openers) = tab_openers(root) {
+            accepted.extend(openers);
+            accepted.extend(children(root));
+            accepted.insert(root);
+            continue;
+        }
         let (Some(route), Some(id_code)) = (route_of(root), expr(root, Id)) else {
             continue;
         };
         let mut nested = children(root).filter(|&id| menu(id));
         if let Some(inner) = nested.next() {
+            // A native tab that cannot name this menu opens its own.
+            let other_tab = |id| {
+                native_tab(id, Some(route))
+                    && prop(id, ContextPopover)
+                        .is_some_and(|b| all_closed_words(plan, &b, |s| !may_be(root, Id, s)))
+            };
             let local = contexts
                 .iter()
-                .filter_map(|&(id, r)| (r == Some(route)).then_some(id));
+                .filter_map(|&(id, r)| (r == Some(route) && !other_tab(id)).then_some(id));
             let linked = |id| contextual(id) && points_to(id, ContextPopover, root) == Some(true);
             if nested.next().is_none()
                 && plan.node(inner).parent == Some(root)
@@ -803,8 +897,7 @@ fn menu_nodes(mounts: &Mounts<'_>, inactive_site: fn(&Plan, NodesId) -> bool) ->
         }
         if contexts.iter().any(|&(id, owner)| {
             (owner == Some(route) || owner.is_none() || !contextual(id))
-                && word(id, ContextPopover)
-                    .is_none_or(|target| word(root, Id).is_none_or(|s| s == target))
+                && word(root, Id).is_none_or(|name| may_be(id, ContextPopover, &name))
         }) {
             continue;
         }
@@ -1035,7 +1128,13 @@ pub fn inspect(plan: &Plan, inactive_site: fn(&Plan, NodesId) -> bool) -> Admiss
         if !context && panels.contains(&id) && (!unsupported_command || prop(Popover).is_none()) {
             continue;
         }
-        if !unsupported_command && menus.contains(&id) && (!context || prop(Href).is_some()) {
+        if !unsupported_command
+            && menus.contains(&id)
+            && (!context
+                || prop(Href).is_some()
+                || prop(AccessibilityRole)
+                    .is_some_and(|b| all_closed_words(plan, &b, |s| s == "tab")))
+        {
             continue;
         }
         let root = uikit_refuses_popover_root(

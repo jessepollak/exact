@@ -11,6 +11,8 @@ pub(super) struct Menus {
     pub openers: BTreeMap<u32, u32>,
     pub actions: BTreeSet<u32>,
     contexts: BTreeMap<u32, u32>,
+    /// A tab in the native bar and the flat menu its long press opens.
+    tabs: BTreeMap<u32, u32>,
 }
 
 fn route(reader: &ReaderProjection, node: u32) -> Option<u32> {
@@ -183,6 +185,16 @@ impl Dialogs {
                     found = true;
                 }
             }
+            for (&tab, (p, _)) in &self.parts {
+                if context_id(p).as_ref() == Some(name)
+                    && sides.tab_bar_items.contains_key(&u64::from(tab))
+                {
+                    if result.tabs.insert(tab, node).is_some() {
+                        return Err(POPOVER_ERR.into());
+                    }
+                    found = true;
+                }
+            }
             if found {
                 continue;
             }
@@ -203,7 +215,8 @@ impl Dialogs {
                     found = true;
                 }
             }
-            if !found {
+            // A menu stays closed while nothing opens it. A live button without a native slot fails.
+            if !found && self.parts.keys().any(|&id| opens(id)) {
                 return Err(POPOVER_ERR.into());
             }
         }
@@ -222,6 +235,14 @@ impl Menus {
         let Some(id) = context_id(props) else {
             return Ok(None);
         };
+        // A tab outside the native bar, or whose menu is not mounted, opens nothing.
+        if props
+            .string(StringProperty::RoleTokens)
+            .is_some_and(|r| r == "tab")
+        {
+            let menu = self.tabs.get(&node);
+            return Ok(menu.map(|&root| exact_scene::ContextMenu::new(node, root)));
+        }
         let root = route(reader, node)
             .and_then(|r| self.contexts.get(&r))
             .ok_or(POPOVER_ERR)?;

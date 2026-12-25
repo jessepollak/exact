@@ -544,3 +544,97 @@ fn page_button_opens_the_menu_beside_it_and_routes_the_choice() {
     assert!(h.apply(&Op::Present).starts_with("taken"));
     assert!(checked(&h));
 }
+
+/// The bar projects only while every tab is titled and nothing else shows in it.
+const TAB_MENU: &str = r#"routes nav:
+  tab home "/"
+  tab saved "/saved"
+component App:
+  state named = true
+  state tabs = true
+  state menus = true
+  state title = "New"
+  state extra = false
+  action name:
+    named = !named
+  action tab:
+    tabs = !tabs
+  action menu:
+    menus = !menus
+  action retitle:
+    title = (title == "" ? "New" : "")
+  action add:
+    extra = !extra
+  view:
+    main navigationKey=`${top(nav).id}` navigationBack="back":
+      column navigationKey=`${top(nav).id}`:
+        button "Name" press=name testId="name"
+        button "Tab" press=tab testId="tab"
+        button "Menu" press=menu testId="menu-switch"
+        button "Title" press=retitle testId="title"
+        button "Extra" press=add testId="extra"
+      row role="tablist":
+        button role="tab" press=name testId="home":
+          image "symbol:home"
+          text "Home"
+        button role="tab" press=name:
+          image "symbol:gear"
+          text "Saved"
+        if tabs:
+          button role="tab" contextmenu=name contextPopover=(named ? "new-menu" : "") press=name testId="new":
+            image "symbol:plus"
+            text title
+        if extra:
+          text "Extra"
+      if menus:
+        column id="new-menu" popover="auto" role="menu" testId="menu":
+          button press=name popovertarget="new-menu" popovertargetaction="hide":
+            text "New chat"
+"#;
+
+#[test]
+fn a_native_tab_publishes_its_flat_menu() {
+    use crate::failure_tests::{Host, Op};
+    use exact_scene::{ContextMenu, TabBarItem};
+    // Without tab routes the same tabs stay in the page.
+    let page = TAB_MENU
+        .replace("  tab home", "  home")
+        .replace("  tab saved", "  saved");
+    for (source, native) in [(TAB_MENU, true), (&page, false)] {
+        let mut h = Host::new(&contract::compile(source).unwrap());
+        h.apply(&Op::Open("/"));
+        let taken = h.apply(&Op::Present);
+        assert!(taken.starts_with("taken"), "{taken}");
+        let (tab, home, menu) = (h.node("new"), h.node("home"), h.node("menu"));
+        assert_eq!(h.scene.row::<TabBarItem>(tab).is_some(), native);
+        let target = h.scene.row::<ContextMenu>(tab).map(|(row, _)| row.target);
+        assert_eq!(target, native.then_some(menu));
+        assert!(h.scene.row::<ContextMenu>(home).is_none());
+    }
+}
+
+#[test]
+fn a_tab_and_its_menu_can_come_and_go_separately() {
+    use crate::failure_tests::{Host, Op};
+    use exact_scene::{ContextMenu, TabBarItem};
+    let mut h = Host::new(&contract::compile(TAB_MENU).unwrap());
+    h.apply(&Op::Open("/"));
+    assert!(h.apply(&Op::Present).starts_with("taken"));
+    for part in ["name", "tab", "menu-switch", "title", "extra"] {
+        for paired in [false, true] {
+            h.apply(&Op::Press(part));
+            let taken = h.apply(&Op::Present);
+            assert!(taken.starts_with("taken"), "{part}: {taken}");
+            let tab = (part != "tab" || paired).then(|| h.node("new"));
+            let row = tab.and_then(|id| h.scene.row::<ContextMenu>(id));
+            assert_eq!(row.is_some(), paired, "{part}");
+            let home = h.node("home");
+            let native = h.scene.row::<TabBarItem>(home).is_some();
+            assert_eq!(
+                native,
+                paired || !matches!(part, "title" | "extra"),
+                "{part}"
+            );
+        }
+    }
+}

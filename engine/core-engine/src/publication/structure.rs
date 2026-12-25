@@ -424,6 +424,11 @@ impl Built {
         last: &mut Projection,
         #[cfg(exact_native)] pushed: &BTreeSet<u64>,
         #[cfg(exact_native)] plan: &exact_plan::Plan,
+        #[cfg(exact_native)] tab_bars: impl FnOnce(
+            &exact_core::scene_delta::ReaderProjection,
+            &NodeNumbers,
+            &mut exact_scene::Tables,
+        ),
     ) -> Result<(), String> {
         numbers.install(self.numbers).map_err(fault)?;
         let tables = &mut last.tables;
@@ -512,6 +517,8 @@ impl Built {
                         pushed,
                         plan,
                     )?;
+                    // Menus pair only with tabs in the native bar.
+                    tab_bars(&core.reader(), numbers, &mut last.tables);
                 }
             }
             if self.has_dialogs {

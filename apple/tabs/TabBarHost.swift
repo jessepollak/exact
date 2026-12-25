@@ -1,6 +1,8 @@
 import ObjectiveC
 import UIKit
 
+typealias TabAtPoint = @MainActor (CGPoint) -> (node: UInt32, frame: CGRect)?
+
 @MainActor private func makeTabSlot(_: some UIView) -> UIViewController { UIViewController() }
 
 @inline(__always) private func withTabHints(
@@ -30,6 +32,7 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
     let isSearch: Bool
     let untitled: Bool
     let hasMenu: Bool
+    let nativeMenu: Bool
     var identifier: String?
 
     // A symbol can be unavailable on an older OS. Keep the tab visible in that case.
@@ -63,6 +66,7 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
   private var menuPress: UILongPressGestureRecognizer?
   // UIKit still reports the tab when a finger lifts after a long press.
   private var menuPressHeld = false
+  private var tabMenu: AnyObject?
   #if COLOUR_SCOPES
     private var currentScope: TabScopePair?
   #endif
@@ -263,7 +267,7 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
     }
     syncHidden(tbc: tbc, isHidden: bar.hidden != 0)
     syncAccessory(accessoryId: bar.accessory, tbc: tbc, on: session)
-    syncMenuPress(tbc: tbc)
+    syncMenuPress(tbc: tbc, on: session)
     layout(on: session)
     if !wasActive || wasHidden != hidden || hadAccessory != (accessoryNode != 0) {
       notifyViewportIfNeeded(on: session)
@@ -481,6 +485,8 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
     }
     menuPress = nil
     menuPressHeld = false
+    if let session = sessionView { tabMenu = bindTabMenu(session, nil, tabMenu) { _ in nil } }
+    tabMenu = nil
     mountParent = nil
     underKeyboard = 0
     filledBounds = nil
@@ -529,9 +535,17 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
     return dispatchTabPress(at: idx, in: tabBarController)
   }
 
-  // A tab with `aria-haspopup="menu"` sends `contextmenu` on a long press.
-  private func syncMenuPress(tbc: UITabBarController) {
-    guard currentItems.contains(where: \.hasMenu) else {
+  // A tab whose `contextPopover` names a menu opens it natively. Any other tab with
+  // `aria-haspopup="menu"` sends `contextmenu` on a long press.
+  private func syncMenuPress(tbc: UITabBarController, on session: SessionView) {
+    let native = currentItems.contains(where: \.nativeMenu)
+    tabMenu = bindTabMenu(session, native ? tbc.tabBar : nil, tabMenu) { [weak self] point in
+      guard let self, let (item, frame) = self.menuTab(at: point), item.nativeMenu else {
+        return nil
+      }
+      return (item.node, frame)
+    }
+    guard currentItems.contains(where: { $0.hasMenu && !$0.nativeMenu }) else {
       if let menuPress { menuPress.view?.removeGestureRecognizer(menuPress) }
       menuPress = nil
       menuPressHeld = false
@@ -544,11 +558,12 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
     menuPress = press
   }
 
-  private func menuTab(at point: CGPoint) -> ItemSpec? {
+  private func menuTab(at point: CGPoint) -> (item: ItemSpec, frame: CGRect)? {
     guard #available(iOS 17.0, *), let tbc = tabController, let barItems = authoredItems(in: tbc)
     else { return nil }
-    for (item, barItem) in zip(currentItems, barItems) where item.hasMenu && !item.disabled {
-      if barItem.frame(in: tbc.tabBar)?.contains(point) == true { return item }
+    for (item, barItem) in zip(currentItems, barItems)
+    where (item.hasMenu || item.nativeMenu) && !item.disabled {
+      if let frame = barItem.frame(in: tbc.tabBar), frame.contains(point) { return (item, frame) }
     }
     return nil
   }
@@ -556,7 +571,7 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
   func gestureRecognizer(
     _ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch
   ) -> Bool {
-    menuTab(at: touch.location(in: gestureRecognizer.view)) != nil
+    menuTab(at: touch.location(in: gestureRecognizer.view))?.item.nativeMenu == false
   }
 
   func gestureRecognizer(
@@ -567,7 +582,7 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
   @objc private func pressMenuTab(_ press: UILongPressGestureRecognizer) {
     switch press.state {
     case .began:
-      guard let item = menuTab(at: press.location(in: press.view)), let session = sessionView,
+      guard let item = menuTab(at: press.location(in: press.view))?.item, let session = sessionView,
         let target = session.snapshot?.nativeTarget(item.node)
       else { return }
       menuPressHeld = true
@@ -709,6 +724,7 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
           isSearch: (row.flags & (1 << 2)) != 0,
           untitled: (row.flags & (1 << 3)) != 0,
           hasMenu: (row.flags & (1 << 4)) != 0,
+          nativeMenu: opensTabMenu(snapshot, cid),
           identifier: tabTestIdentifier(session, cid)))
     }
     specs.sort { $0.ordinal < $1.ordinal }

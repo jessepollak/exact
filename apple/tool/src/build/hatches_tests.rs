@@ -310,7 +310,11 @@ let exactModule: ExactModule.Type = DualLegacyModule.self
         links += "func appLinks(_ openAtCreation: Bool) -> UnsafeMutableRawPointer? { nil }\n";
         links += "func installAppInputs(_ session: UnsafeMutableRawPointer) -> Bool { true }\n";
         links += &create_app_session("exact_session_create", "measureText", false);
-        SwiftHooks::default().select_menus(&mut links, &mut Vec::new(), false, false, false, false);
+        let mut menus = SwiftHooks {
+            native_tab_bar: true,
+            ..Default::default()
+        };
+        menus.select_menus(&mut links, &mut Vec::new(), false, false, false, false);
         if hatches {
             links += "@MainActor func exactAppHatch(_ name: String) -> ExactModule.Type? { name == \"marker\" ? exactModule : nil }\n";
         }

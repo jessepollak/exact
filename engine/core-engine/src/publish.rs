@@ -263,6 +263,9 @@ where
             (Some(change), Some(last), mut fresh_stacking) if structural => {
                 let pushed = &entries.pushed;
                 let plan = &sites.plan;
+                let tab_bars = |reader: &_, numbers: &_, tables: &mut _| {
+                    sites.publish_tab_bars(reader, numbers, tables)
+                };
                 let removed_slots = change.removed.clone();
                 match sites.structure(core, &self.view.numbers, last, change, &entries.rows)? {
                     Some(mut built) => {
@@ -313,7 +316,14 @@ where
                                 |last_mut, mut built, rows, _| {
                                     built.retain_native_rows(rows);
                                     let mut numbers = numbers_cell.borrow_mut();
-                                    built.install(core, &mut numbers, last_mut, pushed, plan)?;
+                                    built.install(
+                                        core,
+                                        &mut numbers,
+                                        last_mut,
+                                        pushed,
+                                        plan,
+                                        tab_bars,
+                                    )?;
                                     sites.update_stacking_inputs(last_mut, &removed_slots, fresh);
                                     Ok(())
                                 },
@@ -325,13 +335,10 @@ where
                         let mut next = last.clone();
                         core.table_work()
                             .count(|c| c.bytes_copied += last.tables.extent().1);
-                        built.install(core, &mut numbers, &mut next, pushed, plan)?;
+                        built.install(core, &mut numbers, &mut next, pushed, plan, tab_bars)?;
                         let tables = &mut next.tables;
                         let items = Some(tables.items.as_slice());
                         sites.publish_scene_wide(core, &numbers, items, &mut tables.sides);
-                        if sites.navigation {
-                            sites.publish_tab_bars(&core.reader(), &numbers, tables);
-                        }
                         if let Some(fresh) = fresh_stacking {
                             sites.update_stacking_inputs(&mut next, &removed_slots, fresh);
                         } else {

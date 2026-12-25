@@ -88,6 +88,11 @@ func exact_snapshot_side_text(
   return UnsafePointer(buf)
 }
 
+func opensTabMenu(_: Snapshot, _: UInt32) -> Bool { false }
+@MainActor func bindTabMenu(
+  _: SessionView, _: UITabBar?, _: AnyObject?, _: @escaping TabAtPoint
+) -> AnyObject? { nil }
+
 struct NativeTarget { let node: UInt32 }
 enum SceneNativeEvent { case contextmenu }
 

@@ -7,7 +7,7 @@ use exact_kernel_style::{
     generated::{NodeType, PropId},
     StyleId,
 };
-use exact_plan::{BindingsRow, Opcode, Plan, Value};
+use exact_plan::{ArmsId, BindingsRow, NodesId, Opcode, Plan, RegionKind, Value};
 
 /// Whether `p` declares any `Image` node (`LLP 1224.000` D2).
 pub fn plan_uses_images(p: &Plan) -> bool {
@@ -27,33 +27,33 @@ pub fn plan_uses_image_events(p: &Plan) -> bool {
     })
 }
 
-/// Whether `p` declares >= 2 `tab` routes and may mount a native root `role="tablist"`
-/// without `appearance="none"` whose `role="tab"` children carry symbols or bundled PNGs
-/// (`LLP 1059` / `LLP 1212` native `UITabBarController` projection).
+/// The tabs of each root `role="tablist"` that `p` may mount as a native tab bar: `p` declares
+/// >= 2 `tab` routes, the list is neither vertical nor `appearance="none"`, and its
+/// `role="tab"` children carry symbols or bundled PNGs (`LLP 1059` / `LLP 1212` native
+/// `UITabBarController` projection).
 ///
 /// Conservative for dynamic roles/sources and repeated `for`-generated tab templates so a
 /// build never omits `TabBarHost.swift` when the engine projects `Table::TabBar`.
-pub fn plan_uses_native_tab_bar(p: &Plan) -> bool {
-    if p.routes.iter().filter(|r| r.tab).nth(1).is_none() {
-        return false;
-    }
+pub fn native_tab_bars(p: &Plan) -> impl Iterator<Item = Vec<NodesId>> + '_ {
     let may_have_role = |n: &exact_plan::NodesRow, expected: &str| {
         node_bindings(p, n).any(|b| {
             b.is_prop(PropId::AccessibilityRole)
                 && b.direct_text(p).is_none_or(|role| role == expected)
         })
     };
-    let is_literal_appearance_none = |n: &exact_plan::NodesRow| {
-        node_bindings(p, n)
-            .any(|b| b.is_style(StyleId::Appearance) && b.direct_text(p) == Some("none"))
+    let drawn_or_vertical = |n: &exact_plan::NodesRow| {
+        node_bindings(p, n).any(|b| {
+            let text = b.direct_text(p);
+            b.is_style(StyleId::Appearance) && text == Some("none")
+                || b.is_prop(PropId::AccessibilityOrientation)
+                    && text.is_some_and(|s| s.eq_ignore_ascii_case("vertical"))
+        })
     };
     // A for inside an if has no direct node parent until the enclosing arm.
-    let parent = |node: &exact_plan::NodesRow| {
-        exact_core_plan::enclosing_row(p, node).map(|id| id.0 as usize)
-    };
-    let may_have_tab_image = |tab_idx: usize| {
+    let parent = |node: &exact_plan::NodesRow| exact_core_plan::enclosing_row(p, node);
+    let may_have_tab_image = move |tab: NodesId| {
         p.nodes.iter().any(|child| {
-            parent(&child) == Some(tab_idx)
+            parent(&child) == Some(tab)
                 && child.node_type == NodeType::Image as u8
                 && node_bindings(p, &child).any(|b| {
                     b.is_prop(PropId::ImageSource)
@@ -64,24 +64,58 @@ pub fn plan_uses_native_tab_bar(p: &Plan) -> bool {
                 })
         })
     };
-    p.nodes.iter().enumerate().any(|(bar_idx, n)| {
-        if !may_have_role(&n, "tablist") || is_literal_appearance_none(&n) {
-            return false;
+    let ids = || (0..p.nodes.len() as u32).map(NodesId);
+    let tabbed = p.routes.iter().filter(|r| r.tab).nth(1).is_some();
+    ids().filter(move |_| tabbed).filter_map(move |bar| {
+        let row = p.node(bar);
+        if !may_have_role(&row, "tablist") || drawn_or_vertical(&row) {
+            return None;
         }
-        let mut sym_tabs = 0usize;
-        for (idx, child) in p.nodes.iter().enumerate() {
-            if parent(&child) == Some(bar_idx)
-                && may_have_role(&child, "tab")
-                && may_have_tab_image(idx)
-            {
-                sym_tabs += 1;
-                if sym_tabs == 2 || (child.parent.is_none() && child.arm.is_some()) {
-                    return true;
-                }
-            }
-        }
-        false
+        let tabs: Vec<_> = ids()
+            .filter(|&id| {
+                let child = p.node(id);
+                parent(&child) == Some(bar)
+                    && may_have_role(&child, "tab")
+                    && may_have_tab_image(id)
+            })
+            .collect();
+        let two = tabs
+            .iter()
+            .any(|&a| tabs.iter().any(|&b| tabs_can_coexist(p, a, b)));
+        two.then_some(tabs)
     })
+}
+
+/// Whether one bar can show tabs from sites `a` and `b` at once. For one site, whether it can
+/// show two tabs. Only a `for` repeats a site; the arms of an `if` or `match` exclude each other.
+pub fn tabs_can_coexist(p: &Plan, a: NodesId, b: NodesId) -> bool {
+    // The arms between the bar and the tab, outermost first.
+    let arms = |id| {
+        let node = p.node(id);
+        let (mut parent, mut arm) = (node.parent, node.arm);
+        let mut arms = Vec::new();
+        while let (None, Some(at)) = (parent, arm) {
+            arms.push(at);
+            let region = p.region(p.arm(at).region);
+            (parent, arm) = (region.parent, region.arm);
+        }
+        arms.reverse();
+        arms
+    };
+    let (x, y) = (arms(a), arms(b));
+    let shared = x.iter().zip(&y).take_while(|(i, j)| i == j).count();
+    let repeats = |&at: &ArmsId| p.region(p.arm(at).region).kind == RegionKind::Each;
+    x[..shared].iter().any(repeats)
+        || a != b
+            && match (x.get(shared), y.get(shared)) {
+                (Some(&i), Some(&j)) => p.arm(i).region != p.arm(j).region,
+                _ => true,
+            }
+}
+
+/// Whether `p` may mount a native tab bar.
+pub fn plan_uses_native_tab_bar(p: &Plan) -> bool {
+    native_tab_bars(p).next().is_some()
 }
 
 fn word_binding_active(p: &Plan, b: &BindingsRow, pred: fn(&str) -> bool) -> bool {

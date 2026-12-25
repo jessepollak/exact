@@ -98,6 +98,60 @@ fn menu_interaction_predicate_only_scans_when_a_provider_is_selected() {
 }
 
 #[test]
+fn tab_menus_link_only_when_a_native_tab_names_one() {
+    let source = r#"routes nav:
+  tab home "/"
+  tab saved "/saved"
+component App:
+  state picked = 0
+  action pick:
+    picked = picked + 1
+  view:
+    main:
+      row role="tablist":
+        button role="tab" press=pick:
+          image "symbol:house" alt=""
+          text "Home"
+        button role="tab" contextmenu=pick contextPopover="new-menu" press=pick:
+          image "symbol:star" alt=""
+          text "New"
+      link href="/" contextmenu=pick contextPopover="card":
+        text "Lake"
+"#;
+    let link_only = source.replace("contextPopover=\"new-menu\" ", "");
+    let empty = source.replace("\"new-menu\"", "\"\"");
+    let app = tempfile::tempdir().unwrap();
+    let own = core_product::Selected::of(&BuildAction::LinkOwn(Own::Core));
+    for (source, resident, linked) in [
+        (source, false, true),
+        (&link_only, false, false),
+        (&empty, false, false),
+        (&link_only, true, true),
+    ] {
+        let plan = contract::compile(source).unwrap();
+        let mut sources = Vec::new();
+        let mut hooks = swift_link::select_opt_in_hosts(
+            &plan,
+            app.path(),
+            false,
+            resident,
+            false,
+            &mut sources,
+            &own,
+        )
+        .unwrap();
+        assert!(hooks.native_tab_bar);
+        let mut out = String::new();
+        hooks.hrefs = true;
+        hooks.select_menus(&mut out, &mut sources, false, true, true, false);
+        assert!(sources.iter().any(|s| s.ends_with("LinkMenu.swift")));
+        let menu = sources.iter().any(|s| s.ends_with("TabMenu.swift"));
+        assert_eq!(menu, linked, "{source}");
+        assert_eq!(out.contains("func bindTabMenu("), !linked, "{source}");
+    }
+}
+
+#[test]
 fn link_menus_use_drag_parameters_only_with_an_offer() {
     for menu_interactions in [false, true] {
         for drag_links in [false, true] {

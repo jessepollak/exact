@@ -286,6 +286,7 @@ pub(super) fn select_opt_in_hosts(
         host(link::plan_uses_refresh(plan), "pull-to-refresh")? || (!canvas && dynamic_core);
     let tabs = link::plan_uses_native_tab_bar(plan);
     hooks.native_tab_bar = host(tabs, "native UITabBarController")?;
+    hooks.tab_menus = hooks.native_tab_bar && (reloadable || selection::tab_menus(plan));
     hooks.app_fonts = exact_apple_stamp::plist::collect_bundled_fonts(app_dir, plan);
     let uses_custom_fonts = !hooks.app_fonts.is_empty()
         || link::plan_uses_custom_fonts(plan)
