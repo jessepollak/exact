@@ -320,3 +320,41 @@ fn markdown_label_publishes_the_lines_and_faces_measured_for_uikit() {
         assert!(!wire.is_null() && count > 0);
     }
 }
+
+#[test]
+fn inline_symbol_name_reaches_the_snapshot_side_text() {
+    use exact_apple_session::{exact_snapshot_apply, exact_snapshot_side_text, Held};
+    use exact_scene::{Revision, Table};
+    let mut s = boot(
+        r##"component App:
+  view:
+    text:
+      text "Open "
+      text "chip" inline-symbol="symbol:star" inline-symbol-color="#cc0000"
+"##,
+    );
+    let revision = s.engine().unwrap().take_revision().unwrap().unwrap();
+    let mut held = Held::default();
+    let raw = std::ptr::from_mut(&mut held).cast();
+    unsafe {
+        assert!(exact_snapshot_apply(
+            raw,
+            (&revision as *const Revision).cast()
+        ));
+        let names: Vec<_> = revision
+            .nodes
+            .iter()
+            .filter_map(|n| {
+                let mut count = 0;
+                let name = exact_snapshot_side_text(
+                    raw,
+                    Table::InlineAdornment as u32,
+                    n.node.into(),
+                    &mut count,
+                );
+                (count > 0).then(|| std::slice::from_raw_parts(name, count).to_vec())
+            })
+            .collect();
+        assert_eq!(names, [b"symbol:star".to_vec()]);
+    }
+}
