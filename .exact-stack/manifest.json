@@ -229,6 +229,16 @@
       ],
       "verify": null,
       "note": "Removes quadratic text-mount scans from admission and region setup; unfiled upstream."
+    },
+    {
+      "id": "ios-pooled-control-scheme",
+      "title": "Paint new UIKit controls in the app’s colour scheme",
+      "issue": null,
+      "commits": [
+        "4ad0e88d688606e3d8886b6c2bc9d7abc8e81932"
+      ],
+      "verify": null,
+      "note": "Backport of upstream 2ea0a3414f; drop when the base includes it."
     }
   ]
 }

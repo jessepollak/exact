@@ -49,13 +49,13 @@ function worktreeCount(dir) {
     .stdout.split('\n').filter((l) => l.startsWith('worktree ')).length;
 }
 
-test('live manifest parses and validates with 21 patches and 37 commits from roots/main-ab16457ea9', () => {
+test('live manifest parses and validates with 22 patches and 38 commits from roots/main-ab16457ea9', () => {
   const manifest = loadManifest(path.join(HERE, 'manifest.json'));
   assert.equal(manifest.version, 1);
   assert.equal(manifest.upstreamRepo, 'expo/exact');
-  assert.equal(manifest.patches.length, 21);
+  assert.equal(manifest.patches.length, 22);
   const commitTotal = manifest.patches.reduce((n, p) => n + p.commits.length, 0);
-  assert.equal(commitTotal, 37);
+  assert.equal(commitTotal, 38);
   const pan = manifest.patches.find((p) => p.issue === 8309);
   assert.ok(pan.commits.some((c) => c.startsWith('cb63dfc473')));
   assert.ok(manifest.patches.some((p) => p.commits.some((c) => c.startsWith('9037ded9a2'))));
@@ -81,6 +81,8 @@ test('live manifest parses and validates with 21 patches and 37 commits from roo
   assert.deepEqual(riding.commits.map((c) => c.slice(0, 10)), ['1768c5327e']);
   const mounted = manifest.patches.find((p) => p.id === 'mounted-text-index');
   assert.deepEqual(mounted.commits.map((c) => c.slice(0, 10)), ['af7cddf2a4']);
+  const pooled = manifest.patches.find((p) => p.id === 'ios-pooled-control-scheme');
+  assert.deepEqual(pooled.commits.map((c) => c.slice(0, 10)), ['4ad0e88d68']);
   const chips = manifest.patches.find((p) => p.id === 'inline-chip-adornments-and-hover-fragments');
   assert.deepEqual(chips.commits, [
     "05a9d7bceda97ed924302ca25fe1c443f9fab5ae",
