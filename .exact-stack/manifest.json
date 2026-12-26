@@ -261,6 +261,16 @@
       ],
       "verify": null,
       "note": "Backport of upstream 2ea0a3414f; drop when the base includes it."
+    },
+    {
+      "id": "reused-box-cycles",
+      "title": "Empty reused boxes of the views that will hold them",
+      "issue": null,
+      "commits": [
+        "f96a80c42412367a39a22c092b3994cfb6d387a6"
+      ],
+      "verify": null,
+      "note": "Removes the cause of the cycles that ios-view-layer-cycle-guards refuses; unfiled upstream."
     }
   ]
 }
