@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "upstreamRepo": "expo/exact",
+  "base": "3902c1d50a0fe01d726699017d222f5cc8282a3c",
+  "stackRef": "roots/main-3902c1d50a",
+  "patches": [
+    {
+      "id": "apple-inert-a11y-clear",
+      "title": "Clear accessibilityElementsHidden when inert flips false",
+      "issue": 8823,
+      "commits": [
+        "92f3c6b1cb553c74020453df23ec4b9ba04253c0"
+      ],
+      "verify": null,
+      "note": null
+    },
+    {
+      "id": "layout-pan-initial-contact",
+      "title": "Report where a layout pan started",
+      "issue": 8309,
+      "commits": [
+        "ec7c2af44494ea4a352eb1b0e15a659537e7ce59",
+        "aee2546c96b25f3a4d19eb2caef4eddef747a6b3"
+      ],
+      "verify": null,
+      "note": "Second commit is the AppKit MacPointerInput.Contact compile fix for the first."
+    },
+    {
+      "id": "ios-filling-tab-bar-behind-keyboard",
+      "title": "Keep a tab bar that fills the session behind the keyboard",
+      "issue": null,
+      "commits": [
+        "516ccfc1ccf80f6b15b8929e1ecc6b0eb2c5131f"
+      ],
+      "verify": null,
+      "note": "Extends upstream dbf61e5c4b to tabs mounted by 494f5a44c2; unfiled upstream."
+    },
+    {
+      "id": "ios-still-tabs-and-riding-composer",
+      "title": "Keep iOS tabs still while the keyboard moves",
+      "issue": null,
+      "commits": [
+        "2210c437e3c9d02c73da2c3601749164230e180e"
+      ],
+      "verify": null,
+      "note": "Builds on ios-pages-move-with-keyboard and ios-filling-tab-bar-behind-keyboard; unfiled upstream."
+    },
+    {
+      "id": "ios-native-tab-menu",
+      "title": "Open a tab's flat context menu natively on iOS",
+      "issue": null,
+      "commits": [
+        "e00c488f6386498157ecf97bc89f2b35a32e4deb",
+        "1fc6d237573ff6fb8990a61fdfbb26f95ff13de2",
+        "b92d94a68713c6f03ef7180ece5046b7aa8d7767"
+      ],
+      "verify": null,
+      "note": "Applies on ios-still-tabs-and-riding-composer; unfiled upstream."
+    },
+    {
+      "id": "ios-view-layer-cycle-guards",
+      "title": "Refuse UIView and CALayer cycles when mounting on iOS",
+      "issue": null,
+      "commits": [
+        "e4012e1df84c398e33fab549ef3d263e9d71140e"
+      ],
+      "verify": null,
+      "note": "Applies on ios-native-tab-menu; defensive cycle guards with NSLog diagnostics; unfiled upstream."
+    },
+    {
+      "id": "reused-box-cycles",
+      "title": "Empty reused boxes of the views that will hold them",
+      "issue": null,
+      "commits": [
+        "d67c91ce95bab82dfd67c3c8023e9a0a712ba878"
+      ],
+      "verify": null,
+      "note": "Removes the cause of the cycles that ios-view-layer-cycle-guards refuses; unfiled upstream."
+    }
+  ]
+}
