@@ -1442,8 +1442,13 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
     if stdout.contains("ANIMATED_SCROLL_EXECUTED") {
         seeds.extend(animated);
     }
-    let markers = ["DIRECT_ROWS_PASSED", "FOLD_APPLIER_PASSED"];
-    let required = if has_ios_27_1 { 2 } else { 1 };
+    let markers = [
+        "DIRECT_ROWS_PASSED",
+        "POOLED_CONTAINER_PASSED",
+        "RECYCLED_CONTAINER_PASSED",
+        "FOLD_APPLIER_PASSED",
+    ];
+    let required = if has_ios_27_1 { 4 } else { 3 };
     check(&applier_bin, &markers[..required]);
     let mut failures = 0;
     for (seed, expected, ios_27_1_only) in seeds {

@@ -993,6 +993,12 @@ pub fn compile_applier_probe(
     let applier_src = fs::read_to_string(root.join("apple/swift/ApplierApply.swift")).unwrap();
     let applier_path = tmp.join("ApplierApply.swift");
     let no_test_ids = root.join("apple/swift/NoTestIdentifiers.swift");
+    // The probe's revision holds its children in an array, not the ABI buffer.
+    let recycle_src = fs::read_to_string(root.join("apple/swift/RowRecycle.swift")).unwrap();
+    let recycle = tmp.join("RowRecycle.swift");
+    let buffer = "Slice<UnsafeBufferPointer<UInt32>>";
+    assert!(recycle_src.contains(buffer));
+    fs::write(&recycle, recycle_src.replace(buffer, "ArraySlice<UInt32>")).unwrap();
     let probe_path = root.join("apple/tool/tests/navigation/FoldApplierProbe.swift");
     let links_path = tmp.join("FoldLinks.swift");
     fs::write(&applier_path, &applier_src).unwrap();
@@ -1006,8 +1012,15 @@ pub fn compile_applier_probe(
     )
     .unwrap();
 
-    let compile = |applier: &Path, probe: &Path, out: &Path| {
-        let files = [applier, fold_path, &links_path, &no_test_ids, probe];
+    let compile = |applier: &Path, recycle: &Path, probe: &Path, out: &Path| {
+        let files = [
+            applier,
+            fold_path,
+            &links_path,
+            &no_test_ids,
+            recycle,
+            probe,
+        ];
         let mut args = vec![
             "--sdk".to_owned(),
             "iphonesimulator".to_owned(),
@@ -1052,7 +1065,7 @@ pub fn compile_applier_probe(
     };
 
     let base_bin = tmp.join("fold_applier_probe");
-    compile(&applier_path, &probe_path, &base_bin);
+    compile(&applier_path, &recycle, &probe_path, &base_bin);
 
     let mut seeds = Vec::new();
     for (name, old, new, expected) in [
@@ -1119,7 +1132,33 @@ pub fn compile_applier_probe(
         let seed_path = tmp.join(format!("{name}.swift"));
         fs::write(&seed_path, applier_src.replacen(old, new, 1)).unwrap();
         let out = tmp.join(name);
-        compile(&seed_path, &probe_path, &out);
+        compile(&seed_path, &recycle, &probe_path, &out);
+        seeds.push((out, expected, true));
+    }
+    let recycle_src = fs::read_to_string(&recycle).unwrap();
+    for (name, old, expected) in [
+        (
+            "keep_pooled_children",
+            "    releaseChildren(view)
+",
+            "a pooled box kept its old child and lost its new parent",
+        ),
+        (
+            "keep_paired_ancestor",
+            "{ releaseAncestors(of: new, from: view) }",
+            "a paired box still holds its new ancestor",
+        ),
+    ] {
+        assert_eq!(
+            recycle_src.matches(old).count(),
+            1,
+            "missing RowRecycle anchor {old:?}"
+        );
+        let new = if old.starts_with('{') { "{}" } else { "" };
+        let seed_path = tmp.join(format!("{name}.swift"));
+        fs::write(&seed_path, recycle_src.replacen(old, new, 1)).unwrap();
+        let out = tmp.join(name);
+        compile(&applier_path, &seed_path, &probe_path, &out);
         seeds.push((out, expected, true));
     }
     // Also verify omitting the reversal apply or disabling its animation fails FoldApplierProbe.
@@ -1152,7 +1191,7 @@ pub fn compile_applier_probe(
         let seed_probe = tmp.join(format!("{name}.swift"));
         fs::write(&seed_probe, probe_src.replacen(old, new, 1)).unwrap();
         let out = tmp.join(name);
-        compile(&applier_path, &seed_probe, &out);
+        compile(&applier_path, &recycle, &seed_probe, &out);
         seeds.push((out, expected, true));
     }
     (base_bin, seeds)

@@ -74,8 +74,26 @@ extension SessionView {
     (view.layer.zPosition, view.layer.mask) = (0, nil)
     if view.layer.cornerRadius != 0 { view.layer.cornerRadius = 0 }
     view.removeFromSuperview()
+    releaseChildren(view)
     pool.views[k, default: []].append(view)
     return true
+  }
+  /// A kept child leaves with its old container, or the pooled view could be mounted inside it.
+  private func releaseChildren(_ view: UIView) {
+    for child in view.subviews where views[UInt32(clamping: child.tag)] === child {
+      child.removeFromSuperview()
+    }
+  }
+  /// A recycled view cannot be mounted below a kept view that it still contains.
+  private func releaseAncestors(of new: UInt32, from view: UIView) {
+    var (above, at) = ([UIView](), snapshot?.parent(new) ?? -1)
+    while at >= 0 {
+      if let ancestor = views[UInt32(at)] { above.append(ancestor) }
+      at = snapshot?.parent(UInt32(at)) ?? -1
+    }
+    for ancestor in above.reversed() where ancestor !== view && ancestor.isDescendant(of: view) {
+      ancestor.removeFromSuperview()
+    }
   }
   func takePooledView(_ type: UIView.Type) -> UIView? {
     (recyclePool as? RecyclePool)?.views[ObjectIdentifier(type)]?.popLast()
@@ -147,6 +165,7 @@ extension SessionView {
   func detachRecycledViews(_ pairs: RowRecyclePlan) -> RecycledViews {
     var detached: RecycledViews = []
     detached.reserveCapacity(pairs.count)
+    let paired = Set(pairs.map { Int64($0.new) })
     for (old, new) in pairs {
       let keptView = views.removeValue(forKey: old)
       if let view = keptView {
@@ -158,6 +177,8 @@ extension SessionView {
         resetRecycledSelectHook(self, view)
         resetRecycledVector(old, view)
         resetRecycledInput(old, view)
+        // A paired child has its paired parent's ancestors.
+        if !paired.contains(snapshot?.parent(new) ?? -1) { releaseAncestors(of: new, from: view) }
       }
       let keptLayer = detachRecycledLayer(old)
       if let keptLayer { cancelFoldPaintTree(self, keptLayer) }

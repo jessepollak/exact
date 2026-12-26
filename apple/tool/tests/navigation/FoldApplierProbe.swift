@@ -98,6 +98,7 @@ final class SceneRevision {
   var texts: [ExactSceneText] = []
   var scroll_extents: [ExactSceneScrollExtent] = []
   var paints: [ExactScenePaint] = []
+  var replaces: [(node: UInt32, from: UInt32)] = []
 }
 
 func exact_snapshot_row(
@@ -212,8 +213,6 @@ final class PlatformControl: UIButton {
 final class PlatformScroll: UIScrollView {}
 final class SceneProgressView: UIProgressView {}
 final class SceneActivityIndicator: UIActivityIndicatorView {}
-typealias RowRecyclePlan = [(old: UInt32, new: UInt32)]
-typealias RecycledViews = [(new: UInt32, view: UIView?, layer: CALayer?)]
 
 @MainActor func nativeSearchField(_ view: UIView?) -> Bool { false }
 @MainActor func applySearchGate(_ view: UIView, _ scene: Snapshot, _ node: ExactSceneNode) {}
@@ -280,14 +279,22 @@ final class SessionView: UIView {
   func worked(_ kind: String, _ id: UInt32) {
     if kind == "updated" { updates.insert(id) }
   }
-  func prepareRowRecycle(_ scene: Snapshot, _ rev: SceneRevision, _ removed: [UInt32])
-    -> RowRecyclePlan
-  { [] }
-  func detachRecycledViews(_ plan: RowRecyclePlan) -> RecycledViews { [] }
-  func recycledPairedChildren(_ plan: RowRecyclePlan, _ snapshot: Snapshot) -> Set<UInt32> { [] }
-  func adoptRecycledViews(_ recycled: RecycledViews) {}
-  func poolRemovedView(_ id: UInt32, _ view: UIView) -> Bool { false }
-  func takePooledView(_ type: UIView.Type) -> UIView? { nil }
+  var recyclePool: AnyObject?
+  func isPoolableView(_ type: UIView.Type) -> Bool { type == PlatformBox.self }
+  func canPoolLayer(_ layer: CALayer) -> Bool { true }
+  func detachRecycledLayer(_ id: UInt32) -> CALayer? { nil }
+  func adoptRecycledLayer(_ id: UInt32, _ layer: CALayer) {}
+  func resetRecycledAccess(_ id: UInt32, _ view: UIView) {}
+  func adoptRecycledTestIdentifier(_ id: UInt32, _ view: UIView) {}
+  func resetRecycledHover(_ view: UIView) {}
+  func resetRecycledColourScope(_ id: UInt32, _ view: UIView) {}
+  func resetRecycledGesture(_ view: UIView) {}
+  func resetRecycledGlyphText(_ view: UIView) {}
+  func resetRecycledImage(_ id: UInt32, _ view: UIView) {}
+  func resetRecycledScroll(_ id: UInt32, _ view: UIView) {}
+  func resetRecycledButton(_ view: UIView) {}
+  func resetRecycledVector(_ id: UInt32, _ view: UIView) {}
+  func resetRecycledInput(_ id: UInt32, _ view: UIView) {}
   func isNonInteractiveTextView(_ view: UIView) -> Bool { view is UILabel }
   func applyNativeAppearances(_ touched: Set<UInt32>, _ gates: Set<UInt32>) {}
   func updateShortcutMenu(_: Revision, _: Bool, _: [UInt32]) {}
@@ -359,6 +366,8 @@ struct FoldApplierProbeMain {
 
     checkFlatRows(check)
     checkContainerRows(check)
+    checkPooledContainer(check)
+    checkRecycledContainer(check)
     guard #available(iOS 27.1, *) else {
       print("FOLD_APPLIER_SKIPPED_PRE_27_1")
       exit(0)
@@ -650,6 +659,78 @@ struct FoldApplierProbeMain {
     place(2, top: 98, left: 84, edit: true)
     check(group.accessibilityLabel == "Edited caption", "translated group kept a stale name")
     print("CONTAINER_ROWS_PASSED")
+  }
+
+  /// Node 2 changes type, so its box is pooled while it still holds node 3.
+  /// Node 4, new inside 3, takes that box before 3 moves to the new node 2.
+  private static func checkPooledContainer(_ check: (Bool, String) -> Void) {
+    let host = SessionView(frame: CGRect(x: 0, y: 0, width: 390, height: 669))
+    host.snapshot = Snapshot()
+    let first = SceneRevision()
+    first.children = [1, 2, 3]
+    first.nodes = [
+      ExactSceneNode(node: 1, children_offset: 1, children_count: 1, width: 390, height: 669),
+      ExactSceneNode(node: 2, children_offset: 2, children_count: 1, width: 300, height: 300),
+      ExactSceneNode(node: 3, width: 200, height: 200),
+    ]
+    _ = try! host.apply(first)
+    let (box, kept) = (host.views[2]!, host.views[3]!)
+    let next = SceneRevision()
+    next.header = ExactSceneHeader(revision: 2, whole: 0, roots: 1)
+    next.children = [1, 4, 3]
+    next.nodes = [
+      ExactSceneNode(node: 3, children_offset: 1, children_count: 1, width: 200, height: 200),
+      ExactSceneNode(node: 4, width: 100, height: 100),
+      ExactSceneNode(
+        node: 2, generation: 2, kind: SceneKind.button.rawValue, flags: SceneFlag.pressable,
+        children_offset: 2, children_count: 1, width: 300, height: 300),
+    ]
+    _ = try! host.apply(next)
+    check(host.views[4] === box, "the new child did not take the pooled box")
+    check(host.views[3] === kept && kept.superview === host.views[2], "the kept child was lost")
+    check(box.superview === kept, "a pooled box kept its old child and lost its new parent")
+    print("POOLED_CONTAINER_PASSED")
+  }
+
+  /// Node 4 replaces node 2 and moves inside node 3, which node 2's box still holds.
+  private static func checkRecycledContainer(_ check: (Bool, String) -> Void) {
+    for detachOnly in [true, false] {
+      let host = SessionView(frame: CGRect(x: 0, y: 0, width: 390, height: 669))
+      host.snapshot = Snapshot()
+      let first = SceneRevision()
+      first.children = [1, 2, 3]
+      first.nodes = [
+        ExactSceneNode(node: 1, children_offset: 1, children_count: 1, width: 390, height: 669),
+        ExactSceneNode(node: 2, children_offset: 2, children_count: 1, width: 300, height: 300),
+        ExactSceneNode(node: 3, width: 200, height: 200),
+      ]
+      _ = try! host.apply(first)
+      let (box, kept) = (host.views[2]!, host.views[3]!)
+      let next = SceneRevision()
+      next.header = ExactSceneHeader(revision: 2, whole: 0, roots: 1)
+      next.children = [1, 3, 4]
+      next.nodes = [
+        ExactSceneNode(node: 4, width: 100, height: 100),
+        ExactSceneNode(node: 1, children_offset: 1, children_count: 1, width: 390, height: 669),
+        ExactSceneNode(node: 3, children_offset: 2, children_count: 1, width: 200, height: 200),
+      ]
+      next.removals = [ExactSceneRemoval(table: SceneTable.node.rawValue, key: 2)]
+      next.replaces = [(node: 4, from: 2)]
+      if detachOnly {
+        // Mount order follows set order, so check the detached box before anything mounts.
+        let plan = host.prepareRowRecycle(host.snapshot!, next, [2])
+        try! host.snapshot!.apply(next)
+        let detached = host.detachRecycledViews(plan)
+        check(detached.first?.view === box, "node 4 was not paired with the box")
+        check(!kept.isDescendant(of: box), "a paired box still holds its new ancestor")
+        continue
+      }
+      _ = try! host.apply(next)
+      check(host.views[4] === box, "the replacement did not take the paired box")
+      check(kept.superview === host.views[1], "the kept child did not leave the paired box")
+      check(box.superview === kept, "a paired box kept its new parent and was not mounted")
+    }
+    print("RECYCLED_CONTAINER_PASSED")
   }
 
   private static func checkFlatRows(_ check: (Bool, String) -> Void) {
