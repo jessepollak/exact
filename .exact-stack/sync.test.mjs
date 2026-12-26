@@ -49,13 +49,13 @@ function worktreeCount(dir) {
     .stdout.split('\n').filter((l) => l.startsWith('worktree ')).length;
 }
 
-test('live manifest parses and validates with 22 patches and 38 commits from roots/main-ab16457ea9', () => {
+test('live manifest parses and validates with 24 patches and 42 commits from roots/main-ab16457ea9', () => {
   const manifest = loadManifest(path.join(HERE, 'manifest.json'));
   assert.equal(manifest.version, 1);
   assert.equal(manifest.upstreamRepo, 'expo/exact');
-  assert.equal(manifest.patches.length, 22);
+  assert.equal(manifest.patches.length, 24);
   const commitTotal = manifest.patches.reduce((n, p) => n + p.commits.length, 0);
-  assert.equal(commitTotal, 38);
+  assert.equal(commitTotal, 42);
   const pan = manifest.patches.find((p) => p.issue === 8309);
   assert.ok(pan.commits.some((c) => c.startsWith('cb63dfc473')));
   assert.ok(manifest.patches.some((p) => p.commits.some((c) => c.startsWith('9037ded9a2'))));
@@ -83,6 +83,10 @@ test('live manifest parses and validates with 22 patches and 38 commits from roo
   assert.deepEqual(tabMenu.commits.map((c) => c.slice(0, 10)), ['baa3d381c0']);
   const cycleGuards = manifest.patches.find((p) => p.id === 'ios-view-layer-cycle-guards');
   assert.deepEqual(cycleGuards.commits.map((c) => c.slice(0, 10)), ['c315641448']);
+  const mounted = manifest.patches.find((p) => p.id === 'mounted-text-index');
+  assert.deepEqual(mounted.commits.map((c) => c.slice(0, 10)), ['a06284c48f']);
+  const pooled = manifest.patches.find((p) => p.id === 'ios-pooled-control-scheme');
+  assert.deepEqual(pooled.commits.map((c) => c.slice(0, 10)), ['d9336e8d23']);
   const chips = manifest.patches.find((p) => p.id === 'inline-chip-adornments-and-hover-fragments');
   assert.deepEqual(chips.commits, [
     "05a9d7bceda97ed924302ca25fe1c443f9fab5ae",
@@ -93,6 +97,8 @@ test('live manifest parses and validates with 22 patches and 38 commits from roo
     "4ff8f96269dce3f1bc1fd1b849b8f6c89a0b1584",
     "c28848d5bdca860204e58d89cd1c1bb52e55a82c",
     "81ce121299481cc561b8cb548829e31688df6793",
+    "7b296f46116abc7cb2b54fa0d5f7bed1594f83f4",
+    "a769b30668c066bbd966d9a394e19b85daf687b4",
   ]);
   for (const p of manifest.patches) {
     assert.equal(p.verify, null);

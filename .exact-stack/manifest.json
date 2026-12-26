@@ -185,7 +185,9 @@
         "24fffea5f7ee3bc3e8ced0c017e850de3690553d",
         "4ff8f96269dce3f1bc1fd1b849b8f6c89a0b1584",
         "c28848d5bdca860204e58d89cd1c1bb52e55a82c",
-        "81ce121299481cc561b8cb548829e31688df6793"
+        "81ce121299481cc561b8cb548829e31688df6793",
+        "7b296f46116abc7cb2b54fa0d5f7bed1594f83f4",
+        "a769b30668c066bbd966d9a394e19b85daf687b4"
       ],
       "verify": null,
       "note": "Adds native inline symbols and pill edges, and an optional hover rectangle; unfiled upstream."
@@ -239,6 +241,26 @@
       ],
       "verify": null,
       "note": "Applies on ios-native-tab-menu; defensive cycle guards with NSLog diagnostics; unfiled upstream."
+    },
+    {
+      "id": "mounted-text-index",
+      "title": "Answer text-only mounts from one pass over the plan",
+      "issue": null,
+      "commits": [
+        "a06284c48f691e2fa7d5a862e995279abd6dd428"
+      ],
+      "verify": null,
+      "note": "Removes quadratic text-mount scans from admission and region setup; unfiled upstream."
+    },
+    {
+      "id": "ios-pooled-control-scheme",
+      "title": "Paint new UIKit controls in the app’s colour scheme",
+      "issue": null,
+      "commits": [
+        "d9336e8d233155a2de0ed5273a56e16e6ba46de2"
+      ],
+      "verify": null,
+      "note": "Backport of upstream 2ea0a3414f; drop when the base includes it."
     }
   ]
 }
