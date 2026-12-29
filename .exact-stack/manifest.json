@@ -271,6 +271,16 @@
       ],
       "verify": null,
       "note": "Removes the cause of the cycles that ios-view-layer-cycle-guards refuses; unfiled upstream."
+    },
+    {
+      "id": "ios-growing-caret",
+      "title": "Keep the caret visible in a growing text area at its height cap",
+      "issue": null,
+      "commits": [
+        "1b3fde41624ae4725e1c0a70bae9262a4452eb32"
+      ],
+      "verify": null,
+      "note": "Reveals the caret after layout settles; unfiled upstream."
     }
   ]
 }
