@@ -20,6 +20,14 @@ pub(crate) fn runtime(design: Option<&str>) -> bool {
         .is_some_and(|design| design.dials.iter().any(|d| d.runtime))
 }
 
+/// [`runtime`] including extended base designs (`extends "<specifier>"`).
+pub(crate) fn runtime_with_extends(
+    design: Option<&str>,
+    extends: &[contract_syntax::DesignSource],
+) -> bool {
+    runtime(design) || extends.iter().any(|b| runtime(Some(b.text.as_str())))
+}
+
 /// Rewrite `dial` and `setDial` in the merged `file`, and give its root the
 /// state of each run-time dial of the design. `words` is [`named`]'s answer.
 pub(crate) fn expand(
@@ -28,7 +36,11 @@ pub(crate) fn expand(
     words: bool,
 ) -> Result<(), Vec<CompileError>> {
     let design = file.design.as_ref();
-    let runtime = design.is_some_and(|d| d.text.contains("runtime"));
+    let runtime = design.is_some_and(|d| d.text.contains("runtime"))
+        || file
+            .design_extends
+            .iter()
+            .any(|b| b.text.contains("runtime"));
     if !runtime && !words {
         return Ok(());
     }
@@ -49,22 +61,33 @@ pub(crate) fn expand(
         ..Dials::default()
     };
     if let Some(design) = design {
-        match exact_forma::parse(&design.text) {
+        let merged = exact_forma::parse(&design.text)
+            .and_then(|d| contract_lower::fold_extended_designs(d, &file.design_extends));
+        match merged {
             Err(_) => dials.unreadable = true,
             Ok(parsed) => {
                 for d in &parsed.dials {
                     let name = d.name.value.clone();
+                    let (line, source_id) = match contract_lower::extends_line(d.name.line) {
+                        Some((band, line)) => (
+                            line,
+                            file.design_extends
+                                .get(band)
+                                .map_or(design.source_id, |b| b.source_id),
+                        ),
+                        None => (d.name.line, design.source_id),
+                    };
                     if !d.runtime {
                         dials.fixed.push(name);
-                    } else if let Some(line) = d.while_running() {
+                    } else if let Some(line_info) = d.while_running() {
                         dials.runtime.push(RuntimeDial {
                             name,
-                            initial: line.initial,
-                            low: line.low,
-                            high: line.high,
-                            step: line.step,
+                            initial: line_info.initial,
+                            low: line_info.low,
+                            high: line_info.high,
+                            step: line_info.step,
                             persist: d.persist,
-                            span: Span::at(d.name.line, d.name.col, d.name.col, design.source_id),
+                            span: Span::at(line, d.name.col, d.name.col, source_id),
                         });
                     } else {
                         dials.unreadable = true;

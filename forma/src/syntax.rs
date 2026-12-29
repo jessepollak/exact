@@ -9,6 +9,8 @@ use crate::Diagnostic;
 pub struct Design {
     /// The name after `forma`.
     pub name: String,
+    /// Base design extended by this file (`extends "<specifier>"`).
+    pub extends: Option<At<String>>,
     /// App axes, as declared (D5).
     pub axes: Vec<Axis>,
     /// Dials, as declared (D4).
@@ -203,6 +205,9 @@ pub fn parse(src: &str) -> Result<Design, Vec<Diagnostic>> {
             seen |= bit;
         }
         match word {
+            "extends" => {
+                parse_extends(head, body, &mut design.extends, &mut errors);
+            }
             "axes" => entries(body, &mut errors, |l, e| {
                 axis(l, e).map(|a| design.axes.push(a))
             }),
@@ -257,6 +262,75 @@ pub fn parse(src: &str) -> Result<Design, Vec<Diagnostic>> {
         errors.sort_by_key(|d| (d.line, d.col));
         Err(errors)
     }
+}
+
+fn parse_extends(
+    head: &Line,
+    body: &[Line],
+    slot: &mut Option<At<String>>,
+    errors: &mut Vec<Diagnostic>,
+) {
+    if let Some(first) = body.first() {
+        errors.push(Diagnostic::new(
+            "forma-extends",
+            "`extends` takes no body lines",
+            first.line,
+            first.col,
+        ));
+    }
+    if slot.is_some() {
+        errors.push(Diagnostic::new(
+            "forma-extends",
+            "a second `extends` directive: a design extends at most one base",
+            head.line,
+            head.col,
+        ));
+        return;
+    }
+    let after = &head.text["extends".len()..];
+    let raw = after.trim();
+    let col = head.col + (head.text.len() - after.trim_start().len()) as u32;
+    let Some(spec) = parse_quoted_specifier(raw) else {
+        errors.push(Diagnostic::new(
+            "forma-extends",
+            "`extends` takes a quoted specifier, e.g. `extends \"@scope/pkg\"`",
+            head.line,
+            col,
+        ));
+        return;
+    };
+    if spec.trim().is_empty() {
+        errors.push(Diagnostic::new(
+            "forma-extends",
+            "an `extends` specifier cannot be empty",
+            head.line,
+            col,
+        ));
+        return;
+    }
+    *slot = Some(At {
+        value: spec,
+        line: head.line,
+        col,
+    });
+}
+
+fn parse_quoted_specifier(raw: &str) -> Option<String> {
+    let inner = raw.strip_prefix('"')?.strip_suffix('"')?;
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => return None,
+            '\\' => match chars.next()? {
+                '"' => out.push('"'),
+                '\\' => out.push('\\'),
+                _ => return None,
+            },
+            _ => out.push(c),
+        }
+    }
+    Some(out)
 }
 
 /// A param's name as the `params` block writes it: `Component.param`, or

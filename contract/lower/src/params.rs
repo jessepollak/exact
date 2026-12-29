@@ -66,6 +66,7 @@ pub fn tokens(file: &File) -> Vec<ParamToken> {
     let designed: Vec<ParamToken> = file
         .design
         .iter()
+        .chain(&file.design_extends)
         .chain(&file.package_designs)
         .flat_map(|d| design_tokens(d).0)
         .collect();

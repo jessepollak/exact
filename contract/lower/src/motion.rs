@@ -83,8 +83,22 @@ pub fn tokens_and_var_tokens(
     components: &[String],
     theme: Option<&contract_syntax::ThemeDecl>,
 ) -> (Vec<(String, String)>, crate::var_tokens::Tokens) {
+    tokens_and_var_tokens_extended(design, &[], packages, params, components, theme)
+}
+
+/// [`tokens_and_var_tokens`] including extended base designs (`extends "<specifier>"`).
+pub fn tokens_and_var_tokens_extended(
+    design: Option<&str>,
+    extends: &[contract_syntax::DesignSource],
+    packages: &[contract_syntax::DesignSource],
+    params: &[crate::params::ParamToken],
+    components: &[String],
+    theme: Option<&contract_syntax::ThemeDecl>,
+) -> (Vec<(String, String)>, crate::var_tokens::Tokens) {
     let (parsed_design, design_parsed) = match design {
-        Some(text) => match forma::parse(text) {
+        Some(text) => match forma::parse(text)
+            .and_then(|d| crate::theme::extends::merge_for_fold(d, extends))
+        {
             Ok(d) => (Some(d), true),
             Err(_) => (None, false),
         },

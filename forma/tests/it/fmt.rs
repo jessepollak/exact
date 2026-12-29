@@ -140,3 +140,54 @@ fn an_axis_value_called_under_is_a_value() {
         assert_eq!(axis.values.len(), 2, "{out}");
     }
 }
+
+#[test]
+fn extends_parses_and_formats_canonically() {
+    let src = "forma app\n// Base design.\nextends   \"@base-org/bds-exact\"  // pinned\ntheme\n  ink = #111111\n";
+    let want = "forma app\n\n// Base design.\nextends \"@base-org/bds-exact\"  // pinned\n\ntheme\n  ink = #111111\n";
+    let once = format(src).unwrap();
+    assert_eq!(once, want);
+    assert_eq!(format(&once).unwrap(), want);
+    let design = exact_forma::parse(&once).unwrap();
+    let ext = design.extends.expect("extends parsed");
+    assert_eq!(ext.value, "@base-org/bds-exact");
+    assert_eq!(ext.line, 4);
+    assert_eq!(ext.col, 9);
+
+    let rel = "forma app\n\nextends \"../packages/bds-exact/bds.forma\"\n";
+    assert_eq!(format(rel).unwrap(), rel);
+    let rel_design = exact_forma::parse(rel).unwrap();
+    assert_eq!(
+        rel_design.extends.unwrap().value,
+        "../packages/bds-exact/bds.forma"
+    );
+}
+
+#[test]
+fn extends_rejects_malformed_and_duplicate_directives() {
+    for (src, needle) in [
+        (
+            "forma app\nextends @base-org/bds-exact\n",
+            "quoted specifier",
+        ),
+        ("forma app\nextends\n", "quoted specifier"),
+        ("forma app\nextends \"\"\n", "cannot be empty"),
+        ("forma app\nextends \"   \"\n", "cannot be empty"),
+        ("forma app\nextends \"a\" \"b\"\n", "quoted specifier"),
+        (
+            "forma app\nextends \"@a/b\"\nextends \"@c/d\"\n",
+            "second `extends`",
+        ),
+        (
+            "forma app\nextends \"@a/b\"\n  ink = #fff\n",
+            "takes no body lines",
+        ),
+    ] {
+        let errs = exact_forma::parse(src).expect_err(src);
+        assert!(
+            errs.iter()
+                .any(|d| d.id == "forma-extends" && d.message.contains(needle)),
+            "expected forma-extends ({needle}) for {src:?}, got {errs:?}"
+        );
+    }
+}

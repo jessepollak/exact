@@ -128,6 +128,32 @@ impl Tokens {
         )
     }
 
+    /// [`Tokens::of`] including extended base designs (`extends "<specifier>"`).
+    pub fn of_extended(
+        design: Option<&str>,
+        extends: &[DesignSource],
+        packages: &[DesignSource],
+        theme: Option<&ThemeDecl>,
+    ) -> Self {
+        let (own, parsed) = match design {
+            Some(text) => match forma::parse(text)
+                .and_then(|d| crate::theme::extends::merge_for_fold(d, extends))
+            {
+                Ok(d) => (Some(d), true),
+                Err(_) => (None, false),
+            },
+            None => (None, true),
+        };
+        Self::from_parsed(
+            design.is_some(),
+            own.as_ref(),
+            parsed,
+            packages,
+            theme,
+            None,
+        )
+    }
+
     /// Names of the kinds that `attr` takes, by its own check of a literal of each kind.
     pub fn for_attribute(&self, attr: &Attr) -> Vec<&str> {
         use exact_kernel_style::style::theme::{admits, Kind as K};
@@ -255,6 +281,7 @@ pub fn rewrite_inputs(file: &mut File, tokens: &Tokens) -> Rewritten {
 /// so [`carried`] never re-parses/re-folds the design per `var(` attribute.
 pub(crate) struct Noted {
     design: Option<String>,
+    extends: Vec<DesignSource>,
     packages: Vec<DesignSource>,
     theme: Option<ThemeDecl>,
     tokens: Option<Tokens>,
@@ -265,6 +292,7 @@ pub(crate) fn note(cx: &mut crate::cx::LowerCx, file: &File) {
     let design = file.design.as_ref().map(|d| d.text.clone());
     cx.var_design = Some(Noted {
         design,
+        extends: file.design_extends.clone(),
         packages: file.package_designs.clone(),
         theme: file.theme.clone(),
         tokens: None,
@@ -299,8 +327,9 @@ impl<'a> FileTokens<'a> {
 
     fn get(&self) -> &Tokens {
         self.tokens.get_or_init(|| {
-            let mut tokens = Tokens::of(
+            let mut tokens = Tokens::of_extended(
                 self.file.design.as_ref().map(|d| d.text.as_str()),
+                &self.file.design_extends,
                 &self.file.package_designs,
                 self.file.theme.as_ref(),
             );
@@ -471,8 +500,9 @@ pub(crate) fn carried(cx: &mut crate::cx::LowerCx, a: &Attr) -> Result<(), Lower
         return Ok(());
     };
     let tokens = noted.tokens.get_or_insert_with(|| {
-        Tokens::of(
+        Tokens::of_extended(
             noted.design.as_deref(),
+            &noted.extends,
             &noted.packages,
             noted.theme.as_ref(),
         )

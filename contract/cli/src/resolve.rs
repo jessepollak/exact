@@ -833,6 +833,253 @@ fn condition(target: &serde_json::Value) -> Option<&str> {
     }
 }
 
+/// A resolved `.forma` file from an `extends "<specifier>"` directive.
+pub(crate) struct ResolvedForma {
+    pub(crate) key: PathBuf,
+    pub(crate) origin: Origin,
+}
+
+/// Resolve `spec` from a `.forma` `extends "<specifier>"` directive, either as
+/// a relative path (`./...`, `../...`) or a package specifier (`@scope/pkg`,
+/// `pkg`, `@scope/pkg/subpath.forma`) via enclosing `node_modules`.
+pub(crate) fn resolve_forma_extends(
+    policy: Option<&mut crate::workspace_policy::ActivePolicy>,
+    spec: &str,
+    from_file: &Path,
+    from_origin: &Origin,
+    app_root: &Path,
+    consulted: &mut Vec<PathBuf>,
+) -> Result<ResolvedForma, Refusal> {
+    let dir = from_file.parent().unwrap_or(app_root);
+    if spec.starts_with("./") || spec.starts_with("../") {
+        if spec
+            .split('/')
+            .enumerate()
+            .any(|(i, part)| part.is_empty() || (part == "." && i > 0))
+        {
+            return Err((
+                "forma-extends",
+                format!("`{spec}` has an empty or `.` segment"),
+            ));
+        }
+        let target = dir.join(spec);
+        let folded = lexical(&target);
+        consulted.push(folded);
+        let key = target
+            .canonicalize()
+            .map_err(|e| ("forma-extends-unreadable", format!("`{spec}`: {e}")))?;
+        if let Origin::Package { name, root, .. } = from_origin {
+            if !key.starts_with(root) {
+                return Err((
+                    "forma-extends",
+                    format!("`{spec}` leaves the package `{name}`"),
+                ));
+            }
+        }
+        if let Some(pr) = policy.as_ref().map(|p| p.root.as_path()) {
+            if !key.starts_with(pr) {
+                return Err((
+                    "forma-extends",
+                    format!("`{spec}` resolves outside the workspace root"),
+                ));
+            }
+        }
+        if key.extension().and_then(|e| e.to_str()) != Some("forma") {
+            return Err((
+                "forma-extends",
+                format!("`{spec}` resolves to a file that is not `.forma`"),
+            ));
+        }
+        return Ok(ResolvedForma {
+            key,
+            origin: from_origin.clone(),
+        });
+    }
+
+    if spec.starts_with('/') || spec.contains('\\') {
+        return Err((
+            "forma-extends",
+            format!("`{spec}`: use a relative path (`./`, `../`) or a package specifier"),
+        ));
+    }
+    let parts: Vec<&str> = spec.split('/').collect();
+    let scoped = spec.starts_with('@');
+    let take = if scoped { 2 } else { 1 };
+    if parts.len() < take
+        || parts
+            .iter()
+            .any(|p| p.is_empty() || *p == "." || *p == "..")
+    {
+        return Err(("forma-extends", format!("`{spec}` is not a package name")));
+    }
+    let name = parts[..take].join("/");
+    let sub = parts[take..].join("/");
+    let policy_root = policy.as_ref().map(|p| p.root.clone());
+    let ancestors = || {
+        dir.ancestors()
+            .take_while(|root| policy_root.as_deref().is_none_or(|pr| root.starts_with(pr)))
+    };
+    let mut nearer = Vec::new();
+    let found = ancestors()
+        .map(|a| a.join("node_modules").join(&name))
+        .find(|candidate| {
+            let manifest = candidate.join("package.json");
+            let here = manifest.is_file();
+            if !here {
+                nearer.push(manifest);
+            }
+            here
+        });
+    let Some(found) = found else {
+        consulted
+            .extend(ancestors().map(|a| a.join("node_modules").join(&name).join("package.json")));
+        return Err((
+            "forma-extends-package",
+            format!("no package `{name}` in an enclosing `node_modules` for `extends \"{spec}\"`"),
+        ));
+    };
+    consulted.extend(nearer);
+    consulted.push(found.join("package.json"));
+    let manifest = found.join("package.json").canonicalize().map_err(|e| {
+        (
+            "forma-extends-unreadable",
+            format!("{name}/package.json: {e}"),
+        )
+    })?;
+    if let Some(pr) = policy.as_ref().map(|p| p.root.as_path()) {
+        if !manifest.starts_with(pr) {
+            return Err((
+                "forma-extends",
+                format!("`{spec}` resolves outside the workspace root"),
+            ));
+        }
+    }
+    consulted.push(manifest.clone());
+    let root = manifest.parent().map(Path::to_path_buf).unwrap_or_default();
+    let text = read_under_in(policy, &root, &manifest).map_err(|e| {
+        (
+            "forma-extends-unreadable",
+            format!("{name}/package.json: {e}"),
+        )
+    })?;
+    let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
+        (
+            "forma-extends-package",
+            format!("{name}/package.json: not JSON: {e}"),
+        )
+    })?;
+    let pkg_name = json["name"].as_str().unwrap_or(&name).to_owned();
+    let version = json["version"].as_str().unwrap_or("").to_owned();
+    let exports = &json["exports"];
+    let rel = if sub.is_empty() {
+        if let Some(named) = json["forma"].as_str() {
+            named.strip_prefix("./").unwrap_or(named).to_owned()
+        } else if let Some(exp) = forma_export(exports, "") {
+            exp.strip_prefix("./").unwrap_or(exp).to_owned()
+        } else {
+            let entry_rel = package_entry(&json);
+            let entry_dir = lexical(&PathBuf::from(entry_rel))
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_default();
+            let default_file = format!("{}.forma", namespace(&pkg_name));
+            if entry_dir.as_os_str().is_empty() {
+                default_file
+            } else {
+                format!(
+                    "{}/{default_file}",
+                    entry_dir.to_string_lossy().replace('\\', "/")
+                )
+            }
+        }
+    } else if let Some(exp) = forma_export(exports, &sub) {
+        exp.strip_prefix("./").unwrap_or(exp).to_owned()
+    } else if exports.is_null() {
+        sub.clone()
+    } else if json["forma"]
+        .as_str()
+        .is_some_and(|f| f.strip_prefix("./").unwrap_or(f) == sub)
+    {
+        sub.clone()
+    } else {
+        return Err((
+            "forma-extends-package",
+            format!("the package `{name}` does not export `{sub}` (its `package.json` `exports`)"),
+        ));
+    };
+    if rel.is_empty()
+        || rel.starts_with('/')
+        || rel
+            .split('/')
+            .any(|p| p.is_empty() || p == "." || p == "..")
+    {
+        return Err((
+            "forma-extends-package",
+            format!("`{name}` maps `{spec}` to `{rel}`, which is not a relative path inside the package"),
+        ));
+    }
+    let target = found.join(&rel);
+    consulted.push(target.clone());
+    let key = target
+        .canonicalize()
+        .map_err(|e| ("forma-extends-unreadable", format!("`{name}/{rel}`: {e}")))?;
+    if !key.starts_with(&root) {
+        return Err((
+            "forma-extends",
+            format!("`{spec}` leaves the package `{name}`"),
+        ));
+    }
+    if key.extension().and_then(|e| e.to_str()) != Some("forma") {
+        return Err((
+            "forma-extends",
+            format!("`{spec}` resolves to a file that is not `.forma`"),
+        ));
+    }
+    Ok(ResolvedForma {
+        key,
+        origin: Origin::Package {
+            name: pkg_name,
+            version,
+            root,
+            manifest,
+        },
+    })
+}
+
+fn forma_export<'a>(exports: &'a serde_json::Value, sub: &str) -> Option<&'a str> {
+    let key = if sub.is_empty() {
+        ".".to_owned()
+    } else {
+        format!("./{sub}")
+    };
+    let target = match exports {
+        serde_json::Value::Object(map) if map.keys().any(|k| k.starts_with('.')) => map.get(&key),
+        _ if key == "." => Some(exports),
+        _ => None,
+    }?;
+    forma_condition(target, sub.is_empty())
+}
+
+fn forma_condition(target: &serde_json::Value, root_entry: bool) -> Option<&str> {
+    match target {
+        serde_json::Value::String(s) => {
+            if !root_entry || s.ends_with(".forma") {
+                Some(s)
+            } else {
+                None
+            }
+        }
+        serde_json::Value::Object(map) => {
+            if let Some(v) = map.get("forma").and_then(|v| forma_condition(v, false)) {
+                return Some(v);
+            }
+            map.get("default")
+                .and_then(|v| forma_condition(v, root_entry))
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

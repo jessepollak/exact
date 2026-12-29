@@ -510,10 +510,19 @@ pub fn run(args: &[String]) -> ExitCode {
         })
         .map_err(|e| vec![e.to_string()])
         .and_then(|src| {
-            // Its params and its packages' tokens laid in, as the build lays them.
+            // Its extended bases, params and packages' tokens laid in, as the build lays them.
+            let mut gen_params = params.clone();
+            if gen_params.extends.is_empty()
+                && exact_forma::parse(&src).is_ok_and(|d| d.extends.is_some())
+            {
+                if let Ok(bases) = contract::forma_params::resolve_design_extends(&path, &src, root)
+                {
+                    gen_params.extends = bases;
+                }
+            }
             let checked = exact_forma::parse(&src).and_then(|design| {
                 exact_forma::check_design(
-                    contract::forma_params::laid(&design, &params, None),
+                    contract::forma_params::laid(&design, &gen_params, None),
                     &contract_lower::forma_vocab(),
                 )
             });

@@ -323,6 +323,7 @@ pub(crate) fn with_text_styles(
             ));
         }
     }
+    out.extend(cx.forma_warnings.iter().cloned());
     crate::warning_rank::keep_first(&mut out);
     out.extend(platform);
     crate::control_roles::unreachable(cx, &root.view, &checked.file.styles, &mut out);

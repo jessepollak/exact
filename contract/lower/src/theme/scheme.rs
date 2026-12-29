@@ -16,7 +16,9 @@ use std::collections::{HashMap, HashSet};
 pub(crate) fn one_scheme_tokens(file: &File) -> Vec<(String, String, bool)> {
     let design = match (&file.design, &file.theme) {
         (None, Some(theme)) => inline_design(theme),
-        (Some(source), _) => match forma::parse(&source.text) {
+        (Some(source), _) => match forma::parse(&source.text)
+            .and_then(|d| super::extends::merge_for_fold(d, &file.design_extends))
+        {
             Ok(d) => d,
             Err(_) => return Vec::new(),
         },

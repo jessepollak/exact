@@ -482,7 +482,12 @@ impl crate::Lowerer<'_> {
                 }
             }
         }
+        self.cx.extends_sources = file.design_extends.iter().map(|d| d.source_id).collect();
         self.cx.package_sources = file.package_designs.iter().map(|p| p.source_id).collect();
+        let (app, ext_refused) = super::extends::merge(app, &file.design_extends);
+        for e in ext_refused {
+            self.push(e);
+        }
         let (merged, refused) = merge(app, &file.package_designs);
         for e in refused {
             self.push(e);

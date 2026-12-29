@@ -94,6 +94,9 @@ pub struct AppParams {
     /// The designs of the packages it links (LLP 1121 D11), which a fold of
     /// the app's design joins as the build does.
     pub packages: Vec<contract_syntax::DesignSource>,
+    /// Base designs extended by the app's design (`extends "<specifier>"`),
+    /// ordered base-first.
+    pub extends: Vec<contract_syntax::DesignSource>,
     /// Its tokens are an inline `theme` in its Contract, no design file.
     pub inline: bool,
     /// Each package root its load resolved (LLP 1121 D11), real: direct,
@@ -134,6 +137,17 @@ impl AppParams {
             .get_or_init(|| params::Shown::new(&self.tokens))
             .text(message)
     }
+}
+
+/// Resolve the `extends "<specifier>"` base-theme chain for a design file on disk,
+/// returning base designs in base-first order.
+pub fn resolve_design_extends(
+    design_path: &Path,
+    text: &str,
+    app_root: &Path,
+) -> Result<Vec<contract_syntax::DesignSource>, String> {
+    crate::sources::extends::resolve_standalone(design_path, text, app_root)
+        .map(|(bases, _, _)| bases)
 }
 
 /// The app's params, loaded from `app_contract`; none when it has no
@@ -190,6 +204,7 @@ pub(crate) fn params_of_in(cx: &mut crate::cx::CompileCx<'_>, app_contract: &Pat
                 })
                 .collect(),
             packages: file.package_designs.clone(),
+            extends: file.design_extends.clone(),
             inline: file.theme.is_some(),
             package_roots: crate::sources::packages::packages(cx.policy.as_mut(), &sources)
                 .0
@@ -226,7 +241,19 @@ pub(crate) fn params_of_in(cx: &mut crate::cx::CompileCx<'_>, app_contract: &Pat
 /// default, in its declaring file (its path, by the default's source),
 /// which is returned; every name in full.
 pub fn relocate(d: &mut exact_forma::Diagnostic, app: &AppParams) -> Option<String> {
-    d.message = contract_lower::package_unband(&app.shown(&d.message));
+    d.message =
+        contract_lower::package_unband(&contract_lower::extends_unband(&app.shown(&d.message)));
+    // An extended base design's token: at its line in that base file.
+    if let Some((band, line)) = contract_lower::extends_line(d.line) {
+        let source = app.extends.get(band)?;
+        d.line = line;
+        return Some(
+            app.files
+                .get(source.source_id as usize)
+                .cloned()
+                .unwrap_or_else(|| source.path.clone()),
+        );
+    }
     // A package token's (D11): at its line in its package's design.
     if let Some((band, line)) = contract_lower::package_line(d.line) {
         let source = app.packages.get(band)?;
@@ -295,8 +322,10 @@ pub fn laid(
     app: &AppParams,
     file: Option<&str>,
 ) -> exact_forma::Design {
-    let out = contract_lower::with_package_designs(Some(design.clone()), &app.packages)
+    let base = contract_lower::with_extended_designs(Some(design.clone()), &app.extends)
         .unwrap_or_else(|| design.clone());
+    let out =
+        contract_lower::with_package_designs(Some(base.clone()), &app.packages).unwrap_or(base);
     exact_forma::params::laid(&out, &params::folds(&app.tokens, &app.identities, file))
 }
 
@@ -310,15 +339,18 @@ pub fn fold_with(
     vocab: &exact_forma::Vocab,
     file: Option<&str>,
 ) -> Result<(exact_forma::Folding, exact_forma::Design), Vec<exact_forma::Diagnostic>> {
-    let design = exact_forma::parse(text)?;
+    let parsed = exact_forma::parse(text)?;
+    let merged_extends = contract_lower::fold_extended_designs(parsed.clone(), &app.extends)?;
     // What the build refuses of the packages' designs, as it refuses it.
-    let refused = contract_lower::join_package_designs(Some(design.clone()), &app.packages).1;
+    let refused =
+        contract_lower::join_package_designs(Some(merged_extends.clone()), &app.packages).1;
     if !refused.is_empty() {
         return Err(refused.into_iter().map(|e| packaged(e, app)).collect());
     }
     // An unchanged design is answered from the last few checked: repeated client
     // requests must not refold it, including its dial influence.
-    let folding = exact_forma::check_design_cached(laid(&design, app, file), vocab)?;
+    let folding = exact_forma::check_design_cached(laid(&parsed, app, file), vocab)?;
+    let design = parsed;
     let wrong =
         contract_lower::package_references(&folding, &app.packages, &app.tokens, &app.identities);
     if !wrong.is_empty() {

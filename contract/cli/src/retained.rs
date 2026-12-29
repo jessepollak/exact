@@ -164,6 +164,7 @@ impl RetentionState {
 fn cleared(file: &File) -> File {
     let mut file = File {
         design: None,
+        design_extends: Vec::new(),
         package_designs: Vec::new(),
         ..file.clone()
     };

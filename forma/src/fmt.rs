@@ -65,6 +65,7 @@ pub fn format(src: &str) -> Result<String, Vec<Diagnostic>> {
         };
         let mut out = match (level, block) {
             (0, "forma") => format!("forma {}", l.text["forma".len()..].trim()),
+            (0, "extends") => format!("extends {}", l.text["extends".len()..].trim()),
             (0, _) => l.text.clone(),
             (1, "axes") => axis(l),
             (1, "dials") => dial(l),

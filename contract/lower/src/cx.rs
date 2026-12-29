@@ -191,6 +191,10 @@ pub(crate) struct LowerCx {
     pub scale_declared: Vec<String>,
     /// Source ids of merged package designs, indexed by band.
     pub package_sources: Vec<u32>,
+    /// Source ids of extended base designs, indexed by band.
+    pub extends_sources: Vec<u32>,
+    /// Design-level warnings emitted by `exact-forma` (e.g. `pair=` WCAG `forma-contrast`).
+    pub forma_warnings: Vec<crate::LowerError>,
     /// White's lowest contrast over `AccentColor`.
     pub accent_ink: Option<forma::AccentContrast>,
     /// `AccentColor`'s lowest contrast as a link's text.

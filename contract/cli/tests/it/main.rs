@@ -81,6 +81,7 @@ mod forma_base_scale;
 mod forma_base_shadow;
 mod forma_cli;
 mod forma_describe_library;
+mod forma_extends;
 mod forma_faults;
 mod forma_gen;
 mod forma_icons;

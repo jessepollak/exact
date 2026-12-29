@@ -630,7 +630,7 @@ fn line(
             .iter()
             .find(|d| d.name.value == name)
             .map(|d| (d.name.line, d.name.col))
-            .filter(|(line, _)| *line < crate::theme::packages::LINE)
+            .filter(|(line, _)| *line < crate::theme::extends::LINE)
     };
     let removed = before.and_then(|before| {
         let bases = exact_kernel_style::style::scale::named_in(value);

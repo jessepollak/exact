@@ -15,6 +15,7 @@ mod bind;
 pub(crate) mod dials;
 mod inherit;
 pub(crate) use inherit::unsaid_kind;
+pub(crate) mod extends;
 pub(crate) mod packages;
 use bind::Lowering;
 pub(crate) use bind::{bind, fold, profiles, Refusals, Sink};
@@ -277,6 +278,7 @@ impl Lowerer<'_> {
         crate::icons::clear(&mut self.cx, targets);
         self.cx.roles.clear();
         crate::control_roles::note_accent(&mut self.cx, None, None);
+        self.cx.forma_warnings.clear();
         self.cx.axes.clear();
         self.cx.candidates.clear();
         self.cx.rows.clear();
@@ -475,15 +477,37 @@ impl Lowerer<'_> {
         };
         // Each SVG under the assets of the root whose file writes it (stage 13).
         let home = |icon: &forma::Icon| {
-            crate::icons::Home::of(icon, asset_root, &file.package_designs, &kinded)
+            crate::icons::Home::of_extended(
+                icon,
+                asset_root,
+                &file.design_extends,
+                &file.package_designs,
+                &kinded,
+            )
         };
+        let extends_sources = self.cx.extends_sources.clone();
         let package_sources = self.cx.package_sources.clone();
         let params_snapshot = self.cx.params.clone();
-        let span_of =
-            |line, col| token_span_in(&package_sources, &params_snapshot, &origin, line, col);
+        let span_of = |line, col| {
+            token_span_in(
+                &extends_sources,
+                &package_sources,
+                &params_snapshot,
+                &origin,
+                line,
+                col,
+            )
+        };
         let refused =
             crate::icons::declare(&mut self.cx, &folding.icons, &home, &span_of, &exported);
         self.errors.extend(refused);
+        for w in &folding.warnings {
+            self.cx.forma_warnings.push(LowerError {
+                id: w.id,
+                message: packages::unband(&extends::unband(&w.message)),
+                span: span_of(w.line, w.col),
+            });
+        }
         let synthetic: Vec<String> = said.synthetic.iter().map(|x| x.expr.clone()).collect();
         let mut sink = Lowering {
             l: self,
@@ -527,7 +551,14 @@ impl Lowerer<'_> {
     /// Where a design's token line is: its entry's span, or its place in
     /// the design file.
     fn token_span(&self, origin: &Origin, line: u32, col: u32) -> Span {
-        token_span_in(&self.cx.package_sources, &self.cx.params, origin, line, col)
+        token_span_in(
+            &self.cx.extends_sources,
+            &self.cx.package_sources,
+            &self.cx.params,
+            origin,
+            line,
+            col,
+        )
     }
 
     /// The crate's refusal, where it was written: an inline entry, a
@@ -563,7 +594,7 @@ impl Lowerer<'_> {
         } else {
             (
                 self.token_span(origin, d.line, d.col),
-                packages::unband(&d.message),
+                packages::unband(&extends::unband(&d.message)),
             )
         };
         self.push(LowerError {
@@ -585,12 +616,17 @@ impl Lowerer<'_> {
 }
 
 fn token_span_in(
+    extends_sources: &[u32],
     package_sources: &[u32],
     params: &[crate::params::ParamToken],
     origin: &Origin,
     line: u32,
     col: u32,
 ) -> Span {
+    // An extended base design's token: its line in that base file.
+    if let Some(span) = extends::span(extends_sources, line, col) {
+        return span;
+    }
     // A package's token: its line in its package's design (D11).
     if let Some(span) = packages::span(package_sources, line, col) {
         return span;
@@ -766,15 +802,19 @@ pub fn design_refusals(file: &File) -> Vec<LowerError> {
     let Err(all) = try_folding(file, &mut params) else {
         return Vec::new();
     };
+    let extended: Vec<u32> = file.design_extends.iter().map(|d| d.source_id).collect();
     let packages: Vec<u32> = file.package_designs.iter().map(|d| d.source_id).collect();
     let origin = Origin::File(source.source_id);
     let refusal = |d: forma::Diagnostic| LowerError {
         id: d.id,
-        message: crate::params::shown(&packages::unband(&d.message), &params),
-        span: token_span_in(&packages, &params, &origin, d.line, d.col),
+        message: crate::params::shown(&packages::unband(&extends::unband(&d.message)), &params),
+        span: token_span_in(&extended, &packages, &params, &origin, d.line, d.col),
     };
     let all: Vec<LowerError> = all.into_iter().map(refusal).collect();
-    match all.iter().any(|e| e.span.source_id == source.source_id) {
+    match all
+        .iter()
+        .any(|e| e.span.source_id == source.source_id || extended.contains(&e.span.source_id))
+    {
         true => all,
         false => Vec::new(),
     }
@@ -793,7 +833,10 @@ fn try_folding(
     });
     let design = match (&file.theme, &file.design) {
         (Some(theme), _) => Some(inline_design(theme)),
-        (None, Some(source)) => Some(forma::parse(&source.text)?),
+        (None, Some(source)) => Some(extends::merge_for_fold(
+            forma::parse(&source.text)?,
+            &file.design_extends,
+        )?),
         _ => (!params.is_empty()).then(forma::Design::default),
     };
     // Its packages' tokens too, which their views name (D11); what the

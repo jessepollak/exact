@@ -171,6 +171,13 @@ pub(super) fn read(
             continue;
         };
         let path = design.path;
+        if !sources.extended_design_paths.is_empty()
+            && path
+                .canonicalize()
+                .is_ok_and(|real| sources.extended_design_paths.contains(&real))
+        {
+            continue;
+        }
         let optional_absent = !design.named && !path.is_file();
         probe(&path, optional_absent);
         if optional_absent {

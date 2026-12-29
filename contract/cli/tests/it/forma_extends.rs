@@ -1,0 +1,385 @@
+//! Native `.forma` theme extension (`extends "<specifier>"`) and shared kit
+//! imports (`bds.forma` + `bds.contract`) conformance tests.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+struct Dir(PathBuf);
+impl Dir {
+    fn new(name: &str) -> Self {
+        let path =
+            std::env::temp_dir().join(format!("exact-forma-extends-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path.canonicalize().unwrap())
+    }
+    fn write(&self, rel: &str, content: &str) -> PathBuf {
+        let path = self.0.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, content).unwrap();
+        path
+    }
+}
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const CHECK_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M2 8l4 4 8-8-1.5-1.5L6 9 3.5 6.5z" fill="#000000"/></svg>"##;
+
+const BDS_FORMA: &str = r#"forma bds
+
+axes
+  density = cozy | compact
+
+dials
+  brand: color = #0052ff
+
+theme
+  bg = light-dark(#ffffff, #0a0b0d)
+  surface = light-dark(#f4f6f9, #14171c)
+  ink = light-dark(#0a0b0d, #f5f7fa)  pair=bg,surface
+  muted = light-dark(#4a5568, #a0aec0)  pair=bg,surface
+  accent = light-dark(brand, #578bfa)
+  space.md = 16px
+    when density=compact: 12px
+  radius.md = 12px
+  duration.fast = 150ms
+  easing.standard = cubic-bezier(0.2, 0, 0, 1)
+
+icons
+  icon.check = icon(sf "checkmark.circle", svg "check.svg")
+"#;
+
+const BDS_CONTRACT: &str = r#"component BdsCard
+  props
+    title: string
+  view
+    column background-color="surface" border-radius="radius.md" padding="space.md" transition="opacity duration.fast easing.standard" testId="bds-card"
+      row gap="8px" align-items="center"
+        image "symbol:icon.check" color="ink" width="16px" height="16px"
+        text title color="ink"
+"#;
+
+fn write_bds_pkg(dir: &Dir, pkg_dir: &str) {
+    dir.write(
+        &format!("{pkg_dir}/package.json"),
+        r#"{"name":"@base-org/bds-exact","version":"1.0.0","forma":"./bds.forma","exports":{".":"./bds.contract","./bds.forma":"./bds.forma"}}"#,
+    );
+    dir.write(&format!("{pkg_dir}/bds.forma"), BDS_FORMA);
+    dir.write(&format!("{pkg_dir}/bds.contract"), BDS_CONTRACT);
+    dir.write(&format!("{pkg_dir}/assets/check.svg"), CHECK_SVG);
+}
+
+fn write_app_contract(dir: &Dir, import_spec: &str) -> PathBuf {
+    dir.write(
+        "app/app.contract",
+        &format!(
+            "use BdsCard from \"{import_spec}\"\n\ncomponent App\n  view\n    column background-color=\"bg\" padding=\"space.md\" gap=\"12px\"\n      text \"Base App\" color=\"ink\"\n      text \"Badge\" color=\"app.badge\" background-color=\"surface\"\n      text \"Accent\" color=\"accent\"\n      BdsCard(title=\"Ready\")\n"
+        ),
+    )
+}
+
+#[test]
+fn package_extends_with_bds_kit_and_overrides() {
+    let dir = Dir::new("pkg-kit");
+    write_bds_pkg(&dir, "app/node_modules/@base-org/bds-exact");
+    dir.write(
+        "app/app.forma",
+        "forma app\n\nextends \"@base-org/bds-exact\"\n\ndials\n  brand: color = #003ec7\n\ntheme\n  app.badge = light-dark(#1a365d, #dbeafe)  pair=surface\n",
+    );
+    let entry = write_app_contract(&dir, "@base-org/bds-exact");
+
+    let (res, warnings) = contract::compile_path_all_warned(&entry, false);
+    let (plan, _) = res.expect("compiles cleanly");
+    assert!(
+        warnings.iter().all(|w| w.id != "forma-contrast"),
+        "unexpected contrast warnings: {warnings:?}"
+    );
+    assert!(
+        plan.theme.iter().any(|t| plan.str(t.name) == "bg"),
+        "base token `bg` retained in plan"
+    );
+    assert!(
+        plan.theme.iter().any(|t| plan.str(t.name) == "app.badge"),
+        "app token `app.badge` retained in plan"
+    );
+
+    // Watcher / incremental source graph tracks the extended base `.forma`.
+    let graph = contract::source_graph(&entry);
+    let bds_forma = dir
+        .0
+        .join("app/node_modules/@base-org/bds-exact/bds.forma")
+        .canonicalize()
+        .unwrap();
+    assert!(
+        graph.sources.iter().any(|s| s.path == bds_forma),
+        "source_graph must include extended bds.forma: {:?}",
+        graph.sources.iter().map(|s| &s.path).collect::<Vec<_>>()
+    );
+
+    // Explicit subpath specifier `@base-org/bds-exact/bds.forma` also resolves cleanly.
+    dir.write(
+        "app/app.forma",
+        "forma app\n\nextends \"@base-org/bds-exact/bds.forma\"\n\ntheme\n  app.badge = light-dark(#1a365d, #dbeafe)  pair=surface\n",
+    );
+    contract::compile_path(&entry).expect("explicit .forma subpath compiles");
+}
+
+#[test]
+fn relative_extends_and_local_kit_with_workspace_policy() {
+    let dir = Dir::new("relative-kit");
+    dir.write("packages/bds-exact/bds.forma", BDS_FORMA);
+    dir.write("packages/bds-exact/assets/check.svg", CHECK_SVG);
+    dir.write("app/kits/bds.contract", BDS_CONTRACT);
+    dir.write(
+        "app/app.forma",
+        "forma app\n\nextends \"../packages/bds-exact/bds.forma\"\n\ntheme\n  app.badge = light-dark(#1a365d, #dbeafe)  pair=surface\n",
+    );
+    let entry = write_app_contract(&dir, "./kits/bds.contract");
+
+    let (res, warnings) = contract::compile_path_all_warned(&entry, false);
+    res.expect("relative extends compiles");
+    assert!(
+        warnings.iter().all(|w| w.id != "forma-contrast"),
+        "unexpected contrast warnings: {warnings:?}"
+    );
+
+    // Under WorkspacePolicy rooted at workspace dir, relative extends inside workspace succeeds.
+    let policy = contract::WorkspacePolicy::new(&dir.0, 65_536, 1_048_576).unwrap();
+    let src = std::fs::read_to_string(&entry).unwrap();
+    let report = contract::check_path_source_with_policy(&entry, &src, &policy);
+    assert!(
+        report.ok,
+        "expected ok under workspace policy, got: {:?}",
+        report.diagnostics
+    );
+
+    // Under WorkspacePolicy rooted at `app/`, escaping via `../packages/...` is refused.
+    let app_policy = contract::WorkspacePolicy::new(dir.0.join("app"), 65_536, 1_048_576).unwrap();
+    let escaped = contract::check_path_source_with_policy(&entry, &src, &app_policy);
+    assert!(!escaped.ok, "expected failure outside workspace policy");
+    assert!(
+        escaped
+            .diagnostics
+            .iter()
+            .any(|d| d.error.id == "forma-extends"),
+        "expected forma-extends refusal outside policy root, got: {:?}",
+        escaped.diagnostics
+    );
+}
+
+#[test]
+fn transitive_extends_chain_and_cycle_refusal() {
+    let dir = Dir::new("transitive-and-cycles");
+    dir.write(
+        "packages/bds/bds.forma",
+        "forma bds\n\ntheme\n  bg = light-dark(#ffffff, #0a0b0d)\n  ink = light-dark(#111111, #eeeeee)  pair=bg\n  accent = #0052ff  scheme=fixed\n",
+    );
+    dir.write(
+        "packages/brand/brand.forma",
+        "forma brand\n\nextends \"../bds/bds.forma\"\n\ntheme\n  accent = #0033cc  scheme=fixed\n  brand.tag = light-dark(#1e3a8a, #bfdbfe)  pair=bg\n",
+    );
+    dir.write(
+        "app/app.forma",
+        "forma app\n\nextends \"../packages/brand/brand.forma\"\n\ntheme\n  app.note = light-dark(#14532d, #bbf7d0)  pair=bg\n",
+    );
+    let entry = dir.write(
+        "app/app.contract",
+        "component App\n  view\n    column background-color=\"bg\"\n      text \"a\" color=\"ink\"\n      text \"b\" color=\"accent\"\n      text \"c\" color=\"brand.tag\"\n      text \"d\" color=\"app.note\"\n",
+    );
+    let plan = contract::compile_path(&entry).expect("3-level transitive extends compiles");
+    let accent = plan
+        .theme
+        .iter()
+        .find(|t| plan.str(t.name) == "accent")
+        .expect("accent in plan");
+    assert_eq!(
+        plan.str(accent.value),
+        "#0033ccff",
+        "brand override of bds wins"
+    );
+    assert!(plan.theme.iter().any(|t| plan.str(t.name) == "brand.tag"));
+    assert!(plan.theme.iter().any(|t| plan.str(t.name) == "app.note"));
+
+    // Direct 2-node cycle: app -> base -> app.
+    dir.write("app/base.forma", "forma base\n\nextends \"./app.forma\"\n");
+    dir.write("app/app.forma", "forma app\n\nextends \"./base.forma\"\n");
+    let err = contract::compile_path(&entry).expect_err("2-node cycle refused");
+    assert_eq!(err.id, "forma-extends-cycle", "got: {err:?}");
+    assert!(err.message.contains("app.forma"), "{}", err.message);
+    assert!(err.message.contains("base.forma"), "{}", err.message);
+
+    // 3-node cycle: app -> brand -> bds -> brand.
+    dir.write(
+        "packages/bds/bds.forma",
+        "forma bds\n\nextends \"../brand/brand.forma\"\n",
+    );
+    dir.write(
+        "app/app.forma",
+        "forma app\n\nextends \"../packages/brand/brand.forma\"\n",
+    );
+    let err3 = contract::compile_path(&entry).expect_err("3-node cycle refused");
+    assert_eq!(err3.id, "forma-extends-cycle", "got: {err3:?}");
+    assert!(err3.message.contains("brand.forma"), "{}", err3.message);
+    assert!(err3.message.contains("bds.forma"), "{}", err3.message);
+}
+
+#[test]
+fn wcag_pair_refusals_report_exact_base_and_app_file_lines() {
+    let dir = Dir::new("wcag-pairs");
+    let entry = dir.write(
+        "app/app.contract",
+        "component App\n  view\n    column background-color=\"surface\"\n      text \"hi\" color=\"ink\"\n      text \"sub\" color=\"app.sub\"\n",
+    );
+
+    // (a) Bad pair inside base theme (`bds.forma` line 5).
+    dir.write(
+        "packages/bds/bds.forma",
+        "forma bds\n\ntheme\n  surface = light-dark(#ffffff, #0a0b0d)\n  ink = light-dark(#cccccc, #f5f7fa)  pair=surface\n",
+    );
+    dir.write(
+        "app/app.forma",
+        "forma app\n\nextends \"../packages/bds/bds.forma\"\n\ntheme\n  app.sub = light-dark(#111111, #eeeeee)  pair=surface\n",
+    );
+    let (res, warnings) = contract::compile_path_all_warned(&entry, false);
+    res.unwrap();
+    let w = warnings
+        .iter()
+        .find(|w| w.id == "forma-contrast")
+        .expect("bad pair in base emits forma-contrast");
+    assert!(
+        w.file.as_deref().is_some_and(|p| p.ends_with("bds.forma")),
+        "expected bds.forma, got: {:?}",
+        w.file
+    );
+    assert_eq!(w.span.line, 5, "exact line in bds.forma: {w:?}");
+
+    // (b) App token paired against base surface (`app.forma` line 6).
+    dir.write(
+        "packages/bds/bds.forma",
+        "forma bds\n\ntheme\n  surface = light-dark(#ffffff, #0a0b0d)\n  ink = light-dark(#0a0b0d, #f5f7fa)  pair=surface\n",
+    );
+    dir.write(
+        "app/app.forma",
+        "forma app\n\nextends \"../packages/bds/bds.forma\"\n\ntheme\n  app.sub = light-dark(#0a0b0d, #222222)  pair=surface\n",
+    );
+    let (res, warnings) = contract::compile_path_all_warned(&entry, false);
+    res.unwrap();
+    let w = warnings
+        .iter()
+        .find(|w| w.id == "forma-contrast")
+        .expect("app token failing dark mode contrast against base surface emits forma-contrast");
+    assert!(
+        w.file.as_deref().is_some_and(|p| p.ends_with("app.forma")),
+        "expected app.forma, got: {:?}",
+        w.file
+    );
+    assert_eq!(w.span.line, 6, "exact line in app.forma: {w:?}");
+
+    // (c1) App overriding base surface breaks base `ink` pair=surface in light mode.
+    dir.write(
+        "app/app.forma",
+        "forma app\n\nextends \"../packages/bds/bds.forma\"\n\ntheme\n  surface = light-dark(#1a1a1a, #0a0b0d)\n  app.sub = light-dark(#ffffff, #eeeeee)  pair=surface\n",
+    );
+    let (res, warnings) = contract::compile_path_all_warned(&entry, false);
+    res.unwrap();
+    let w = warnings
+        .iter()
+        .find(|w| w.id == "forma-contrast")
+        .expect("app light surface override breaking base ink emits forma-contrast");
+    assert!(
+        w.file.as_deref().is_some_and(|p| p.ends_with("bds.forma")),
+        "expected bds.forma, got: {:?}",
+        w.file
+    );
+    assert_eq!(w.span.line, 5, "exact line of ink in bds.forma: {w:?}");
+    assert!(
+        w.message.contains("light"),
+        "expected light failure: {}",
+        w.message
+    );
+
+    // (c2) App overriding base surface breaks base `ink` pair=surface in dark mode.
+    dir.write(
+        "app/app.forma",
+        "forma app\n\nextends \"../packages/bds/bds.forma\"\n\ntheme\n  surface = light-dark(#ffffff, #e5e7eb)\n  app.sub = light-dark(#111111, #111111)  pair=surface\n",
+    );
+    let (res, warnings) = contract::compile_path_all_warned(&entry, false);
+    res.unwrap();
+    let w = warnings
+        .iter()
+        .find(|w| w.id == "forma-contrast")
+        .expect("app dark surface override breaking base ink emits forma-contrast");
+    assert!(
+        w.file.as_deref().is_some_and(|p| p.ends_with("bds.forma")),
+        "expected bds.forma, got: {:?}",
+        w.file
+    );
+    assert_eq!(w.span.line, 5, "exact line of ink in bds.forma: {w:?}");
+    assert!(
+        w.message.contains("dark"),
+        "expected dark failure: {}",
+        w.message
+    );
+}
+
+#[test]
+fn contract_forma_cli_check_eval_ir_with_extends() {
+    let dir = Dir::new("forma-cli");
+    write_bds_pkg(&dir, "app/node_modules/@base-org/bds-exact");
+    dir.write(
+        "app/app.forma",
+        "forma app\n\nextends \"@base-org/bds-exact\"\n\ntheme\n  app.badge = light-dark(#1a365d, #dbeafe)  pair=surface\n",
+    );
+    write_app_contract(&dir, "@base-org/bds-exact");
+    let bin = Path::new(env!("CARGO_BIN_EXE_contract"));
+    let app_dir = dir.0.join("app");
+
+    let check = Command::new(bin)
+        .args(["forma", "check"])
+        .arg(&app_dir)
+        .output()
+        .unwrap();
+    assert!(
+        check.status.success(),
+        "contract forma check failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&check.stdout),
+        String::from_utf8_lossy(&check.stderr)
+    );
+
+    let eval = Command::new(bin)
+        .args(["forma", "eval"])
+        .arg(&app_dir)
+        .output()
+        .unwrap();
+    assert!(
+        eval.status.success(),
+        "{}",
+        String::from_utf8_lossy(&eval.stderr)
+    );
+    let eval_out = String::from_utf8_lossy(&eval.stdout);
+    assert!(
+        eval_out.contains("bg"),
+        "eval includes base token bg: {eval_out}"
+    );
+    assert!(
+        eval_out.contains("app.badge"),
+        "eval includes app token: {eval_out}"
+    );
+
+    let ir = Command::new(bin)
+        .args(["forma", "ir"])
+        .arg(&app_dir)
+        .output()
+        .unwrap();
+    assert!(
+        ir.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ir.stderr)
+    );
+    let ir_out = String::from_utf8_lossy(&ir.stdout);
+    assert!(ir_out.contains("surface"), "ir includes base token surface");
+    assert!(ir_out.contains("app.badge"), "ir includes app token");
+}

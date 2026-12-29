@@ -230,6 +230,28 @@ pub use termination::{
 /// Package `band`'s `line` as a joined design numbers it, and a message's
 /// `line N` in a band as its file's line (LLP 1121 D11).
 pub use theme::packages::{banded as package_band_line, unband as package_unband};
+/// A line of a design merged with its extended base designs (`extends`): the
+/// base design's index and its line in that file; none for the app's.
+pub fn extends_line(line: u32) -> Option<(usize, u32)> {
+    theme::extends::band(line)
+}
+/// `design` merged over its extended base designs (`extends "<specifier>"`).
+pub fn with_extended_designs(
+    design: Option<exact_forma::Design>,
+    bases: &[contract_syntax::DesignSource],
+) -> Option<exact_forma::Design> {
+    theme::extends::merge(design, bases).0
+}
+/// [`with_extended_designs`] returning banded diagnostics on base parse failure.
+pub fn fold_extended_designs(
+    design: exact_forma::Design,
+    bases: &[contract_syntax::DesignSource],
+) -> Result<exact_forma::Design, Vec<exact_forma::Diagnostic>> {
+    theme::extends::merge_for_fold(design, bases)
+}
+/// Extended base `band`'s `line` as a merged design numbers it, and a message's
+/// `line N` in a base band as its file's line.
+pub use theme::extends::{banded as extends_band_line, unband as extends_unband};
 /// What a design is checked against (LLP 1121 D2): the schema's roles.
 pub use theme::retained::DesignScan;
 pub use theme::rows;

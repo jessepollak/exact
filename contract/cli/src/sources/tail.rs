@@ -113,13 +113,19 @@ impl GraphBase {
             package: None,
             root: None,
         };
+        let design_extends = extends::resolve_standalone(&path, &source.text, &self.app_root)
+            .map(|(d, _, _)| d)
+            .unwrap_or_default();
         let (tokens, refused) = contract_lower::params::design_tokens(&source);
-        let motion = contract_lower::motion::tokens(
+        let motion = contract_lower::motion::tokens_and_var_tokens_extended(
             Some(source.text.as_str()),
+            &design_extends,
             &package_designs,
             &self.params,
             &self.loaded_identities,
-        );
+            None,
+        )
+        .0;
         format!("parses {parses}\ntokens {tokens:?}\nrefused {refused:?}\nmotion {motion:?}\npackages unread {unread:?}\n")
     }
 
@@ -166,8 +172,15 @@ impl GraphBase {
         };
         // With its packages' tokens, which an app token may name (D11); a
         // package's SVG under its root, a source of the package (stage 13).
+        let (design_extends, extended_sources, extended_consulted) = match (design, &text) {
+            (Some(d), Some(src)) => {
+                extends::resolve_standalone(d, src, &self.app_root).unwrap_or_default()
+            }
+            _ => Default::default(),
+        };
         let icons: Vec<(PathBuf, Option<Origin>, Option<Origin>)> = text
             .and_then(|text| exact_forma::parse(&text).ok())
+            .and_then(|d| contract_lower::with_extended_designs(Some(d), &design_extends))
             .and_then(|d| contract_lower::with_package_designs(Some(d), &package_designs))
             .and_then(|mut d| {
                 contract_lower::params::add_to(&mut d, &params, &self.identities);
@@ -175,16 +188,27 @@ impl GraphBase {
             })
             .map(|folding| {
                 let app = root_key.parent().unwrap_or(Path::new("."));
-                let home =
-                    |i| contract_lower::icons::Home::of(i, Some(app), &package_designs, &params);
+                let home = |i| {
+                    contract_lower::icons::Home::of_extended(
+                        i,
+                        Some(app),
+                        &design_extends,
+                        &package_designs,
+                        &params,
+                    )
+                };
                 // A package's file, by its root (a Contract component's
                 // package may ship no design).
                 let all = packages::packages(None, &self.sources).0;
                 // One vendored in the app and reached by a relative `use` is no resolved
                 // package, but the named package its identity names.
                 let origin = |i| {
-                    let (name, root) =
-                        contract_lower::icons::written_in(i, &package_designs, &params)?;
+                    let (name, root) = contract_lower::icons::written_in_extended(
+                        i,
+                        &design_extends,
+                        &package_designs,
+                        &params,
+                    )?;
                     let root = root.map(Path::new)?;
                     let found = all.iter().find(|p| p.root == root).map(packages::origin);
                     Some(found.unwrap_or_else(|| packages::named(None, name, root)))
@@ -236,6 +260,11 @@ impl GraphBase {
             path: path.into(),
             origin: Origin::App,
         }));
+        sources.extend(
+            extended_sources
+                .into_iter()
+                .map(|(path, origin)| Source { path, origin }),
+        );
         // The strings tables, which every compile reads (LLP 1060 D3: the plan is
         // a function of `strings/*.json` too).
         let strings = self.app_root.join("strings");
@@ -276,6 +305,7 @@ impl GraphBase {
             .chain(missing)
             .chain(missing_images)
             .chain(library)
+            .chain(extended_consulted)
             .collect();
         for m in manifests {
             if !consulted.contains(&m) {

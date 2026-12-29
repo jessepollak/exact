@@ -95,6 +95,23 @@ pub fn written_in<'a>(
     packages: &'a [DesignSource],
     params: &'a [crate::params::ParamToken],
 ) -> Option<(&'a str, Option<&'a str>)> {
+    written_in_extended(icon, &[], packages, params)
+}
+
+/// [`written_in`] including extended base designs (`extends "<specifier>"`).
+pub fn written_in_extended<'a>(
+    icon: &forma::Icon,
+    extends: &'a [DesignSource],
+    packages: &'a [DesignSource],
+    params: &'a [crate::params::ParamToken],
+) -> Option<(&'a str, Option<&'a str>)> {
+    if let Some((band, _)) = crate::theme::extends::band(icon.written) {
+        let b = extends.get(band)?;
+        if let Some(pkg) = b.package.as_deref() {
+            return Some((pkg, b.root.as_deref()));
+        }
+        return None;
+    }
     if let Some((band, _)) = crate::theme::packages::band(icon.written) {
         let p = packages.get(band)?;
         return Some((p.package.as_deref()?, p.root.as_deref()));
@@ -123,6 +140,25 @@ impl<'a> Home<'a> {
         packages: &'a [DesignSource],
         params: &'a [crate::params::ParamToken],
     ) -> Self {
+        Self::of_extended(icon, app, &[], packages, params)
+    }
+
+    /// [`Home::of`] including extended base designs (`extends "<specifier>"`).
+    pub fn of_extended(
+        icon: &forma::Icon,
+        app: Option<&'a Path>,
+        extends: &'a [DesignSource],
+        packages: &'a [DesignSource],
+        params: &'a [crate::params::ParamToken],
+    ) -> Self {
+        if let Some((band, _)) = crate::theme::extends::band(icon.written) {
+            if let Some(b) = extends.get(band) {
+                return Home {
+                    root: b.root.as_deref().map(Path::new).or(app),
+                    package: b.package.as_deref(),
+                };
+            }
+        }
         match written_in(icon, packages, params) {
             Some((package, root)) => Home {
                 root: root.map(Path::new),

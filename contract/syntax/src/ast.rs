@@ -191,6 +191,9 @@ pub struct File {
     pub theme: Option<ThemeDecl>,
     /// The app's design, `app.forma` (LLP 1121 D2), set by the driver.
     pub design: Option<DesignSource>,
+    /// Base designs extended by the app's design (`extends "<specifier>"`),
+    /// ordered base-first (rootmost to direct parent), set by the driver.
+    pub design_extends: Vec<DesignSource>,
     /// The designs of the packages the app's sources link (LLP 1121 D11),
     /// each `<name>.forma` beside its package's entry, set by the driver.
     pub package_designs: Vec<DesignSource>,

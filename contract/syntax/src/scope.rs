@@ -310,6 +310,7 @@ fn walk(file: &mut File, mut r: Rewriter<'_>) -> R {
         // The theme's names are the app's, as roles are (LLP 1095 D4).
         theme: _,
         design: _,
+        design_extends: _,
         package_designs: _,
         library: _,
         library_packages: _,

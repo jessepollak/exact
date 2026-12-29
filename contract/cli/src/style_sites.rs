@@ -73,6 +73,7 @@ impl SourceMap {
             }
         }
         let plan = exact_plan::Plan::decode(bytes).map_err(|e| e.to_string())?;
+        let mut designs = Vec::new();
         for (source, text) in self.sources.texts.iter().enumerate() {
             if !self
                 .sources
@@ -82,57 +83,60 @@ impl SourceMap {
                 continue;
             }
             let design = exact_forma::parse(text).map_err(|e| format!("{e:?}"))?;
-            for (index, token) in plan.theme.iter().enumerate() {
-                let name = plan.str(token.name);
-                let mut links = vec![];
-                token_links(&design, name, &mut vec![], &mut links);
-                for (link, (line, col)) in links.into_iter().enumerate() {
-                    let end = text
-                        .lines()
-                        .nth(line.saturating_sub(1) as usize)
-                        .ok_or("a token's source line is absent")?
-                        .len() as u32
-                        + 1;
-                    let span = Span::at(line, col, end, source as u32);
-                    rows.push((6, ((index as u64) << 32) | link as u64, span, span));
-                }
+            designs.push((source, &**text, design));
+        }
+        for (index, token) in plan.theme.iter().enumerate() {
+            let name = plan.str(token.name);
+            let mut links = vec![];
+            token_links(&designs, name, &mut vec![], &mut links);
+            for (link, (source, text, line, col)) in links.into_iter().enumerate() {
+                let end = text
+                    .lines()
+                    .nth(line.saturating_sub(1) as usize)
+                    .ok_or("a token's source line is absent")?
+                    .len() as u32
+                    + 1;
+                let span = Span::at(line, col, end, source as u32);
+                rows.push((6, ((index as u64) << 32) | link as u64, span, span));
             }
         }
         Ok(rows)
     }
 }
 
-fn token_links(
-    design: &exact_forma::Design,
+fn token_links<'a>(
+    designs: &[(usize, &'a str, exact_forma::Design)],
     name: &str,
     seen: &mut Vec<String>,
-    out: &mut Vec<(u32, u32)>,
+    out: &mut Vec<(usize, &'a str, u32, u32)>,
 ) {
     if seen.iter().any(|s| s == name) {
         return;
     }
     seen.push(name.into());
-    let found = design
-        .tokens
-        .iter()
-        .chain(&design.params)
-        .find(|t| t.name.value == name)
-        .map(|t| (&t.name, &t.value))
-        .or_else(|| {
-            design
-                .dials
-                .iter()
-                .find(|d| d.name.value == name)
-                .map(|d| (&d.name, &d.value))
-        });
-    let Some((at, value)) = found else {
+    let found = designs.iter().find_map(|(source, text, design)| {
+        design
+            .tokens
+            .iter()
+            .chain(&design.params)
+            .find(|t| t.name.value == name)
+            .map(|t| (*source, *text, &t.name, &t.value))
+            .or_else(|| {
+                design
+                    .dials
+                    .iter()
+                    .find(|d| d.name.value == name)
+                    .map(|d| (*source, *text, &d.name, &d.value))
+            })
+    });
+    let Some((source, text, at, value)) = found else {
         return;
     };
-    out.push((at.line, at.col));
+    out.push((source, text, at.line, at.col));
     for word in value
         .value
         .split(|c: char| !c.is_alphanumeric() && !"._-".contains(c))
     {
-        token_links(design, word, seen, out);
+        token_links(designs, word, seen, out);
     }
 }

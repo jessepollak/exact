@@ -98,7 +98,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let apart = Path::new(&input).extension().is_some_and(|e| e == "forma")
         && contract::design_path(&built).map(|d| canonical(&d))
             != Some(canonical(Path::new(&input)));
-    let app = match apart {
+    let mut app = match apart {
         true => contract::forma_params::AppParams::default(),
         false => contract::forma_params::params_of(&built),
     };
@@ -131,15 +131,31 @@ pub fn run(args: &[String]) -> ExitCode {
     if verb == "fmt" {
         return fmt(&path, &src, !rest.is_empty());
     }
-    // Its params and its packages' tokens (LLP 1121 D11) laid in, as the build lays them.
-    let folded = match (params.is_empty(), app.packages.is_empty()) {
-        (true, true) => exact_forma::check(&src, &contract_lower::forma_vocab()),
-        // With packages: what the build refuses of them too (`fold_with`).
-        (_, false) => {
+    if app.extends.is_empty() && exact_forma::parse(&src).is_ok_and(|d| d.extends.is_some()) {
+        let root = built
+            .parent()
+            .unwrap_or_else(|| path.parent().unwrap_or(Path::new(".")));
+        match contract::forma_params::resolve_design_extends(&path, &src, root) {
+            Ok(bases) => app.extends = bases,
+            Err(msg) => {
+                eprintln!("{msg}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+    // Its extended bases, params, and packages' tokens (LLP 1121 D11) laid in, as the build lays them.
+    let folded = match (
+        params.is_empty(),
+        app.packages.is_empty(),
+        app.extends.is_empty(),
+    ) {
+        (true, true, true) => exact_forma::check(&src, &contract_lower::forma_vocab()),
+        // With packages or extended base themes: fold and relocate diagnostics to base files.
+        (_, false, _) | (_, _, false) => {
             contract::forma_params::fold_with(&src, &app, &contract_lower::forma_vocab(), None)
                 .map(|(folding, _)| folding)
         }
-        (false, true) => exact_forma::parse(&src).and_then(|d| {
+        (false, true, true) => exact_forma::parse(&src).and_then(|d| {
             exact_forma::check_design(
                 contract::forma_params::laid(&d, &app, None),
                 &contract_lower::forma_vocab(),
@@ -193,15 +209,23 @@ pub fn run(args: &[String]) -> ExitCode {
         }
     };
     let svgs = svgs(&folding, home.as_deref(), &app);
-    let refused = match admission(
-        &src,
-        &svgs,
-        (!params.is_empty() || app.failed || !app.packages.is_empty()).then_some(built),
-    ) {
-        Ok(refused) => refused,
-        Err(why) => {
-            eprintln!("contract forma: {why}");
-            return ExitCode::from(2);
+    let refused = if apart && !app.extends.is_empty() && !built.is_file() {
+        Vec::new()
+    } else {
+        match admission(
+            &src,
+            &svgs,
+            (!params.is_empty()
+                || app.failed
+                || !app.packages.is_empty()
+                || (!app.extends.is_empty() && !apart))
+                .then_some(built),
+        ) {
+            Ok(refused) => refused,
+            Err(why) => {
+                eprintln!("contract forma: {why}");
+                return ExitCode::from(2);
+            }
         }
     };
     if !refused.is_empty() {
@@ -272,7 +296,13 @@ pub(crate) fn svgs<'f>(
         .iter()
         .filter_map(|i| {
             let svg = i.svg.as_deref()?;
-            let at = contract_lower::icons::Home::of(i, home, &app.packages, &app.tokens);
+            let at = contract_lower::icons::Home::of_extended(
+                i,
+                home,
+                &app.extends,
+                &app.packages,
+                &app.tokens,
+            );
             // A package's read as the build reads it: one that leaves it is not copied, and
             // is refused as the build refuses it.
             let root = at.package.and(at.root).map(Path::to_path_buf);

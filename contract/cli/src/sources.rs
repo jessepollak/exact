@@ -5,6 +5,7 @@ mod data;
 #[cfg(feature = "ts-imports")]
 pub(crate) use data::line_span;
 mod entry_file;
+pub(crate) mod extends;
 mod helpers;
 mod home;
 mod library;
@@ -102,6 +103,7 @@ pub(crate) struct Sources {
     /// The target that a `use … by platform` line chose a file for.
     pub(crate) platform: Option<String>,
     pub(crate) absent_package_designs: HashSet<PathBuf>,
+    pub(crate) extended_design_paths: HashSet<PathBuf>,
     pub(crate) endorsed: HashMap<usize, Vec<crate::declaration::Endorsed>>,
     pub(crate) admission_importer: PathBuf,
     pub(crate) admission_root: PathBuf,
@@ -338,6 +340,11 @@ impl Loader<'_, '_> {
             |manifest| code_beside_manifest(path, &manifest.json),
         );
         let design = design(self.cx, path, &mut self.sources, bindable).map_err(|e| vec![e])?;
+        let design_extends = match &design {
+            Some(d) => extends::load_chain(self.cx, d, self.app_root, &mut self.sources, bindable)
+                .map_err(|e| resolve(&self.sources, vec![e]))?,
+            None => Vec::new(),
+        };
         let package_designs = packages::designs(
             self.cx.policy.as_mut(),
             &mut self.sources,
@@ -350,7 +357,7 @@ impl Loader<'_, '_> {
         // (D15).
         if design.is_some() || !package_designs.is_empty() {
             let (mut designed, mut refused) = (Vec::new(), Vec::new());
-            for d in design.iter().chain(&package_designs) {
+            for d in design.iter().chain(&design_extends).chain(&package_designs) {
                 let (tokens, errors) = contract_lower::params::design_tokens(d);
                 designed.extend(tokens);
                 refused.extend(errors);
@@ -369,8 +376,9 @@ impl Loader<'_, '_> {
             .iter()
             .flat_map(|u| contract_lower::params::identities(&u.file))
             .collect();
-        let (motion, mut vars) = contract_lower::motion::tokens_and_var_tokens(
+        let (motion, mut vars) = contract_lower::motion::tokens_and_var_tokens_extended(
             design.as_ref().map(|d| d.text.as_str()),
+            &design_extends,
             &package_designs,
             &params,
             &identities,
@@ -382,7 +390,10 @@ impl Loader<'_, '_> {
         }
         self.vars = Some(vars);
         let library = library::read(&self.sources, self.app_root);
-        match self.scope(crate::dials::runtime(design.as_ref().map(|d| &*d.text))) {
+        match self.scope(crate::dials::runtime_with_extends(
+            design.as_ref().map(|d| &*d.text),
+            &design_extends,
+        )) {
             Ok((mut file, mut scopes)) => {
                 if let Some(tokens) = &self.vars {
                     let inputs = contract_lower::var_tokens::rewrite_inputs(&mut file, tokens);
@@ -395,6 +406,7 @@ impl Loader<'_, '_> {
                 file.library = library.components;
                 file.library_packages = library.packages;
                 file.design = design;
+                file.design_extends = design_extends;
                 file.package_designs = package_designs;
                 let manifest = self.sources.manifest.as_ref();
                 let preview = if let Some(name) = &self.cx.preview {
@@ -825,6 +837,7 @@ impl<'a, 'b> Loader<'a, 'b> {
                 used_elsewhere: Default::default(),
                 platform: None,
                 absent_package_designs: HashSet::new(),
+                extended_design_paths: HashSet::new(),
                 endorsed: HashMap::new(),
                 admission_importer: PathBuf::new(),
                 admission_root: PathBuf::new(),
@@ -1417,6 +1430,7 @@ impl Loader<'_, '_> {
             theme: files[0].theme.take(),
             // The design is the app's, read beside its root (`design`).
             design: None,
+            design_extends: Vec::new(),
             package_designs: Vec::new(),
             library: Vec::new(),
             library_packages: Vec::new(),
