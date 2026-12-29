@@ -597,3 +597,158 @@ fn standalone_forma_check_validates_inherited_svg_assets() {
         String::from_utf8_lossy(&good.stderr)
     );
 }
+
+const STROKED_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 8l3 3 7-7" stroke="currentColor" fill="none" stroke-width="2"/></svg>"#;
+
+/// `contract forma <args>` run in `dir`: whether it succeeded, and what it said.
+fn forma(dir: &Path, args: &[&str]) -> (bool, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_contract"))
+        .arg("forma")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    let said = [out.stdout, out.stderr].concat();
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&said).into_owned(),
+    )
+}
+
+#[test]
+fn standalone_forma_gen_reads_its_own_chain_beside_another_app() {
+    let dir = Dir::new("gen-beside-app");
+    dir.write(
+        "app.contract",
+        "component App\n  view\n    column background-color=\"bg\"\n",
+    );
+    dir.write("app.forma", "forma app\n\nextends \"./valid-base.forma\"\n");
+    dir.write("valid-base.forma", "forma base\n\ntheme\n  bg = #ffffff\n");
+    dir.write(
+        "standalone.forma",
+        "forma standalone\n\nextends \"./missing-base.forma\"\n",
+    );
+    let gen = |design: &str| forma(&dir.0, &["gen", "ts", design, "-o", "out"]);
+    let (ts, css) = (dir.0.join("out/forma.ts"), dir.0.join("out/forma.css"));
+
+    let (ok, said) = gen("standalone.forma");
+    assert!(!ok && said.contains("missing-base.forma"), "{said}");
+    assert!(!ts.exists() && !css.exists());
+
+    // Its own base, and nothing of the app's.
+    dir.write(
+        "missing-base.forma",
+        "forma other\n\ntheme\n  ink = #123456\n",
+    );
+    let (ok, said) = gen("standalone.forma");
+    assert!(ok, "{said}");
+    let css_text = std::fs::read_to_string(&css).unwrap();
+    assert!(
+        css_text.contains("ink") && !css_text.contains("bg"),
+        "{css_text}"
+    );
+
+    // A refusal leaves what is there: a base gone again, and a design that is not there.
+    let before = std::fs::read(&ts).unwrap();
+    std::fs::remove_file(dir.0.join("missing-base.forma")).unwrap();
+    assert!(!gen("standalone.forma").0);
+    assert!(!gen("absent.forma").0);
+    assert_eq!(std::fs::read(&ts).unwrap(), before);
+    assert_eq!(std::fs::read_to_string(&css).unwrap(), css_text);
+
+    // The app's own design is still the app's.
+    let (ok, said) = gen("app.forma");
+    assert!(ok, "{said}");
+    assert!(std::fs::read_to_string(&css).unwrap().contains("bg"));
+}
+
+#[test]
+fn forma_gen_refuses_an_absent_design_beside_an_app_with_package_designs() {
+    let dir = Dir::new("gen-absent-design");
+    let package = "app/node_modules/@base-org/bds";
+    dir.write(
+        &format!("{package}/package.json"),
+        r#"{"name":"@base-org/bds","version":"1.0.0","forma":"./bds.forma","exports":{".":"./bds.contract"}}"#,
+    );
+    dir.write(
+        &format!("{package}/bds.forma"),
+        "forma bds\n\ntheme\n  bds.ink = #123456  scheme=fixed\n",
+    );
+    dir.write(
+        &format!("{package}/bds.contract"),
+        "component BdsCard\n  view\n    text \"Ready\" color=\"bds.ink\"\n",
+    );
+    let entry = dir.write(
+        "app/app.contract",
+        "use BdsCard from \"@base-org/bds\"\n\ncomponent App\n  view\n    column\n      BdsCard()\n",
+    );
+    contract::compile_path(&entry).unwrap();
+    let app = dir.0.join("app");
+    let (ok, said) = forma(&app, &["gen", "ts", "absent.forma", "-o", "out"]);
+    assert!(!ok, "{said}");
+    assert!(!app.join("out").exists());
+}
+
+#[test]
+fn standalone_forma_check_admits_the_named_design_whatever_app_json_selects() {
+    let dir = Dir::new("check-beside-manifest");
+    write_bds_pkg(&dir, "node_modules/@base-org/bds-exact");
+    let svg = "node_modules/@base-org/bds-exact/assets/check.svg";
+    dir.write(svg, STROKED_SVG);
+    let design = "extends \"@base-org/bds-exact\"\n";
+    dir.write("custom.forma", &format!("forma custom\n\n{design}"));
+    dir.write("app.forma", &format!("forma app\n\n{design}"));
+    dir.write("selected.forma", "forma selected\n");
+    let refuses = |design: &str| {
+        let (ok, said) = forma(&dir.0, &["check", design]);
+        assert!(!ok && said.contains("forma-icon-svg"), "{design}: {said}");
+    };
+    refuses("custom.forma");
+    // One that selects another design, one that names a design that is not there, and one that
+    // does not parse.
+    for manifest in [
+        r#"{"forma":"selected.forma"}"#,
+        r#"{"forma":"absent.forma"}"#,
+        "{",
+    ] {
+        dir.write("app.json", manifest);
+        refuses("custom.forma");
+        refuses("app.forma");
+    }
+    let (ok, said) = forma(&dir.0, &["check", "absent.forma"]);
+    assert!(!ok, "{said}");
+
+    // Nor does the app beside it refuse a design it does not build.
+    dir.write(svg, CHECK_SVG);
+    dir.write("app.contract", "component App\n  view\n    Nothing()\n");
+    dir.write("app.ts", "export const = ;\n");
+    let (ok, said) = forma(&dir.0, &["check", "custom.forma"]);
+    assert!(ok, "{said}");
+}
+
+#[test]
+fn a_workspace_file_and_the_apps_own_at_one_relative_path_keep_their_names() {
+    let dir = Dir::new("workspace-names");
+    dir.write("ws/package.json", r#"{"workspaces":["app"]}"#);
+    let card = |name: &str| {
+        format!("component {name}\n  params\n    fill: color = \"#ffffff\"\n  view\n    column background-color=\"param.fill\"\n")
+    };
+    dir.write("ws/kit/card.contract", &card("Card"));
+    dir.write("ws/app/kit/card.contract", &card("Card"));
+    let entry = dir.write(
+        "ws/app/app.contract",
+        "use Card from \"./kit/card.contract\"\nuse Card as Shared from \"../kit/card.contract\"\n\ncomponent App\n  view\n    column\n      Card()\n      Shared()\n",
+    );
+    contract::compile_path(&entry).unwrap();
+    let params = contract::forma_params::params_of(&entry);
+    let mut named: Vec<_> = params.tokens.iter().map(|t| t.identity.as_str()).collect();
+    named.sort_unstable();
+    assert_eq!(
+        named,
+        ["@/kit/card.contract#Card", "kit/card.contract#Card"]
+    );
+
+    // An app directory named `@` could hold that name, so the workspace file is refused.
+    dir.write("ws/app/@/kit/card.contract", &card("Card"));
+    assert!(contract::compile_path(&entry).is_err());
+}

@@ -13,8 +13,11 @@ use std::path::{Path, PathBuf};
 /// and no higher than a linked package's root, whose `package.json` has a
 /// name: under `node_modules`, linked from elsewhere, or vendored) under
 /// the package's name, else the file relative to the app's directory (the
-/// root linked into the app's tree, where the link sits). None for a file
-/// outside the app in no named package: its place from
+/// root linked into the app's tree, where the link sits). A file of the app's
+/// npm workspace outside the app is `@/` and its path from the workspace's
+/// root, since the app can have a file of that same path; None if the app has
+/// an `@` directory, whose files would share those names. None for any other
+/// file outside the app in no named package: its place from
 /// the app would spell this machine's directories, so it is refused
 /// ([`UNNAMED`]).
 pub(super) fn home(path: &Path, origin: &Origin, app_root: &Path) -> Option<String> {
@@ -80,9 +83,10 @@ pub(super) fn named_home(
         return Some((rest, None));
     }
     if matches!(origin, Origin::App) {
-        if let Some(ws) = crate::resolve::workspace_root_of(&app) {
+        let unshared = !app.join("@").exists();
+        if let Some(ws) = crate::resolve::workspace_root_of(&app).filter(|_| unshared) {
             if let Some(rest) = relative(ws) {
-                return Some((rest, None));
+                return Some((format!("@/{rest}"), None));
             }
         }
     }

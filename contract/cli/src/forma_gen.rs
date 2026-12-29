@@ -471,24 +471,30 @@ pub fn run(args: &[String]) -> ExitCode {
     let app = Path::new(&input);
     let design = crate::forma::design(app);
     let beside = app.parent().unwrap_or(Path::new("."));
-    let root = if app.is_dir() {
-        app
+    // The app that builds the design. A design file can live in a subdirectory of the app that
+    // names it; one no app names is generated alone, whatever app it lies beside.
+    let owner = if app.is_dir() {
+        Some(app)
     } else if app.ends_with("app.contract") {
-        beside
+        Some(beside)
     } else {
-        // A design file can live in a subdirectory of the app that names it.
         let canonical = design.as_ref().and_then(|path| path.canonicalize().ok());
-        beside
-            .ancestors()
-            .find(|dir| {
-                dir.join("app.contract").is_file()
-                    && crate::forma::design(dir).and_then(|path| path.canonicalize().ok())
-                        == canonical
+        canonical.and_then(|canonical| {
+            beside.ancestors().find(|dir| {
+                let contract = dir.join("app.contract");
+                contract.is_file()
+                    && crate::forma::design(&contract).and_then(|path| path.canonicalize().ok())
+                        == Some(canonical.clone())
             })
-            .unwrap_or(beside)
+        })
     };
+    let root = owner.unwrap_or(beside);
     let contract = root.join("app.contract");
-    let params = contract::forma_params::params_of(&contract);
+    let mut params = match owner {
+        Some(_) => contract::forma_params::params_of(&contract),
+        None => contract::forma_params::AppParams::default(),
+    };
+    let named = design.is_some();
     // Lay package designs beside an empty app design (LLP 1121 D11).
     let Some(path) = design.or_else(|| {
         ((app == root || app == contract) && !params.packages.is_empty())
@@ -497,38 +503,37 @@ pub fn run(args: &[String]) -> ExitCode {
         eprintln!("contract forma gen: {input} has no design (an app.forma, or the file app.json's \"forma\" names)");
         return ExitCode::from(2);
     };
-    if contract.is_file() {
+    if owner.is_some() && contract.is_file() {
         if let Err(e) = contract::compile_path(&contract) {
             eprintln!("{}: {}: {}", contract.display(), e.id, e.message);
             return ExitCode::from(1);
         }
     }
     let folding = match std::fs::read_to_string(&path)
-        .or_else(|e| match path.exists() || params.packages.is_empty() {
+        .or_else(|e| match named || path.exists() {
             true => Err(e),
             false => Ok("forma app\n".to_string()),
         })
         .map_err(|e| vec![e.to_string()])
         .and_then(|src| {
             // Its extended bases, params and packages' tokens laid in, as the build lays them.
-            let mut gen_params = params.clone();
-            if gen_params.extends.is_empty()
+            if params.extends.is_empty()
                 && exact_forma::parse(&src).is_ok_and(|d| d.extends.is_some())
             {
                 match contract::forma_params::resolve_design_extends(&path, &src, root) {
-                    Ok(bases) => gen_params.extends = bases,
+                    Ok(bases) => params.extends = bases,
                     Err(e) => return Err(vec![e]),
                 }
             }
             let checked = exact_forma::parse(&src).and_then(|design| {
                 exact_forma::check_design(
-                    contract::forma_params::laid(&design, &gen_params, None),
+                    contract::forma_params::laid(&design, &params, None),
                     &contract_lower::forma_vocab(),
                 )
             });
             checked.map_err(|all| {
                 all.iter()
-                    .map(|d| contract::forma_params::located(d, &gen_params, &path))
+                    .map(|d| contract::forma_params::located(d, &params, &path))
                     .collect()
             })
         }) {

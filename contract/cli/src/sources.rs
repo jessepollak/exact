@@ -282,6 +282,9 @@ impl Loader<'_, '_> {
     }
 
     fn load_inputs(&mut self) -> Result<(), Vec<CompileError>> {
+        if self.cx.design_alone {
+            self.sources.manifest = Some(crate::Manifest::default());
+        }
         self.load_implicit_packages()?;
         self.load_api_bases()?;
         self.load_static_data()
@@ -337,7 +340,7 @@ impl Loader<'_, '_> {
         // those kinds, are written into the views first (`contract_lower::motion`).
         let bindable = self.sources.manifest.as_ref().map_or_else(
             || code_beside(path),
-            |manifest| code_beside_manifest(path, &manifest.json),
+            |manifest| !self.cx.design_alone && code_beside_manifest(path, &manifest.json),
         );
         let design = design(self.cx, path, &mut self.sources, bindable).map_err(|e| vec![e])?;
         let design_extends = match &design {
@@ -548,10 +551,12 @@ fn design(
     bindable: bool,
 ) -> Result<Option<contract_syntax::DesignSource>, CompileError> {
     let root = cx.design_app.as_deref().unwrap_or(root);
-    let path = sources.manifest.as_ref().map_or_else(
-        || design_path_in(cx, root),
-        |manifest| design_path_from(cx, root, Some(&manifest.json)),
-    );
+    let alone = cx.design_overlay.as_ref().filter(|_| cx.design_alone);
+    let path = match (alone, &sources.manifest) {
+        (Some((path, _)), _) => Some(path.clone()),
+        (None, Some(manifest)) => design_path_from(cx, root, Some(&manifest.json)),
+        (None, None) => design_path_in(cx, root),
+    };
     let Some(path) = path else {
         return Ok(None);
     };

@@ -163,16 +163,24 @@ pub(crate) fn key(file: &Path) -> Cow<'_, str> {
     name
 }
 
+/// The published name of a source: its path from the directory that holds the app. A file of the
+/// app's npm workspace beyond that directory is named up through `..` to the workspace root, which
+/// no name below the directory starts with, so two files never share a name.
 fn display<'a>(file: &'a Path, app: &Path) -> Result<Cow<'a, str>, String> {
     if file.to_str().is_some_and(|s| s.starts_with("exact:")) {
         return Ok(file.to_string_lossy());
     }
-    if let Ok(rel) = file.strip_prefix(app.parent().unwrap_or(app)) {
+    let holder = app.parent().unwrap_or(app);
+    let within = file.strip_prefix(holder).ok();
+    if let Some(rel) = within.filter(|_| file.starts_with(app)) {
         return Ok(key(rel));
     }
-    if let Some(ws) = workspace_root(app) {
-        if let Ok(rel) = file.strip_prefix(&ws) {
-            return Ok(Cow::Owned(key(rel).into_owned()));
+    if let Some(ws) = workspace_root(app).filter(|ws| file.starts_with(ws)) {
+        if let Some(rel) = within {
+            return Ok(key(rel));
+        }
+        if let Some(rel) = relative_within_workspace(holder, &ws, file) {
+            return Ok(Cow::Owned(key(&rel).into_owned()));
         }
     }
     Err(format!(

@@ -452,3 +452,64 @@ fn workspace_sibling_forma_and_contract_publish_and_outside_workspace_refused() 
         "published html missing sibling kit text"
     );
 }
+
+#[test]
+fn workspace_sources_never_share_a_published_name() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let ws = root.join("ws");
+    let app = ws.join("apps/demo");
+    let write = |path: &Path, text: &str| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(&ws.join("package.json"), r#"{"workspaces":["apps/*"]}"#);
+    write(
+        &app.join("app.json"),
+        r#"{"app":{"id":"org.exact.demo","name":"Demo"}}"#,
+    );
+    let entry = "use Sibling from \"../../demo/app.contract\"\n\ncomponent App\n  view\n    column\n      text \"Local text\"\n      Sibling()\n";
+    let sibling = "component Sibling\n  view\n    text \"Sibling text\"\n";
+    write(&app.join("app.contract"), entry);
+    write(&ws.join("demo/app.contract"), sibling);
+
+    let out = root.join("out");
+    let mut request = crate::tests::options(&app, &out);
+    request.development = true;
+    let result = build(&request);
+    assert!(result.findings.is_empty(), "{:?}", result.findings);
+    for (element, file, text, declared) in [
+        ("/#0/0", "demo/app.contract", entry, "text \"Local text\""),
+        (
+            "/#0/1",
+            "../demo/app.contract",
+            sibling,
+            "text \"Sibling text\"",
+        ),
+    ] {
+        let range = why(&out, element).unwrap();
+        assert_eq!(range.file, file, "{element}");
+        assert_eq!(&text[range.start..range.end], declared, "{element}");
+    }
+
+    let name = |file: &str| display(&root.join(file), &app).map(Cow::into_owned);
+    let named: Vec<_> = [
+        "ws/apps/demo/app.contract",
+        "ws/apps/kit/app.contract",
+        "ws/demo/app.contract",
+        "ws/kit/app.contract",
+        "ws/app.contract",
+    ]
+    .map(|file| name(file).unwrap())
+    .into();
+    assert_eq!(BTreeSet::from_iter(&named).len(), named.len(), "{named:?}");
+    // Beyond the workspace, and beyond the app once no workspace holds it, a file has no name.
+    assert!(name("outside/app.contract").is_err());
+    std::fs::remove_file(ws.join("package.json")).unwrap();
+    assert_eq!(
+        name("ws/apps/demo/app.contract").unwrap(),
+        "demo/app.contract"
+    );
+    assert!(name("ws/apps/kit/app.contract").is_err());
+    assert!(name("ws/demo/app.contract").is_err());
+}

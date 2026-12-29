@@ -33,6 +33,7 @@ pub struct CompileSession {
     contract_overlays: BTreeMap<PathBuf, Arc<str>>,
     design_overlay: Option<(PathBuf, Arc<str>)>,
     design_app: Option<PathBuf>,
+    design_alone: bool,
     workspace_policy: Option<WorkspacePolicy>,
     retained: Option<Kept>,
     pub(crate) cache: SessionCache,
@@ -153,6 +154,14 @@ impl CompileSession {
     /// Sets or clears the in-memory `.forma` design overlay for `path`.
     pub fn set_design_overlay(&mut self, overlay: Option<(PathBuf, Arc<str>)>) {
         self.design_overlay = overlay.map(|(p, t)| (design_key(&p), t));
+        self.design_alone = false;
+    }
+
+    /// Compile the design `text` at `path` by itself: the program takes it whatever the
+    /// directory's `app.json` selects, and reads neither that manifest nor the app's code.
+    pub fn set_design_alone(&mut self, path: &Path, text: Arc<str>) {
+        self.design_overlay = Some((design_key(path), text));
+        self.design_alone = true;
     }
 
     /// Returns the current `.forma` design overlay text for `path`, if set.
@@ -216,6 +225,7 @@ impl CompileSession {
             design_overlay: self.design_overlay.clone(),
             preview: None,
             design_app: self.design_app.clone(),
+            design_alone: self.design_alone,
             policy: self
                 .workspace_policy
                 .as_ref()

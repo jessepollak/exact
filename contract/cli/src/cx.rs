@@ -24,6 +24,9 @@ pub(crate) struct CompileCx<'a> {
     pub(crate) preview: Option<String>,
     /// The app whose design an entry that is not `app.contract` takes.
     pub(crate) design_app: Option<PathBuf>,
+    /// `design_overlay` is compiled alone: it is the program's design whatever `app.json` selects,
+    /// and no manifest, data module or native code beside it is read.
+    pub(crate) design_alone: bool,
     pub(crate) policy: Option<ActivePolicy>,
     pub(crate) cache: Option<&'a mut SessionCache>,
     pub(crate) retention: Option<RetentionState>,
