@@ -315,7 +315,10 @@ fn macos_refuses_one_direction_of_touch_action_where_it_would_ignore_it() {
       canvas surface=meter() touch-action="pan-y" width=20 height=20
       canvas surface=meter() touch-action="pinch-zoom" width=20 height=20
 "#;
-    let (out, _) = run("exact check macos", &[("app.contract", app)]);
+    let manifest =
+        br#"{"app":{"id":"org.example.meter","name":"Meter"},"worlds":{"meter":"demo"}}"#;
+    let files: Files = &[("app.contract", app), ("app.json", manifest)];
+    let (out, _) = run("exact check macos", files);
     assert_eq!(
         finding_sites(&out, "host.macos.touch-action"),
         [6, 7, 12, 13].map(|line| ("app.contract", line))
