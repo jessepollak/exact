@@ -9,6 +9,8 @@ import UIKit
 class SceneTextArea: UITextView, TextInputView {
   let placeholderLabel = UILabel()
   private var editingActive = false
+  /// An edit moved the caret; the next layout of a content-sized editor scrolls to it.
+  var caretRevealPending = false
   fileprivate var sceneTraits: UIAccessibilityTraits = []
 
   // Even an empty assignment to UIKit suppresses the live keyboard focus trait.
@@ -34,7 +36,12 @@ class SceneTextArea: UITextView, TextInputView {
     preconditionFailure("create a SceneTextArea from scene revision state")
   }
 
-  override var text: String! { didSet { syncPlaceholderVisibility() } }
+  override var text: String! {
+    didSet {
+      syncPlaceholderVisibility()
+      if isFirstResponder { caretRevealPending = true }
+    }
+  }
   override var font: UIFont? {
     didSet {
       placeholderLabel.font = font
@@ -76,6 +83,7 @@ class SceneTextArea: UITextView, TextInputView {
   var textInputIsSecure: Bool { isSecureTextEntry }
   func textInputResetRecycled() {
     editingActive = false
+    caretRevealPending = false
     sceneTraits = []
     isEditable = true
     isUserInteractionEnabled = true
@@ -154,6 +162,8 @@ extension SessionView: UITextViewDelegate {
   func textViewDidChange(_ textView: UITextView) {
     guard let area = textView as? SceneTextArea else { return }
     area.syncPlaceholderVisibility()
+    area.caretRevealPending = true
+    area.setNeedsLayout()
     revealInputCaret(area)
     if listensToFieldEdits() { textInputDidEdit(area) }
   }

@@ -63,6 +63,48 @@ fn seeded_sources(
             change(file, anchor, replacement, condition(name, expected));
         };
     seed(
+        "skip-caret-reveal",
+        "GrowingTextArea.swift",
+        "let edited = caretRevealPending",
+        "let edited = !$active && caretRevealPending",
+        "the caret must stay visible while editing",
+    );
+    seed(
+        "padding-clips-caret",
+        "GrowingTextArea.swift",
+        "if caret.height + pad.top + pad.bottom > room",
+        "if !$active && caret.height + pad.top + pad.bottom > room",
+        "the caret must stay visible while editing",
+    );
+    seed(
+        "scroll-ignores-insets",
+        "GrowingTextArea.swift",
+        "height - room > pixel",
+        "height - ($active ? bounds.height : room) > pixel",
+        "an inset editor must scroll once its text passes the usable height",
+    );
+    seed(
+        "inset-change-skips-layout",
+        "GrowingTextArea.swift",
+        "super.adjustedContentInsetDidChange()\n    setNeedsLayout()",
+        "super.adjustedContentInsetDidChange()\n    if !$active { setNeedsLayout() }",
+        "adding insets must enable scrolling",
+    );
+    seed(
+        "recycled-keeps-layout",
+        "GrowingTextArea.swift",
+        "laidOut = (0, .zero)",
+        "if !$active { laidOut = (0, .zero) }",
+        "a recycled editor must clamp its offset at an unchanged height",
+    );
+    seed(
+        "always-reveal-caret",
+        "GrowingTextArea.swift",
+        "(edited || resized) { settleOffset(height, revealingCaret: edited) }",
+        "(edited || resized || $active) { settleOffset(height, revealingCaret: edited || $active) }",
+        "layout without an edit scrolled back to the caret",
+    );
+    seed(
         "missing-completion",
         "CompositionEnd.swift",
         "guard let mark = previous,",
@@ -611,6 +653,7 @@ fn textarea_shared_protocol_ime_readonly_and_w1_seeds_on_simulator_1245_s2() {
     .map(|file| swift.join(file))
     .to_vec();
     sources.push(manifest.join("tests/s2_textarea/Normalization.swift"));
+    sources.push(manifest.join("tests/s2_textarea/CaretReveal.swift"));
     sources.push(manifest.join("../selection/TextReplacement.swift"));
     sources.push(manifest.join("../selection/MarkdownEdit.swift"));
     sources.push(dir.join("Scene.swift"));

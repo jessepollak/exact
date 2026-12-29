@@ -666,6 +666,7 @@ struct TextAreaProbeMain {
     checkMixedTextarea(host, s, area)
     checkMixedField(host, s, single)
     check(area.becomeFirstResponder(), "textarea refused focus")
+    checkCaretReveal(host, s, area)
 
     s.hints[2]!.content_sizing = 1
     area.frame.size.height = 100
@@ -1288,7 +1289,7 @@ struct TextAreaProbeMain {
     check(posted == [typed, upper + "7"], "controlled input posted \(posted)")
   }
 
-  private static func settleComposition(_ host: SessionView, _ id: UInt32) {
+  static func settleComposition(_ host: SessionView, _ id: UInt32) {
     let deadline = Date().addingTimeInterval(10)
     while host.composingFields[id] != nil && Date() < deadline {
       if !RunLoop.main.run(mode: .default, before: deadline) { break }
