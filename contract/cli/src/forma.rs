@@ -209,8 +209,14 @@ pub fn run(args: &[String]) -> ExitCode {
         }
     };
     let svgs = svgs(&folding, home.as_deref(), &app);
-    let refused = if apart && !app.extends.is_empty() && !built.is_file() {
-        Vec::new()
+    let refused = if !app.extends.is_empty() && (apart || !built.is_file()) {
+        match admission_standalone_extended(&src, &path, home.as_deref()) {
+            Ok(refused) => refused,
+            Err(why) => {
+                eprintln!("contract forma: {why}");
+                return ExitCode::from(2);
+            }
+        }
     } else {
         match admission(
             &src,
@@ -329,6 +335,58 @@ pub(crate) fn admission(
     app: Option<PathBuf>,
 ) -> Result<Vec<(Option<PathBuf>, u32, u32, String, String)>, String> {
     admission_with_overlay(src, svgs, app.map(|a| (a, PathBuf::new())))
+}
+
+#[allow(clippy::type_complexity)]
+fn admission_standalone_extended(
+    src: &str,
+    design_path: &Path,
+    home: Option<&Path>,
+) -> Result<Vec<(Option<PathBuf>, u32, u32, String, String)>, String> {
+    let dir = home
+        .or_else(|| design_path.parent())
+        .unwrap_or(Path::new("."));
+    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    let synthetic_app = dir.join("app.contract");
+    let canonical_design = design_path
+        .canonicalize()
+        .unwrap_or_else(|_| design_path.to_path_buf());
+    let overlay_design = if canonical_design.file_name().and_then(|n| n.to_str())
+        == Some("app.forma")
+        || contract::design_path(&synthetic_app)
+            .map(|p| p.canonicalize().unwrap_or(p))
+            .as_ref()
+            == Some(&canonical_design)
+    {
+        canonical_design.clone()
+    } else {
+        dir.join("app.forma")
+    };
+    let mut session = contract::CompileSession::new();
+    session.set_contract_overlays([(synthetic_app.clone(), "component App\n  view\n    column\n")]);
+    session.set_design_overlay(Some((overlay_design.clone(), src.into())));
+    Ok(
+        match session.compile_path_source_all(
+            &synthetic_app,
+            "component App\n  view\n    column\n",
+            false,
+        ) {
+            Ok(_) => Vec::new(),
+            Err(all) => all
+                .into_iter()
+                .map(|e| {
+                    let file = e.file.map(PathBuf::from).and_then(|p| {
+                        if p == overlay_design || p == canonical_design {
+                            None
+                        } else {
+                            Some(p)
+                        }
+                    });
+                    (file, e.span.line, e.span.col, e.id, e.message)
+                })
+                .collect(),
+        },
+    )
 }
 
 #[allow(clippy::type_complexity)]

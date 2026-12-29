@@ -167,9 +167,18 @@ fn display<'a>(file: &'a Path, app: &Path) -> Result<Cow<'a, str>, String> {
     if file.to_str().is_some_and(|s| s.starts_with("exact:")) {
         return Ok(file.to_string_lossy());
     }
-    file.strip_prefix(app.parent().unwrap_or(app))
-        .map(key)
-        .map_err(|_| format!("Source {} lies outside the app tree", file.display()))
+    if let Ok(rel) = file.strip_prefix(app.parent().unwrap_or(app)) {
+        return Ok(key(rel));
+    }
+    if let Some(ws) = workspace_root(app) {
+        if let Ok(rel) = file.strip_prefix(&ws) {
+            return Ok(Cow::Owned(key(rel).into_owned()));
+        }
+    }
+    Err(format!(
+        "Source {} lies outside the app tree",
+        file.display()
+    ))
 }
 
 /// Each projected document uses the same compiler snapshot for every node.
@@ -358,7 +367,86 @@ pub(crate) fn sites(
     Ok((sites, programs))
 }
 
+/// The enclosing npm workspace root whose `package.json` `workspaces` includes `app`, if any.
+pub(crate) fn workspace_root(app: &Path) -> Option<PathBuf> {
+    let app = app.canonicalize().unwrap_or_else(|_| app.to_path_buf());
+    app.ancestors()
+        .skip(1)
+        .find(|root| {
+            let manifest = std::fs::read_to_string(root.join("package.json"))
+                .ok()
+                .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+            let Some(manifest) = manifest else {
+                return false;
+            };
+            app.strip_prefix(root)
+                .is_ok_and(|member| exact_module_schema::local::linked::includes(&manifest, member))
+        })
+        .map(Path::to_path_buf)
+}
+
+fn relative_within_workspace(app: &Path, workspace: &Path, path: &Path) -> Option<PathBuf> {
+    let app = app.canonicalize().unwrap_or_else(|_| app.to_path_buf());
+    let app_rel = app.strip_prefix(workspace).ok()?;
+    let path_rel = path.strip_prefix(workspace).ok()?;
+    let mut out = PathBuf::new();
+    for component in app_rel.components() {
+        if matches!(component, std::path::Component::Normal(_)) {
+            out.push("..");
+        }
+    }
+    out.push(path_rel);
+    Some(out)
+}
+
+/// An input's name within the app directory or its admitted npm workspace.
+pub(crate) fn input_with_workspace<'a>(
+    app: &Path,
+    workspace: Option<&Path>,
+    path: &'a Path,
+) -> Result<Cow<'a, Path>, Box<Diagnostic>> {
+    if let Ok(rel) = path.strip_prefix(app) {
+        return Ok(Cow::Borrowed(rel));
+    }
+    if let Some(ws) = workspace {
+        if let Some(rel) = relative_within_workspace(app, ws, path) {
+            return Ok(Cow::Owned(rel));
+        }
+        return Err(crate::diagnostic::refusal(
+            crate::diagnostic::INPUT,
+            format!(
+                "Static input `{}` is outside the workspace directory",
+                path.display()
+            ),
+            "Keep this static app's sources inside its app or workspace directory",
+        )
+        .into());
+    }
+    Err(crate::diagnostic::refusal(
+        crate::diagnostic::INPUT,
+        format!(
+            "Static input `{}` is outside the app directory",
+            path.display()
+        ),
+        "Keep this static app's sources inside its directory",
+    )
+    .into())
+}
+
+pub(crate) fn consulted_input_with_workspace<'a>(
+    app: &Path,
+    workspace: Option<&Path>,
+    path: &'a Path,
+) -> Result<Option<Cow<'a, Path>>, Box<Diagnostic>> {
+    let name = input_with_workspace(app, workspace, path)?;
+    if matches!(path.try_exists(), Ok(false)) {
+        return Ok(None);
+    }
+    Ok(Some(name))
+}
+
 /// An input's name within the app directory, which holds every static input.
+#[cfg(test)]
 pub(crate) fn input<'a>(app: &Path, path: &'a Path) -> Result<&'a Path, Box<Diagnostic>> {
     path.strip_prefix(app).map_err(|_| {
         crate::diagnostic::refusal(
@@ -406,6 +494,7 @@ pub(crate) fn web_watches<'a>(
 /// Required inputs come from the source list. Absent watch paths in `consulted`
 /// (such as missing package designs or uninstalled dependency manifests) supplied
 /// no bytes to the build.
+#[cfg(test)]
 pub(crate) fn consulted_input<'a>(
     app: &Path,
     path: &'a Path,

@@ -380,3 +380,75 @@ component App:
     fs::write(&provider, "export async function read(){return 'two'}").unwrap();
     assert_ne!(receipt("changed-web"), baseline);
 }
+
+#[test]
+fn workspace_sibling_forma_and_contract_publish_and_outside_workspace_refused() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let ws = root.join("ws");
+    let app = ws.join("apps/demo");
+    let pkg = ws.join("packages/bds");
+    let outside = root.join("outside.forma");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::write(
+        ws.join("package.json"),
+        r#"{"workspaces":["apps/*","packages/*"]}"#,
+    )
+    .unwrap();
+    let sibling_forma = pkg.join("bds.forma");
+    let sibling_contract = pkg.join("bds.contract");
+    std::fs::write(
+        &sibling_forma,
+        "forma bds\n\ntheme\n  bg = light-dark(#ffffff, #0a0b0d)\n  ink = light-dark(#0a0b0d, #f5f7fa)  pair=bg\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &sibling_contract,
+        "component BdsCard\n  props\n    title: string\n  view\n    text title color=\"ink\"\n",
+    )
+    .unwrap();
+    std::fs::write(&outside, "forma outside\n").unwrap();
+
+    // Unit check: workspace boundary admits sibling `.forma` and refuses outside-workspace files.
+    let detected = workspace_root(&app).expect("workspace root detected");
+    assert_eq!(detected, ws);
+    let admitted = input_with_workspace(&app, Some(&detected), &sibling_forma)
+        .expect("sibling workspace .forma admitted");
+    assert_eq!(admitted.as_ref(), Path::new("../../packages/bds/bds.forma"));
+    let refused = input_with_workspace(&app, Some(&detected), &outside)
+        .expect_err("path outside workspace refused");
+    assert!(
+        refused.message.contains("outside the workspace directory"),
+        "{refused:?}"
+    );
+
+    // Full publisher check: `web::build` publishes an app extending sibling workspace `.forma` + `.contract`.
+    std::fs::write(
+        app.join("app.json"),
+        r#"{"name":"Demo","app":{"id":"org.exact.demo","name":"Demo"},"forma":"app.forma"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        app.join("app.forma"),
+        "forma app\n\nextends \"../../packages/bds/bds.forma\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        app.join("app.contract"),
+        "use BdsCard from \"../../packages/bds/bds.contract\"\n\ncomponent App\n  view\n    column background-color=\"bg\"\n      BdsCard(title=\"Hello Workspace\")\n",
+    )
+    .unwrap();
+    let out = root.join("out");
+    let result = crate::build(&crate::tests::options(&app, &out));
+    assert!(
+        result.findings.is_empty(),
+        "web build findings: {:?}",
+        result.findings
+    );
+    let html = std::fs::read_to_string(out.join("index.html")).unwrap();
+    assert!(
+        html.contains("Hello Workspace"),
+        "published html missing sibling kit text"
+    );
+}

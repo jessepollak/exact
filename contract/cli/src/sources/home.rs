@@ -79,6 +79,13 @@ pub(super) fn named_home(
     if let Some(rest) = relative(&app) {
         return Some((rest, None));
     }
+    if matches!(origin, Origin::App) {
+        if let Some(ws) = crate::resolve::workspace_root_of(&app) {
+            if let Some(rest) = relative(ws) {
+                return Some((rest, None));
+            }
+        }
+    }
     match origin {
         Origin::Builtin | Origin::Pinned(_) => Some((path.to_string_lossy().into_owned(), None)),
         _ => None,
@@ -115,7 +122,13 @@ impl Loader<'_, '_> {
     ) -> Vec<CompileError> {
         let target = unreadable
             .and_then(|target| match target {
-                Unreadable::Path(path) if path.starts_with(from.root(self.app_root)?) => {
+                Unreadable::Path(path)
+                    if path.starts_with(match from {
+                        Origin::App => crate::resolve::workspace_root_of(self.app_root)
+                            .unwrap_or(self.app_root),
+                        _ => from.root(self.app_root)?,
+                    }) =>
+                {
                     home(&path, from, self.app_root)
                 }
                 Unreadable::Path(_) => None,

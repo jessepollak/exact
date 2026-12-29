@@ -172,11 +172,22 @@ impl GraphBase {
         };
         // With its packages' tokens, which an app token may name (D11); a
         // package's SVG under its root, a source of the package (stage 13).
-        let (design_extends, extended_sources, extended_consulted) = match (design, &text) {
+        let mut errors = self.errors.clone();
+        let mut extended_consulted = Vec::new();
+        let (design_extends, extended_sources) = match (design, &text) {
             (Some(d), Some(src)) => {
-                extends::resolve_standalone(d, src, &self.app_root).unwrap_or_default()
+                let (res, consulted) =
+                    extends::resolve_standalone_with_consulted(d, src, &self.app_root);
+                extended_consulted = consulted;
+                match res {
+                    Ok((bases, srcs)) => (bases, srcs),
+                    Err(err) => {
+                        errors.push(err);
+                        (Vec::new(), Vec::new())
+                    }
+                }
             }
-            _ => Default::default(),
+            _ => (Vec::new(), Vec::new()),
         };
         let icons: Vec<(PathBuf, Option<Origin>, Option<Origin>)> = text
             .and_then(|text| exact_forma::parse(&text).ok())
@@ -316,7 +327,7 @@ impl GraphBase {
             sources,
             packages: self.sources.packages.clone(),
             consulted,
-            errors: self.errors.clone(),
+            errors,
             owners,
         }
     }

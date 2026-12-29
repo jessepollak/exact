@@ -515,9 +515,9 @@ pub fn run(args: &[String]) -> ExitCode {
             if gen_params.extends.is_empty()
                 && exact_forma::parse(&src).is_ok_and(|d| d.extends.is_some())
             {
-                if let Ok(bases) = contract::forma_params::resolve_design_extends(&path, &src, root)
-                {
-                    gen_params.extends = bases;
+                match contract::forma_params::resolve_design_extends(&path, &src, root) {
+                    Ok(bases) => gen_params.extends = bases,
+                    Err(e) => return Err(vec![e]),
                 }
             }
             let checked = exact_forma::parse(&src).and_then(|design| {
@@ -528,7 +528,7 @@ pub fn run(args: &[String]) -> ExitCode {
             });
             checked.map_err(|all| {
                 all.iter()
-                    .map(|d| contract::forma_params::located(d, &params, &path))
+                    .map(|d| contract::forma_params::located(d, &gen_params, &path))
                     .collect()
             })
         }) {

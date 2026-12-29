@@ -64,7 +64,7 @@ impl Resolved {
 
     pub(crate) fn read_in(
         &self,
-        policy: Option<&mut crate::workspace_policy::ActivePolicy>,
+        mut policy: Option<&mut crate::workspace_policy::ActivePolicy>,
         app: &Path,
     ) -> io::Result<String> {
         if let Origin::Pinned(id) = &self.origin {
@@ -79,10 +79,15 @@ impl Resolved {
                 true,
             );
         }
-        let root = self
-            .origin
-            .root(app)
-            .ok_or_else(|| exact_filesystem::refuse("built-ins have no source file"))?;
+        let root = match &self.origin {
+            Origin::App if !self.key.starts_with(app) => {
+                workspace_root(policy.as_deref_mut(), app).unwrap_or(app)
+            }
+            _ => self
+                .origin
+                .root(app)
+                .ok_or_else(|| exact_filesystem::refuse("built-ins have no source file"))?,
+        };
         read_under_in(policy, root, &self.key)
     }
 }
@@ -213,6 +218,7 @@ pub(crate) fn resolve_reading_in(
         contract_overlays,
     } = inputs;
     if spec.starts_with("./") || spec.starts_with("../") {
+        let policy_root = policy.as_ref().map(|p| p.root.clone());
         let held = |path: &Path| {
             if *from != Origin::App
                 || path.extension().and_then(|ext| ext.to_str()) != Some("contract")
@@ -221,11 +227,13 @@ pub(crate) fn resolve_reading_in(
             }
             let overlays = contract_overlays.filter(|overlays| !overlays.is_empty())?;
             crate::cx::missing_file_key(path).filter(|key| {
-                policy.as_ref().is_none_or(|p| key.starts_with(&p.root))
+                policy_root.as_deref().is_none_or(|pr| key.starts_with(pr))
                     && overlays.contains_key(key)
             })
         };
-        return relative(spec, dir, from, app_root, consulted, unreadable, held);
+        return relative(
+            policy, spec, dir, from, app_root, consulted, unreadable, held,
+        );
     }
     if spec.starts_with('/') || spec.contains('\\') || spec.is_empty() {
         return Err((
@@ -331,7 +339,9 @@ pub(crate) fn resolve_view_in(
     package(policy, spec, app, consulted, boundary, false, &mut None)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn relative(
+    mut policy: Option<&mut crate::workspace_policy::ActivePolicy>,
     spec: &str,
     dir: &Path,
     from: &Origin,
@@ -340,11 +350,17 @@ fn relative(
     unreadable: &mut Option<Unreadable>,
     held: impl FnOnce(&Path) -> Option<PathBuf>,
 ) -> Result<Resolved, Refusal> {
-    let Some(root) = from.root(app_root) else {
-        return Err((
-            "contract-use-path",
-            format!("a built-in module uses only built-ins, not `{spec}`"),
-        ));
+    let root = match from {
+        Origin::App => workspace_root(policy.as_deref_mut(), app_root).unwrap_or(app_root),
+        _ => match from.root(app_root) {
+            Some(root) => root,
+            None => {
+                return Err((
+                    "contract-use-path",
+                    format!("a built-in module uses only built-ins, not `{spec}`"),
+                ));
+            }
+        },
     };
     if spec
         .split('/')
@@ -389,6 +405,7 @@ fn relative(
     if !key.starts_with(root) {
         let what = match from {
             Origin::Package { name, .. } => format!("the package `{name}`"),
+            Origin::App if root != app_root => "the workspace".to_owned(),
             _ => "the app directory".to_owned(),
         };
         return Err(("contract-use-path", format!("`{spec}` leaves {what}")));
@@ -432,6 +449,11 @@ fn contract_file(spec: &str, key: &Path, in_package: bool) -> Result<(), Refusal
             format!("`{spec}` resolves to a file that is not `.contract`"),
         ))
     }
+}
+
+/// The enclosing npm workspace root that includes `app`, if any.
+pub(crate) fn workspace_root_of(app: &Path) -> Option<&Path> {
+    workspace_root(None, app)
 }
 
 fn workspace_root<'a>(
@@ -843,7 +865,7 @@ pub(crate) struct ResolvedForma {
 /// a relative path (`./...`, `../...`) or a package specifier (`@scope/pkg`,
 /// `pkg`, `@scope/pkg/subpath.forma`) via enclosing `node_modules`.
 pub(crate) fn resolve_forma_extends(
-    policy: Option<&mut crate::workspace_policy::ActivePolicy>,
+    mut policy: Option<&mut crate::workspace_policy::ActivePolicy>,
     spec: &str,
     from_file: &Path,
     from_origin: &Origin,
@@ -874,6 +896,13 @@ pub(crate) fn resolve_forma_extends(
                     "forma-extends",
                     format!("`{spec}` leaves the package `{name}`"),
                 ));
+            }
+        }
+        if *from_origin == Origin::App {
+            if let Some(ws) = workspace_root(policy.as_deref_mut(), app_root) {
+                if !key.starts_with(ws) {
+                    return Err(("forma-extends", format!("`{spec}` leaves the workspace")));
+                }
             }
         }
         if let Some(pr) = policy.as_ref().map(|p| p.root.as_path()) {

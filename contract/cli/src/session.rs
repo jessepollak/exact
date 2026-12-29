@@ -32,6 +32,7 @@ pub struct CompileSession {
     observed_paths: Option<Vec<PathBuf>>,
     contract_overlays: BTreeMap<PathBuf, Arc<str>>,
     design_overlay: Option<(PathBuf, Arc<str>)>,
+    design_app: Option<PathBuf>,
     workspace_policy: Option<WorkspacePolicy>,
     retained: Option<Kept>,
     pub(crate) cache: SessionCache,
@@ -161,6 +162,11 @@ impl CompileSession {
         (*held == key).then_some(text.as_ref())
     }
 
+    /// Set the app entry path whose design a non-`app.contract` entry resolves.
+    pub fn set_design_app(&mut self, app: Option<PathBuf>) {
+        self.design_app = app;
+    }
+
     /// Returns the current `.contract` overlay text for `path`, if set.
     pub fn contract_overlay(&self, path: &Path) -> Option<&str> {
         let key = contract_key(path);
@@ -209,7 +215,7 @@ impl CompileSession {
             contract_overlays: self.contract_overlays.clone(),
             design_overlay: self.design_overlay.clone(),
             preview: None,
-            design_app: None,
+            design_app: self.design_app.clone(),
             policy: self
                 .workspace_policy
                 .as_ref()
@@ -279,6 +285,16 @@ impl CompileSession {
         mapped: bool,
     ) -> Result<(Plan, Option<SourceMap>), Vec<CompileError>> {
         self.with_cx(|cx| crate::compile_path_all_in(cx, path, mapped))
+    }
+
+    /// Compile observed source text `src` at `path` with all diagnostics inside this session.
+    pub fn compile_path_source_all(
+        &mut self,
+        path: &Path,
+        src: &str,
+        mapped: bool,
+    ) -> Result<(Plan, Option<SourceMap>), Vec<CompileError>> {
+        self.with_cx(|cx| crate::compile_path_output_in(cx, path, src, mapped))
     }
 
     /// Compile the Contract program at `path` with source provenance inside this session. A test

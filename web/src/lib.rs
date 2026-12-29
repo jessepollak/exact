@@ -341,7 +341,9 @@ fn prepare_inner(
     }
     let editable = census.paint.is_some();
     let selected_design = map.compiled_design();
-    let mut editable_inputs = std::collections::BTreeSet::new();
+    let mut editable_inputs: std::collections::BTreeSet<PathBuf> =
+        std::collections::BTreeSet::new();
+    let workspace = provenance::workspace_root(app);
     let mut inputs = BTreeMap::from([("app.json".to_string(), manifest_bytes.to_vec())]);
     let non_app: std::collections::BTreeSet<_> = graph
         .sources
@@ -361,14 +363,14 @@ fn prepare_inner(
         .chain(compiled_text.keys().copied())
         .filter(|path| !non_app.contains(path))
     {
-        let name = provenance::input(app, path)?;
+        let name = provenance::input_with_workspace(app, workspace.as_deref(), path)?;
         if editable
             && (path.extension().is_some_and(|ext| ext == "contract")
                 || Some(path) == selected_design)
         {
-            editable_inputs.insert(name);
+            editable_inputs.insert(name.as_ref().to_path_buf());
         }
-        let name = provenance::key(name).into_owned();
+        let name = provenance::key(name.as_ref()).into_owned();
         if let std::collections::btree_map::Entry::Vacant(input) = inputs.entry(name) {
             let bytes = match compiled_text.get(path) {
                 Some(text) => text.as_bytes().to_vec(),
@@ -378,13 +380,15 @@ fn prepare_inner(
         }
     }
     for path in provenance::web_watches(app, &graph.consulted) {
-        let Some(name) = provenance::consulted_input(app, path)? else {
+        let Some(name) =
+            provenance::consulted_input_with_workspace(app, workspace.as_deref(), path)?
+        else {
             continue;
         };
         if !compiled_text.contains_key(path.as_path()) {
-            editable_inputs.remove(name);
+            editable_inputs.remove(name.as_ref());
         }
-        let name = provenance::key(name).into_owned();
+        let name = provenance::key(name.as_ref()).into_owned();
         if let std::collections::btree_map::Entry::Vacant(input) = inputs.entry(name) {
             let bytes = provenance::read_input(path, input.key())?;
             input.insert(bytes);

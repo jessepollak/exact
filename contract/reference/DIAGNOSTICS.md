@@ -11621,6 +11621,50 @@ the baseline: …
 the design's export: …
 ```
 
+### `forma-extends`
+
+```text
+`extends` takes a quoted specifier, e.g. `extends "@scope/pkg"`
+`extends` takes no body lines
+`…` has an empty or `.` segment
+`…` is not a package name
+`…` leaves the package `…`
+`…` leaves the workspace
+`…` resolves outside the workspace root
+`…` resolves to a file that is not `.forma`
+`…`: use a relative path (`./`, `../`) or a package specifier
+a second `extends` directive: a design extends at most one base
+an `extends` specifier cannot be empty
+extended design `…`: an app extends at most … base designs of at most … lines each
+```
+
+### `forma-extends-cycle`
+
+```text
+design `extends` cycle: …
+```
+
+### `forma-extends-depth`
+
+```text
+design `extends` chain exceeds … levels
+```
+
+### `forma-extends-package`
+
+```text
+`…` maps `…` to `…`, which is not a relative path inside the package
+no package `…` in an enclosing `node_modules` for `extends "…"`
+the package `…` does not export `…` (its `package.json` `exports`)
+…/package.json: not JSON: …
+```
+
+### `forma-extends-unreadable`
+
+```text
+extended design `…`: …
+```
+
 ### `forma-fmt`
 
 ```text

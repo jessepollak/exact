@@ -383,3 +383,217 @@ fn contract_forma_cli_check_eval_ir_with_extends() {
     assert!(ir_out.contains("surface"), "ir includes base token surface");
     assert!(ir_out.contains("app.badge"), "ir includes app token");
 }
+
+#[test]
+fn sibling_workspace_kit_contract_and_forma_and_escape_refusal() {
+    let dir = Dir::new("sibling-workspace-kit");
+    dir.write("ws/package.json", r#"{"workspaces":["app","packages/*"]}"#);
+    dir.write("ws/packages/bds/bds.forma", BDS_FORMA);
+    dir.write("ws/packages/bds/bds.contract", BDS_CONTRACT);
+    dir.write("ws/packages/bds/assets/check.svg", CHECK_SVG);
+    dir.write(
+        "ws/app/app.forma",
+        "forma app\n\nextends \"../packages/bds/bds.forma\"\n\ndials\n  brand: color = #003ec7\n\ntheme\n  app.badge = light-dark(#1a365d, #dbeafe)  pair=surface\n",
+    );
+    let entry = dir.write(
+        "ws/app/app.contract",
+        "use BdsCard from \"../packages/bds/bds.contract\"\n\ncomponent App\n  view\n    column background-color=\"bg\" padding=\"space.md\" gap=\"12px\"\n      text \"Base App\" color=\"ink\"\n      text \"Badge\" color=\"app.badge\" background-color=\"surface\"\n      BdsCard(title=\"Ready\")\n",
+    );
+
+    // Sibling kit compiles cleanly, produces a valid development table, and passes WorkspacePolicy.
+    let (plan, map) =
+        contract::compile_path_mapped(&entry).expect("sibling workspace kit compiles");
+    let bytes = plan.encode();
+    let table = map
+        .development_table(&bytes, dir.0.join("ws/app").as_path())
+        .expect("development_table encodes sibling workspace files");
+    contract::SourceMap::read_development_table(&table, &bytes)
+        .expect("development_table decodes cleanly");
+
+    let policy = contract::WorkspacePolicy::new(dir.0.join("ws"), 65_536, 1_048_576).unwrap();
+    let src = std::fs::read_to_string(&entry).unwrap();
+    let report = contract::check_path_source_with_policy(&entry, &src, &policy);
+    assert!(
+        report.ok,
+        "workspace policy accepts sibling kit: {:?}",
+        report.diagnostics
+    );
+
+    // Escaping the workspace boundary is refused for both `.contract` and `.forma`.
+    dir.write(
+        "outside/secret.contract",
+        "component Secret\n  view\n    text \"no\"\n",
+    );
+    dir.write(
+        "outside/secret.forma",
+        "forma secret\n\ntheme\n  bg = #ffffff\n",
+    );
+    dir.write(
+        "ws/app/app.contract",
+        "use Secret from \"../../outside/secret.contract\"\n\ncomponent App\n  view\n    Secret()\n",
+    );
+    let err = contract::compile_path(&entry).expect_err("escape outside workspace refused");
+    assert_eq!(err.id, "contract-use-path", "{err:?}");
+
+    dir.write(
+        "ws/app/app.contract",
+        "component App\n  view\n    text \"hi\"\n",
+    );
+    dir.write(
+        "ws/app/app.forma",
+        "forma app\n\nextends \"../../outside/secret.forma\"\n",
+    );
+    let err = contract::compile_path(&entry).expect_err("forma escape outside workspace refused");
+    assert_eq!(err.id, "forma-extends", "{err:?}");
+
+    // Without an enclosing npm workspace manifest, sibling `.contract` imports remain refused.
+    std::fs::remove_file(dir.0.join("ws/package.json")).unwrap();
+    dir.write(
+        "ws/app/app.forma",
+        "forma app\n\nextends \"../packages/bds/bds.forma\"\n",
+    );
+    dir.write(
+        "ws/app/app.contract",
+        "use BdsCard from \"../packages/bds/bds.contract\"\n\ncomponent App\n  view\n    BdsCard(title=\"No\")\n",
+    );
+    let err = contract::compile_path(&entry).expect_err("non-workspace sibling refused");
+    assert_eq!(err.id, "contract-use-path", "{err:?}");
+}
+
+#[test]
+fn contract_sources_refuses_missing_extended_base_and_records_consulted() {
+    let dir = Dir::new("sources-missing-base");
+    let base = dir.write("app/base.forma", "forma base\n\ntheme\n  bg = #ffffff\n");
+    dir.write("app/app.forma", "forma app\n\nextends \"./base.forma\"\n");
+    let entry = dir.write(
+        "app/app.contract",
+        "component App\n  view\n    column background-color=\"bg\"\n",
+    );
+
+    // Remove the base design: source_graph and `contract sources` must report an error AND consult it.
+    std::fs::remove_file(&base).unwrap();
+    let graph = contract::source_graph(&entry);
+    assert!(
+        graph
+            .errors
+            .iter()
+            .any(|e| e.id == "forma-extends-unreadable"),
+        "expected forma-extends-unreadable in source_graph.errors, got: {:?}",
+        graph.errors
+    );
+    assert!(
+        graph.consulted.iter().any(|p| p == &base),
+        "missing base must appear in consulted for watchers: {:?}",
+        graph.consulted
+    );
+
+    let bin = Path::new(env!("CARGO_BIN_EXE_contract"));
+    let out = Command::new(bin)
+        .args(["sources"])
+        .arg(&entry)
+        .output()
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid sources json");
+    assert!(
+        !json["errors"].as_array().unwrap().is_empty(),
+        "contract sources JSON errors must be non-empty: {json}"
+    );
+    assert!(
+        json["consulted"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v.as_str().is_some_and(|s| s.ends_with("base.forma"))),
+        "contract sources JSON consulted must include missing base.forma: {json}"
+    );
+
+    // Restoring the base clears errors and includes it in sources.
+    dir.write("app/base.forma", "forma base\n\ntheme\n  bg = #ffffff\n");
+    let recovered = contract::source_graph(&entry);
+    assert!(
+        recovered.errors.is_empty(),
+        "recovered errors: {:?}",
+        recovered.errors
+    );
+    assert!(recovered.sources.iter().any(|s| s.path == base));
+}
+
+#[test]
+fn standalone_forma_gen_refuses_missing_extended_base_without_writing_output() {
+    let dir = Dir::new("forma-gen-missing-base");
+    let design = dir.write(
+        "standalone/app.forma",
+        "forma app\n\nextends \"./missing.forma\"\n\ntheme\n  ink = #111111\n",
+    );
+    let out_file = dir.0.join("standalone/tokens.ts");
+    let bin = Path::new(env!("CARGO_BIN_EXE_contract"));
+    let out = Command::new(bin)
+        .args(["forma", "gen", "ts"])
+        .arg(&design)
+        .arg("-o")
+        .arg(&out_file)
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success(),
+        "standalone forma gen must refuse missing base; stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !out_file.exists(),
+        "forma gen must not write partial output on refusal"
+    );
+}
+
+#[test]
+fn standalone_forma_check_validates_inherited_svg_assets() {
+    let dir = Dir::new("forma-check-inherited-svg");
+    write_bds_pkg(&dir, "standalone/node_modules/@base-org/bds-exact");
+    // Overwrite check.svg with a stroked SVG (violates package template rule `forma-icon-svg`).
+    dir.write(
+        "standalone/node_modules/@base-org/bds-exact/assets/check.svg",
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 8l3 3 7-7" stroke="currentColor" fill="none" stroke-width="2"/></svg>"#,
+    );
+    let design = dir.write(
+        "standalone/app.forma",
+        "forma app\n\nextends \"@base-org/bds-exact\"\n\ndials\n  brand: color = #003ec7\n",
+    );
+    let bin = Path::new(env!("CARGO_BIN_EXE_contract"));
+    let bad = Command::new(bin)
+        .args(["forma", "check"])
+        .arg(&design)
+        .output()
+        .unwrap();
+    assert!(
+        !bad.status.success(),
+        "standalone forma check must refuse malformed inherited SVG; stdout={} stderr={}",
+        String::from_utf8_lossy(&bad.stdout),
+        String::from_utf8_lossy(&bad.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        stderr.contains("forma-icon-svg"),
+        "expected forma-icon-svg: {stderr}"
+    );
+    assert!(
+        stderr.contains("bds.forma"),
+        "expected bds.forma location: {stderr}"
+    );
+
+    // Restoring valid filled template SVG makes standalone forma check pass.
+    dir.write(
+        "standalone/node_modules/@base-org/bds-exact/assets/check.svg",
+        CHECK_SVG,
+    );
+    let good = Command::new(bin)
+        .args(["forma", "check"])
+        .arg(&design)
+        .output()
+        .unwrap();
+    assert!(
+        good.status.success(),
+        "standalone forma check passes with valid inherited SVG: {}",
+        String::from_utf8_lossy(&good.stderr)
+    );
+}

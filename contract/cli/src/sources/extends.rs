@@ -35,6 +35,9 @@ fn read_text(
 }
 
 fn home_of(key: &Path, origin: &Origin, app_root: &Path) -> String {
+    if let Some(home) = super::home(key, origin, app_root) {
+        return home;
+    }
     if let Origin::Package { name, root, .. } = origin {
         let rel = key
             .strip_prefix(root)
@@ -224,17 +227,21 @@ fn walk(
 }
 
 /// Resolve the `extends` chain for a standalone `.forma` file or source graph tail
-/// (without an active `Sources` table). Returns `(base_designs, sources_with_origin, consulted)`.
-pub(crate) fn resolve_standalone(
+/// (without an active `Sources` table), returning both the result and every consulted path
+/// (including missing targets when resolution fails).
+pub(crate) fn resolve_standalone_with_consulted(
     design_path: &Path,
     text: &str,
     app_root: &Path,
-) -> Result<(Vec<DesignSource>, Vec<(PathBuf, Origin)>, Vec<PathBuf>), String> {
+) -> (
+    Result<(Vec<DesignSource>, Vec<(PathBuf, Origin)>), CompileError>,
+    Vec<PathBuf>,
+) {
     let Ok(parsed) = exact_forma::parse(text) else {
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
+        return (Ok((Vec::new(), Vec::new())), Vec::new());
     };
     let Some(ext) = parsed.extends else {
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
+        return (Ok((Vec::new(), Vec::new())), Vec::new());
     };
     let key = design_path
         .canonicalize()
@@ -243,7 +250,7 @@ pub(crate) fn resolve_standalone(
     let mut designs = Vec::new();
     let mut found_sources = Vec::new();
     let mut consulted = Vec::new();
-    walk_standalone(
+    match walk_standalone(
         design_path,
         &Origin::App,
         &ext,
@@ -252,8 +259,47 @@ pub(crate) fn resolve_standalone(
         &mut designs,
         &mut found_sources,
         &mut consulted,
-    )?;
+    ) {
+        Ok(()) => (Ok((designs, found_sources)), consulted),
+        Err(err) => (Err(err), consulted),
+    }
+}
+
+/// Resolve the `extends` chain for a standalone `.forma` file.
+pub(crate) fn resolve_standalone(
+    design_path: &Path,
+    text: &str,
+    app_root: &Path,
+) -> Result<(Vec<DesignSource>, Vec<(PathBuf, Origin)>, Vec<PathBuf>), String> {
+    let (res, consulted) = resolve_standalone_with_consulted(design_path, text, app_root);
+    let (designs, found_sources) = res.map_err(|e| {
+        let file = e.file.as_deref().unwrap_or(Path::new(""));
+        format!(
+            "{}:{}:{}: {}: {}",
+            file.display(),
+            e.span.line,
+            e.span.col,
+            e.id,
+            e.message
+        )
+    })?;
     Ok((designs, found_sources, consulted))
+}
+
+fn standalone_error(
+    from_path: &Path,
+    ext: &exact_forma::At<String>,
+    id: &str,
+    message: String,
+) -> CompileError {
+    CompileError {
+        pass: "design",
+        id: id.into(),
+        message,
+        span: Span::at(ext.line, ext.col, ext.col, 0),
+        file: Some(from_path.to_path_buf().into_boxed_path()),
+        related: Vec::new().into(),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -266,13 +312,13 @@ fn walk_standalone(
     out: &mut Vec<DesignSource>,
     found_sources: &mut Vec<(PathBuf, Origin)>,
     consulted: &mut Vec<PathBuf>,
-) -> Result<(), String> {
+) -> Result<(), CompileError> {
     if visiting.len() > MAX_DEPTH {
-        return Err(format!(
-            "{}:{}:{}: forma-extends-depth: design `extends` chain exceeds {MAX_DEPTH} levels",
-            from_path.display(),
-            ext.line,
-            ext.col
+        return Err(standalone_error(
+            from_path,
+            ext,
+            "forma-extends-depth",
+            format!("design `extends` chain exceeds {MAX_DEPTH} levels"),
         ));
     }
     let resolved = resolve_forma_extends(
@@ -283,32 +329,23 @@ fn walk_standalone(
         app_root,
         consulted,
     )
-    .map_err(|(id, message)| {
-        format!(
-            "{}:{}:{}: {id}: {message}",
-            from_path.display(),
-            ext.line,
-            ext.col
-        )
-    })?;
+    .map_err(|(id, message)| standalone_error(from_path, ext, id, message))?;
     if let Some(pos) = visiting.iter().position(|(k, _)| k == &resolved.key) {
         let mut chain: Vec<String> = visiting[pos..].iter().map(|(_, l)| l.clone()).collect();
         chain.push(visiting[pos].1.clone());
-        return Err(format!(
-            "{}:{}:{}: forma-extends-cycle: design `extends` cycle: {}",
-            from_path.display(),
-            ext.line,
-            ext.col,
-            chain.join(" -> ")
+        return Err(standalone_error(
+            from_path,
+            ext,
+            "forma-extends-cycle",
+            format!("design `extends` cycle: {}", chain.join(" -> ")),
         ));
     }
     let text = std::fs::read_to_string(&resolved.key).map_err(|e| {
-        format!(
-            "{}:{}:{}: forma-extends-unreadable: extended design `{}`: {e}",
-            from_path.display(),
-            ext.line,
-            ext.col,
-            resolved.key.display()
+        standalone_error(
+            from_path,
+            ext,
+            "forma-extends-unreadable",
+            format!("extended design `{}`: {e}", resolved.key.display()),
         )
     })?;
     let home = home_of(&resolved.key, &resolved.origin, app_root);
