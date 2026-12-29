@@ -234,6 +234,36 @@ fn file_picker_targets(plan: &Plan) -> bool {
     supported
 }
 
+/// The active canvases whose surface has no renderer in `rows`, by the name that AppKit mounts.
+/// An Origin app links no renderer.
+fn unpresented_canvases<'a>(
+    plan: &'a Plan,
+    rows: &BTreeMap<String, String>,
+    is_origin: bool,
+) -> BTreeMap<&'a str, BTreeSet<AdmissionSite>> {
+    let mut missing = BTreeMap::<_, BTreeSet<_>>::new();
+    for (i, node) in plan.nodes.iter().enumerate() {
+        let id = exact_plan::NodesId(i as u32);
+        if node.node_type != exact_schema::NodeType::Canvas as u8
+            || exact_apple_tool::admit::inactive_site(plan, id)
+        {
+            continue;
+        }
+        let name = node
+            .surface
+            .map_or(crate::links::updates::DEFAULT_WORLD, |id| {
+                plan.str(plan.surface(id).name)
+            });
+        if is_origin || !rows.contains_key(name) {
+            missing
+                .entry(name)
+                .or_default()
+                .insert(AdmissionSite::Node(id));
+        }
+    }
+    missing
+}
+
 pub(super) fn plan_refusals(
     plan: &Plan,
     app_dir: &Path,
@@ -694,7 +724,30 @@ pub(super) fn plan_refusals(
     };
     let why = rows.map_or_else(
         |why| vec![why],
-        |rows| exact_apple_tool::build::canvas_refusals(plan, &rows),
+        |rows| {
+            let mut why = exact_apple_tool::build::canvas_refusals(plan, &rows);
+            for (name, sites) in unpresented_canvases(plan, &rows, is_origin) {
+                // The refusal below has the canvas site, which this one lacks.
+                why.retain(|message| *message != contract::surfaces::undrawn(name));
+                let (message, guidance) = if is_origin {
+                    (
+                        format!("A macOS Origin app cannot present canvas surface {name:?}."),
+                        "Build a standalone macOS app or remove the canvas on macOS.".into(),
+                    )
+                } else {
+                    (
+                        format!("app.json declares no renderer for canvas surface {name:?}."),
+                        format!("Declare {name:?} under \"worlds\" or \"surfaces\" in app.json, name a declared surface with surface=, or remove the canvas on macOS."),
+                    )
+                };
+                out.push(MacosAdmissionRefusal {
+                    sites,
+                    guidance: Some(guidance),
+                    ..keyed("host.macos.unpresented-canvas", message)
+                });
+            }
+            why
+        },
     );
     out.extend(why.into_iter().map(|message| keyed("surfaces", message)));
     for (required, key, missing, fix) in [

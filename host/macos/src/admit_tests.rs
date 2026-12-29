@@ -458,3 +458,69 @@ component App:
                 .is_some_and(|s| s.contains("-exact-drag-timeline"))
     }));
 }
+
+#[test]
+fn macos_refuses_each_canvas_whose_surface_has_no_renderer() {
+    let dir = tempfile::tempdir().unwrap();
+    let refused = |view: &str, tables: &str, origin: bool| -> Vec<(String, usize)> {
+        let manifest =
+            format!(r#"{{"app":{{"id":"org.example.canvas","name":"Canvas"}}{tables}}}"#);
+        std::fs::write(dir.path().join("app.json"), manifest).unwrap();
+        let source = format!("component App:\n  view:\n    column:\n{view}");
+        let plan = contract::compile(&source).unwrap();
+        let refusals = check_macos_plan(&plan, dir.path(), None, origin, false)
+            .err()
+            .unwrap_or_default();
+        refusals
+            .into_iter()
+            .map(|r| {
+                assert_eq!(
+                    r.key.as_deref(),
+                    Some("host.macos.unpresented-canvas"),
+                    "{r:?}"
+                );
+                assert!(r.guidance.is_some(), "{r:?}");
+                for site in &r.sites {
+                    let exact_core_plan::AdmissionSite::Node(id) = site else {
+                        panic!("{r:?}");
+                    };
+                    let kind = plan.node(*id).node_type;
+                    assert_eq!(kind, exact_schema::NodeType::Canvas as u8);
+                }
+                let name = r.message.split('"').nth(1).unwrap().to_owned();
+                (name, r.sites.len())
+            })
+            .collect()
+    };
+    let bare = "      canvas width=120 height=80\n";
+    let named = "      canvas surface=meter() width=120 height=80\n";
+    let (world, meter) = (
+        r#","worlds":{"world":"demo"}"#,
+        r#","worlds":{"meter":"demo"}"#,
+    );
+    let drawn = r#","surfaces":{"meter":"demo::Meter"}"#;
+    let both = format!("{bare}{named}{bare}");
+    for (view, tables, origin, expected) in [
+        (bare, "", false, &[("world", 1)][..]),
+        (bare, r#","worlds":{}"#, false, &[("world", 1)]),
+        (bare, meter, false, &[("world", 1)]),
+        (bare, drawn, false, &[("world", 1)]),
+        (bare, world, false, &[]),
+        (named, meter, false, &[]),
+        (named, drawn, false, &[]),
+        (named, world, false, &[("meter", 1)]),
+        // A table of drawn surfaces also refuses this name, without a site.
+        (
+            named,
+            r#","surfaces":{"gauge":"demo::Gauge"}"#,
+            false,
+            &[("meter", 1)],
+        ),
+        (&both, "", false, &[("meter", 1), ("world", 2)]),
+        (&both, meter, false, &[("world", 2)]),
+        (bare, world, true, &[("world", 1)]),
+    ] {
+        let expected: Vec<_> = expected.iter().map(|(n, c)| (n.to_string(), *c)).collect();
+        assert_eq!(refused(view, tables, origin), expected, "{tables} {view}");
+    }
+}
