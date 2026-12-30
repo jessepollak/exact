@@ -3,7 +3,7 @@
 #[cfg(all(feature = "ibex-carrier", any(exact_app_http, test)))]
 use crate::url_session;
 use crate::{BootBytes, Interim, Session};
-use exact_engine_api::{Call, CallFailure, CallFailureKind, Engine, Reply};
+use exact_engine_api::{Call, CallFailure, CallFailureKind, Engine, Reply, Verdict};
 #[cfg(feature = "ibex-carrier")]
 use exact_js_ibex::IbexAppCarrier;
 #[cfg(any(exact_live_queries, exact_app_library))]
@@ -582,10 +582,8 @@ impl Worker {
             .finish(answers.iter().map(|a| Interim::info(&a.0).ticket));
         #[cfg(exact_live_queries)]
         self.forget(answers.iter().map(|a| Interim::info(&a.0).ticket));
-        let replied = !answers.is_empty();
         #[cfg_attr(not(exact_app_library), allow(unused_mut))]
         let mut calls = next(self, answers)?;
-        self.replied |= replied;
         #[cfg(any(test, exact_mac_save))]
         if let Some(save) = &mut self.save {
             for call in &calls {
@@ -691,19 +689,20 @@ impl Worker {
                 settle(loaded);
             }
         }
-        self.exchange(|_worker, answers| {
+        self.exchange(|worker, answers| {
+            let mut accepted = false;
             for (ticket, reply) in answers {
                 // Only the engine can decide whether a reply still applies after navigation.
                 let settle = session.settler();
                 let loaded = session.engine()?;
                 let before = loaded.engine.next_turn_index();
                 #[cfg(feature = "data-actor")]
-                let retry = _worker
+                let retry = worker
                     .issued
                     .stale(ticket.info().ticket, loaded.engine.navigation_epoch())
                     && loaded.engine.retry_actor_read(&ticket);
                 #[cfg(feature = "data-actor")]
-                let reply = _worker.issued.settle(
+                let reply = worker.issued.settle(
                     ticket.info().ticket,
                     loaded.engine.navigation_epoch(),
                     reply,
@@ -711,7 +710,7 @@ impl Worker {
                 #[cfg(not(feature = "data-actor"))]
                 let retry = false;
                 if !retry {
-                    let _ = loaded.engine.deliver(&ticket, reply);
+                    accepted |= loaded.engine.deliver(&ticket, reply) == Verdict::Accepted;
                 }
                 if before != loaded.engine.next_turn_index() {
                     settle(loaded);
@@ -721,7 +720,7 @@ impl Worker {
             {
                 let engine = &mut session.engine()?.engine;
                 let fenced = engine.sync_auth_fence();
-                _worker.libraries.sync_account(
+                worker.libraries.sync_account(
                     engine.navigation_epoch(),
                     engine.account_seal(),
                     fenced,
@@ -732,27 +731,29 @@ impl Worker {
                 // A reply handler can itself reset navigation before issuing the next call.
                 let engine = &mut session.engine()?.engine;
                 engine.sync_auth_fence();
-                _worker.issued.cancel_left(engine, &_worker.requests)?;
+                worker.issued.cancel_left(engine, &worker.requests)?;
                 let epoch = engine.navigation_epoch();
-                if epoch != _worker.scope.epoch {
-                    _worker.scope.advance(epoch);
-                    _worker
+                if epoch != worker.scope.epoch {
+                    worker.scope.advance(epoch);
+                    worker
                         .requests
-                        .send(Request::Reset(_worker.scope.clone()))
+                        .send(Request::Reset(worker.scope.clone()))
                         .map_err(|_| "actor worker closed")?;
                 }
             }
             // With no query out, a source that wakes faster than it answers still gets its answers
             // shown.
             #[cfg(exact_live_queries)]
-            if _worker.idle() && _worker.woken.swap(false, Ordering::AcqRel) {
+            if worker.idle() && worker.woken.swap(false, Ordering::AcqRel) {
                 let settle = session.settler();
                 let loaded = session.engine()?;
                 if loaded.engine.refresh_app_sources() {
                     settle(loaded);
                 }
             }
-            session.ordinary_calls()
+            let calls = session.ordinary_calls()?;
+            worker.replied |= accepted;
+            Ok(calls)
         })
     }
 }
@@ -1005,7 +1006,12 @@ pub unsafe fn exchange_worker_calls(
     worker
         .libraries
         .retain(|cap| !retired.contains(&Interim::info(cap).ticket));
-    worker.exchange(|_, answers| next(answers))
+    worker.exchange(|worker, answers| {
+        let replied = !answers.is_empty();
+        let calls = next(answers)?;
+        worker.replied |= replied;
+        Ok(calls)
+    })
 }
 
 /// Pass a wake of the data source on through `reread`, once no query is out. A wake that
@@ -1230,8 +1236,8 @@ pub unsafe extern "C" fn exact_mac_calls_end_save(raw: *mut c_void) -> bool {
     )
 }
 
-/// Whether a call's reply has reached the engine. A wake that only forwards a module's
-/// import delivers none.
+/// Whether an accepted call reply has landed in the engine. Wakes that only forward
+/// a module's import or deliver a stale reply rejected after navigation do not count.
 /// # Safety
 /// Only the owning window may inspect the live worker on the main thread.
 #[no_mangle]

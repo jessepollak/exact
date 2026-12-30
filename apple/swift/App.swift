@@ -27,9 +27,16 @@ func afterFrameCommit(_ action: @escaping () -> Void) -> CFRunLoopObserver? {
     ])
   }
   func markFirstFrame() { afterFrameCommit { markBoot("firstFrame") } }
+  func markBootIf(_ flag: inout Bool, _ mark: String, _ ready: () -> Bool) {
+    if !flag, ready() {
+      flag = true
+      markBoot(mark)
+    }
+  }
 #else
   @inline(__always) func markBoot(_: String) {}
   @inline(__always) func markFirstFrame() {}
+  @inline(__always) func markBootIf(_: inout Bool, _: String, _: () -> Bool) {}
 #endif
 // With a scene manifest, UIKit sends URLs only to the scene delegate.
 @main
@@ -346,6 +353,7 @@ class ScreenController: WindowScreen {
   ) {
     let appDelegate = UIApplication.shared.delegate as? AppDelegate
     let sharedApp = appDelegate?.sharedExactApp()
+    let sharedAppFailed = appDelegate.map { sharedExactAppFailed($0) } ?? false
     markBoot("appReady")
     for i in indices {
       let session: SessionView
@@ -355,7 +363,8 @@ class ScreenController: WindowScreen {
         let sessionId = appDelegate?.allocateSessionId() ?? UInt64(i + 1)
         session = SessionView(
           frame: frame(i), identity: sessionId, openAtCreation: false,
-          exactApp: sharedApp, isPrimary: isPrimaryScene && i == 0, rooted: rootedLaunch,
+          exactApp: sharedApp, exactAppFailed: sharedAppFailed, isPrimary: isPrimaryScene && i == 0,
+          rooted: rootedLaunch,
           screen: self
         )
       }
@@ -647,6 +656,7 @@ private func appSceneDelegate<T: UIResponder>(_ ordinary: T.Type) -> AnyClass { 
 private func prepareSharedExactApp(_: some UIResponder) {}
 @inline(__always) private func sharedExactAppIsReady(for _: some UIViewController) -> Bool { true }
 @inline(__always) private func cancelSharedExactApp(for _: some UIViewController) {}
+@inline(__always) private func sharedExactAppFailed(_: some UIResponder) -> Bool { false }
 private func ensureSharedExactApp(_: some UIResponder, _ slot: inout UnsafeMutableRawPointer?)
   -> UnsafeMutableRawPointer?
 { nil }

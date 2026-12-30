@@ -121,13 +121,13 @@ private struct Routed {
         closed.viewIfLoaded?.window = delegate
         for screen in screens + screens { precondition(!sharedExactAppIsReady(for: screen)) }
         precondition(ensureSharedExactApp(delegate, &app) == nil)
+        precondition(!sharedExactAppFailed(delegate))
         cancelSharedExactApp(for: closed)
         exact_app_release()
-        while waiting.viewIfLoaded?.laidOut == 0 {
-          RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001))
-        }
+        waitForLayout(waiting)
         precondition(screens.map { $0.viewIfLoaded?.laidOut } == [1, 0, 0])
         precondition(sharedExactAppIsReady(for: detached))
+        precondition(!sharedExactAppFailed(delegate))
         let first = ensureSharedExactApp(delegate, &app)
         precondition(Int(bitPattern: first) == (update == nil ? 8 : 7), "wrong launch cue")
         let a = SessionView()
@@ -148,6 +148,33 @@ private struct Routed {
         precondition(app == nil && delegate.closes == 1)
       }
     }
+    // A refused off-main plan resolves as `.failed` without returning an app handle.
+    let refused = AppDelegate()
+    refused.selected = Data([7, 7])
+    UIApplication.current.withValue(refused) {
+      var app: UnsafeMutableRawPointer?
+      let waiting = ScreenController()
+      waiting.viewIfLoaded?.window = refused
+      precondition(!sharedExactAppIsReady(for: waiting))
+      precondition(!sharedExactAppFailed(refused))
+      exact_app_release()
+      waitForLayout(waiting)
+      precondition(sharedExactAppIsReady(for: waiting))
+      precondition(sharedExactAppFailed(refused))
+      precondition(ensureSharedExactApp(refused, &app) == nil)
+      destroySharedExactApp(refused, &app)
+    }
+  }
+
+  static func waitForLayout(_ screen: ScreenController) {
+    let deadline = Date(timeIntervalSinceNow: 5)
+    while screen.viewIfLoaded?.laidOut == 0, Date() < deadline {
+      if !RunLoop.main.run(mode: .default, before: deadline) {
+        Thread.sleep(forTimeInterval: 0.001)
+      }
+    }
+    precondition(
+      screen.viewIfLoaded?.laidOut == 1, "waiting screen did not lay out before deadline")
   }
 
   static func checkCarriers(_ delegate: AppDelegate) {

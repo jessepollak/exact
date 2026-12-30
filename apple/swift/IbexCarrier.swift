@@ -8,9 +8,7 @@ public final class IbexCarrierHost: AppWorkerOwner, @unchecked Sendable {
   private let lock = NSLock()
   private var worker: AppWorker?
   private weak var owner: SessionView?
-  #if OBSERVATION
-    @MainActor private var answered = false
-  #endif
+  @MainActor private var answered = false
 
   @MainActor func workerDidWake(_ wake: AppWorker.Wake, refused: Bool) {
     guard let owner, Self.attached(to: owner) === self else { return }
@@ -68,14 +66,7 @@ public final class IbexCarrierHost: AppWorkerOwner, @unchecked Sendable {
 
   @MainActor func pump(_ session: UnsafeMutableRawPointer) -> Bool {
     withWorker(start: true) { worker in
-      #if OBSERVATION
-        defer {
-          if !answered, exact_mac_calls_replied(worker.raw) {
-            answered = true
-            markBoot("firstReply")
-          }
-        }
-      #endif
+      defer { markBootIf(&answered, "firstReply") { exact_mac_calls_replied(worker.raw) } }
       return exact_mac_calls_pump(worker.raw, session)
     } ?? false
   }

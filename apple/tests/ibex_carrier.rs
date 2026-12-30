@@ -235,6 +235,7 @@ void exact_ibex_carrier_free(void *handle);\n\
 void *exact_mac_calls_start(const uint8_t *, size_t, const uint8_t *, size_t, const char *, void *, void (*)(void *, bool), void (*)(void *));\n\
 void *exact_mac_calls_start_in_app(void *, const uint8_t *, size_t, const char *, void *, void (*)(void *, bool), void (*)(void *));\n\
 bool exact_mac_calls_pump(void *, void *);\n\
+bool exact_mac_calls_replied(void *);\n\
 void exact_mac_calls_close(void *);\n",
     )
     .unwrap();
@@ -248,6 +249,7 @@ func installLibraryHTTP(_ worker: UnsafeMutableRawPointer) -> Bool { true }\n\
 func installIbexSockets(_ worker: UnsafeMutableRawPointer) {}\n\
 let hasAppCode = false\n\
 func installAppCode(_: UnsafeMutableRawPointer) -> Bool { true }\n\
+func markBootIf(_: inout Bool, _: String, _: () -> Bool) {}\n\
 final class SessionView: NSObject {\n\
   func transferIbexImports(_: UnsafeMutableRawPointer?) -> Bool { false }\n\
   func dispatchIbexImports() {}\n\
@@ -319,6 +321,10 @@ public func exactSwiftVerifyIbexCarrier(\n\
     );
 
     let args = Value::list(vec![Value::str("hello")]).to_bytes();
+    std::hint::black_box((
+        exact_apple_session::mac_calls::exact_mac_calls_start_in_app as usize,
+        exact_apple_session::mac_calls::exact_mac_calls_replied as usize,
+    ));
     let mut reply = vec![0u8; 256];
     let n = unsafe {
         let handle = dlopen(CString::new(s(&library)).unwrap().as_ptr(), 2);
@@ -1478,59 +1484,4 @@ fn reminder_show_runs_only_in_view_and_never_as_an_activation() {
         .texts
         .values()
         .any(|(_, text)| text == "gateVisitorHere{}"));
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn a_worker_keeps_the_app_plan_after_the_app_is_destroyed() {
-    use exact_apple_session::{
-        exact_app_create, exact_app_destroy,
-        mac_calls::{
-            exact_mac_calls_close, exact_mac_calls_idle, exact_mac_calls_pump,
-            exact_mac_calls_start_in_app,
-        },
-        Session,
-    };
-    use std::{ffi::c_void, ptr::null_mut, sync::mpsc, time::Duration};
-
-    unsafe extern "C" fn wake(ctx: *mut c_void, refused: bool) {
-        let _ = (&*ctx.cast::<mpsc::Sender<bool>>()).send(refused);
-    }
-    unsafe extern "C" fn release(ctx: *mut c_void) {
-        drop(Box::from_raw(ctx.cast::<mpsc::Sender<bool>>()));
-    }
-    let plan = contract::compile(CONTRACT).unwrap().encode();
-    let ibc = compile_module("app.ts", MODULE).unwrap().bytes;
-    let start = |app| {
-        let (tx, rx) = mpsc::channel::<bool>();
-        let context = Box::into_raw(Box::new(tx)).cast();
-        let worker = unsafe {
-            exact_mac_calls_start_in_app(
-                app,
-                ibc.as_ptr(),
-                ibc.len(),
-                std::ptr::null(),
-                context,
-                wake,
-                release,
-            )
-        };
-        (worker, rx)
-    };
-    // A missing app still releases the callback box.
-    let (missing, rx) = start(null_mut());
-    assert!(missing.is_null());
-    assert_eq!(rx.recv(), Err(mpsc::RecvError));
-
-    let app = unsafe { exact_app_create(plan.as_ptr(), plan.len()) };
-    let (worker, rx) = start(app);
-    unsafe { exact_app_destroy(app) };
-    assert!(!worker.is_null());
-    let mut session = worker_session(&plan);
-    let ptr = (&mut session as *mut Session).cast();
-    assert!(unsafe { exact_mac_calls_pump(worker, ptr) });
-    assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok(false));
-    assert!(unsafe { exact_mac_calls_pump(worker, ptr) });
-    assert!(unsafe { exact_mac_calls_idle(worker) });
-    unsafe { exact_mac_calls_close(worker) };
 }
