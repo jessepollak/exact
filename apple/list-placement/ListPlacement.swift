@@ -3,6 +3,15 @@ import UIKit
 
 typealias ListPlacementRow = ExactSceneScrollPlacement
 
+/// Scene content includes layers no view owns, and Core Animation animates their position
+/// by default. Rows, range and offset must change in the same frame.
+@MainActor private func withoutActions(_ body: () -> Void) {
+  CATransaction.begin()
+  CATransaction.setDisableActions(true)
+  defer { CATransaction.commit() }
+  body()
+}
+
 /// Keep UIKit's content range and mounted rows stable until the request settles.
 private final class UIKitPlacement: AppliedPlacement {
   var pendingHeight: CGFloat?
@@ -18,15 +27,17 @@ private final class UIKitPlacement: AppliedPlacement {
         host.views[UInt32(clamping: view.tag)] === view ? view.layer : nil
       }
     #endif
-    for layer in layers {
-      shifted.append((layer, layer.position.y))
-      layer.position.y += shift
+    withoutActions {
+      for layer in layers {
+        shifted.append((layer, layer.position.y))
+        layer.position.y += shift
+      }
     }
   }
 
   func restoreRows() {
     guard !shifted.isEmpty else { return }
-    for (layer, y) in shifted { layer.position.y = y }
+    withoutActions { for (layer, y) in shifted { layer.position.y = y } }
     shifted.removeAll(keepingCapacity: true)
   }
 
@@ -206,8 +217,9 @@ extension SessionView {
       let applying = reports.applying
       reports.applying = true
       defer { reports.applying = applying }
-      state.settle(scroll)
-      if !placed.answer.cancelled {
+      withoutActions {
+        state.settle(scroll)
+        guard !placed.answer.cancelled else { return }
         let inset = scroll.adjustedContentInset
         let end = max(-inset.top, scroll.contentSize.height - scroll.bounds.height + inset.bottom)
         let y = placed.end ? end : min(end, max(-inset.top, requested))

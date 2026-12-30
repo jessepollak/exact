@@ -14,10 +14,20 @@ import QuartzCore
   }
 }
 
+/// A layer no view owns: a position change animates unless its transaction disables actions.
+final class SceneLayer: CALayer {
+  override var position: CGPoint {
+    willSet {
+      if watching && !CATransaction.disableActions() { animated = true }
+    }
+  }
+  nonisolated(unsafe) var watching = false
+  nonisolated(unsafe) var animated = false
+}
 class UIView {
-  let layer = CALayer()
+  let layer: CALayer
   let tag: Int
-  init(_ tag: Int) { self.tag = tag }
+  init(_ tag: Int, layer: CALayer = CALayer()) { (self.tag, self.layer) = (tag, layer) }
 }
 final class UIScrollView: UIView {
   var subviews: [UIView] = []
@@ -303,7 +313,17 @@ exercise()
   let view = SessionView()
   let scroll = view.views[7] as! UIScrollView
   let snapshot = view.snapshot!
-  let row = UIView(8)
+  let drawing = SceneLayer()
+  let row = UIView(8, layer: drawing)
+  // The harness lays the row out; only the host's own moves are watched.
+  func lay(_ y: CGFloat) {
+    drawing.watching = false
+    drawing.position.y = y
+    drawing.watching = true
+  }
+  var jumped = false
+  scroll.didScroll = { jumped = jumped || !CATransaction.disableActions() }
+  defer { check(!drawing.animated && !jumped, "the settle animated away from its offset") }
   let indicator = UIView(0)
   view.views[8] = row
   scroll.subviews = [row, indicator]
@@ -316,7 +336,7 @@ exercise()
     snapshot.row = ExactSceneScrollPlacement(
       sequence: 1, kind: 1, input_epoch: 1, run: 1, total: -10)
     noteListPlacementsHook(view, Revision())
-    row.layer.position.y = 460
+    lay(460)
     scroll.contentSize = listSizeHook(view, scroll, 7, snapshot.size)
     stageListPlacementsHook(view)
     applyListPlacementsHook(view)
@@ -330,7 +350,7 @@ exercise()
   snapshot.row = ExactSceneScrollPlacement(
     sequence: 2, kind: 1, input_epoch: 1, run: 1, total: -200)
   noteListPlacementsHook(view, Revision())
-  row.layer.position.y = 270
+  lay(270)
   scroll.contentSize = listSizeHook(view, scroll, 7, snapshot.size)
   stageListPlacementsHook(view)
   check(row.layer.position.y == 470, "the frame before acknowledgement lost the reading row")
