@@ -19,7 +19,7 @@ use exact_plan::{BindingKind, BindingsRow, NodesId, Plan, StrId};
 /// its inset (LLP 1263.004 D5).
 pub const UIKIT_GROUPED_ROW_INSET: i32 = 20;
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) enum Binding {
     Text(StrId),
     NoLayout,

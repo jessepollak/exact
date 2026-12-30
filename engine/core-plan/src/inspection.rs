@@ -137,8 +137,19 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32>(
         code_counts.bump_pair(body.offset, body.len);
     });
     for (offset, len, count) in code_counts.iter_pairs() {
-        scan.walk(&code_at(Code { offset, len }), |i| {
-            opcodes[i.op as usize] += count;
+        let body = code_at(Code { offset, len });
+        for step in exact_plan::bytecode::steps(&body) {
+            let (pc, op, _) = step.expect("validated instruction");
+            opcodes[op as usize] += count;
+            if !matches!(
+                op,
+                Opcode::Call | Opcode::Command | Opcode::StoreSlot | Opcode::Send
+            ) {
+                continue;
+            }
+            let i = code::Scan::instructions(&body[pc..])
+                .next()
+                .expect("validated instruction");
             if i.op == Opcode::Call {
                 calls[i.args[0] as usize] += count;
             }
@@ -171,7 +182,7 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32>(
             if i.op == Opcode::Send {
                 let (true, Some(sources)) = (DATA, sources.as_ref()) else {
                     record("resources.unlinked", count);
-                    return;
+                    continue;
                 };
                 let name = StrId(i.args[1] as u32);
                 if i.args[0] >= 1 << 24 || name.0 >= 1 << 24 {
@@ -212,7 +223,7 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32>(
                     record(&key, count);
                 }
             }
-        });
+        }
     }
     for (op, n) in Opcode::ALL
         .into_iter()
@@ -306,6 +317,7 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32>(
     if SELECT & COMPONENTS == 0 || links.property_mask & COMPONENTS == 0 {
         record("components.unlinked", p.component_defs.len());
     }
+    let prepared = computed::Prepared::default();
     let parent = p.layout_parents();
     if !p.regions.is_empty() || !p.component_uses.is_empty() {
         if links.regions.is_some_and(|r| r.kept.is_none())
@@ -325,7 +337,7 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32>(
         if let Err(r) = links
             .region_shape::<SELECT>(p)
             .ok_or("regions.unlinked")
-            .and_then(|f| f(p, region_styles.as_ref(), columns))
+            .and_then(|f| f(p, region_styles.as_ref(), columns, &prepared))
         {
             record(r, 1);
         }
@@ -333,8 +345,7 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32>(
     let rule_key = |kind: BindingKind, id: u16| (u128::from(kind as u8) << 16) | u128::from(id);
     let mut rules = KeyTable::<(String, Option<Lower>, usize, [u16; 4])>::new();
     use selected::{BindingPage, CheckedBinding};
-    // Candidate indices can outlive a page. Only a full match in the current
-    // page permits reuse, including the property and any deferred refusal.
+    // Only a full match permits reuse, including the property and any deferred refusal.
     let (count, slot) = p.bindings.fact_slots();
     let shared_slots = count < p.bindings.len();
     let mut pages = Vec::<BindingPage>::with_capacity(count.div_ceil(PAGE));
@@ -391,21 +402,12 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32>(
         }
         let mut s = slot(id);
         if let Some(cache) = &mut repeated {
-            // A flat table needs a wire index for each occurrence. Its cached
-            // positions and refusal sites live only as long as the current page.
-            if index != 0 && index % PAGE == 0 {
-                cache.clear();
-                slot_events.clear();
-            }
             s = cache.get_or_insert_with(b, || index);
         }
         if s < next {
-            let page = &mut pages[s / PAGE];
-            if repeated.is_some() {
-                page.indices.push(page.indices[s % PAGE]);
-                next += 1;
-            }
-            let c = &page.rows[page.indices[s % PAGE] as usize];
+            let page = &pages[s / PAGE];
+            let row = page.indices[s % PAGE];
+            let c = &page.rows[row as usize];
             rules.by_index_mut(c.rule_idx).2 += 1;
             let start = slot_events.partition_point(|(slot, _)| *slot < s);
             let events = &slot_events[start..];
@@ -419,6 +421,17 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32>(
             }
             if let Some(gap) = c.refused_axis {
                 refused_axes.insert(id, gap);
+            }
+            // A flat table needs a wire index for each occurrence.
+            if repeated.is_some() {
+                if s / PAGE == next / PAGE {
+                    pages[s / PAGE].indices.push(row);
+                } else {
+                    let c = c.clone();
+                    let recent = &mut rules.by_index_mut(c.rule_idx).3;
+                    selected::store(&mut pages, next, count, recent, c);
+                }
+                next += 1;
             }
             continue;
         }
@@ -669,7 +682,7 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32>(
                         && (style.is_some_and(|prop| {
                             closed || crate::computed::open_style_supported(prop)
                         }) || paint_ready)
-                        && styles.is_some_and(|unit| unit.prepare(p, &b, paint, None).is_some());
+                        && styles.is_some_and(|unit| prepared.recall(unit, p, &b, paint));
                     has_computed |= c.computed;
                     if c.computed && block {
                         has_block = true;
@@ -752,22 +765,8 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32>(
             || c.refused_axis.is_some()
             || selected::needs_node_check::<SELECT>(&b, rule, c.computed);
         next += 1;
-        if s % PAGE == 0 {
-            pages.push(BindingPage {
-                indices: Vec::with_capacity(PAGE.min(count - s)),
-                rows: Vec::new(),
-            });
-        }
-        let BindingPage { indices, rows } = pages.last_mut().unwrap();
         let recent = &mut rules.by_index_mut(rule_idx).3;
-        if let Some(&slot_idx) = recent.iter().find(|&&i| rows.get(i as usize) == Some(&c)) {
-            indices.push(slot_idx);
-        } else {
-            recent.rotate_right(1);
-            recent[0] = rows.len() as u16;
-            indices.push(recent[0]);
-            rows.push(c);
-        }
+        selected::store(&mut pages, s, count, recent, c);
     }
     drop(slot_events);
     let binding = |id| {

@@ -1082,7 +1082,7 @@ fn reads_body_cold<const BOUND: bool, const DYNAMIC: bool, const ROWS: u32>(
                     Op::from(decl).map(|op| reads || matches!(op, Op::RootScalar(_)))
                 });
             }
-            (DYNAMIC && dynamic_paint::<ROWS>(p, &b)).then_some(true)
+            (DYNAMIC && dynamic_paint::<ROWS>(p, &b, false)).then_some(true)
         });
         if let Some(reads) = *reads {
             corner[index] = reads;
@@ -1211,22 +1211,27 @@ fn bind<const DYNAMIC: bool, const ROWS: u32>(
     parse: StyleLink,
     _: Option<crate::Mounted<'_>>,
 ) -> Option<Box<dyn crate::BoundStyle>> {
+    let table = crate::computed::closed_table::<ROWS>(p, b, parse);
+    let open = table.as_ref().is_err_and(|open| *open);
     let mut keys = Keys::default();
-    if let Some((range, _)) = keys.add::<ROWS>(p, b, parse, true, 0) {
+    let added = table
+        .ok()
+        .and_then(|table| keys.add(p, b, &crate::computed::listed(table), true, 0));
+    if let Some((range, _)) = added {
         Some(Box::new((keys, range)))
-    } else if DYNAMIC && dynamic_paint::<ROWS>(p, b) {
+    } else if DYNAMIC && dynamic_paint::<ROWS>(p, b, open) {
         Some(Box::new(DynamicChoice(*b)))
     } else {
         None
     }
 }
 
-fn dynamic_paint<const ROWS: u32>(p: &Plan, b: &BindingsRow) -> bool {
+fn dynamic_paint<const ROWS: u32>(p: &Plan, b: &BindingsRow, known_open: bool) -> bool {
     use crate::support::Lower::{Paint, PlaceholderColour};
     matches!(
         crate::support::binding(b.kind, b.id),
         Some(Paint(_) | PlaceholderColour)
-    ) && crate::code::guarded_values::<ROWS>(p, b, |_| Some(())).is_none()
+    ) && (known_open || crate::code::guarded_values::<ROWS>(p, b, |_| Some(())).is_none())
 }
 
 fn prepare_node<const BOUND: bool, const DYNAMIC: bool, const ROWS: u32>(
@@ -1259,11 +1264,14 @@ fn prepare_node<const BOUND: bool, const DYNAMIC: bool, const ROWS: u32>(
             if !BOUND {
                 return None;
             }
-            if let Some((choices, ops)) =
-                cache
-                    .keys
-                    .add::<ROWS>(p, &b, rows.parse, rows.mounted, rows.ops.len.get())
-            {
+            let table = crate::computed::closed_table::<ROWS>(p, &b, rows.parse);
+            let open = table.as_ref().is_err_and(|open| *open);
+            let added = table.ok().and_then(|table| {
+                let forms = crate::computed::listed(table);
+                let start = rows.ops.len.get();
+                cache.keys.add(p, &b, &forms, rows.mounted, start)
+            });
+            if let Some((choices, ops)) = added {
                 for op in ops {
                     rows.ops.push(op)?;
                 }
@@ -1271,7 +1279,7 @@ fn prepare_node<const BOUND: bool, const DYNAMIC: bool, const ROWS: u32>(
                 cache.choices.push(choices);
                 return Some(Source::Choice(b.id, at));
             }
-            (DYNAMIC && dynamic_paint::<ROWS>(p, &b)).then(|| match translate_kind(b.id) {
+            (DYNAMIC && dynamic_paint::<ROWS>(p, &b, open)).then(|| match translate_kind(b.id) {
                 Some(kind) => Source::Translate(b.id, kind),
                 None => Source::Dynamic(b.id),
             })

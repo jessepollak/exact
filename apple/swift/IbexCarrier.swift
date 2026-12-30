@@ -20,10 +20,6 @@ public final class IbexCarrierHost: AppWorkerOwner, @unchecked Sendable {
     }
     guard let pending else { return }
     if refused { return owner.refuse("Cannot run the bundled app bytecode") }
-    #if OBSERVATION
-      if !answered { markBoot("firstReply") }
-      answered = true
-    #endif
     if pending { owner.dispatchIbexImports() }
     owner.take()
   }
@@ -72,6 +68,14 @@ public final class IbexCarrierHost: AppWorkerOwner, @unchecked Sendable {
     lock.withLock {
       startWorker()
       guard let worker else { return false }
+      #if OBSERVATION
+        defer {
+          if !answered, exact_mac_calls_replied(worker.raw) {
+            answered = true
+            markBoot("firstReply")
+          }
+        }
+      #endif
       return exact_mac_calls_pump(worker.raw, session)
     }
   }

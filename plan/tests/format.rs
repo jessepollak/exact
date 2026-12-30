@@ -1498,3 +1498,45 @@ fn seeded_format7_unadmitted_tables_and_malformed_directory_fail_closed() {
 
 #[path = "format/paged.rs"]
 mod paged;
+
+#[test]
+fn steps_read_what_decode_reads_and_stop_at_the_first_malformed_instruction() {
+    use exact_plan::bytecode::{instructions, steps};
+    let check = |code: &[u8]| {
+        let decoded: Vec<_> = instructions(code)
+            .map(|step| {
+                let i = step?;
+                let number = i.op == Opcode::Number;
+                let first = if number {
+                    i.number.to_bits()
+                } else {
+                    i.args[0]
+                };
+                Ok((i.pc, i.op, first))
+            })
+            .collect();
+        assert_eq!(steps(code).collect::<Vec<_>>(), decoded, "{code:?}");
+    };
+    let filler: [u8; 16] = core::array::from_fn(|i| 0xf1 ^ (i as u8 * 7));
+    for op in 0..=u8::MAX {
+        let mut code = vec![op];
+        code.extend(filler);
+        for end in 0..=code.len() {
+            check(&code[..end]);
+        }
+    }
+    let mut all = Vec::new();
+    for op in Opcode::ALL {
+        let mut code = vec![op as u8];
+        code.extend(filler);
+        let size = instructions(&code)
+            .nth(1)
+            .map_or(code.len(), |next| match next {
+                Ok(i) => i.pc,
+                Err(e) => e.pc,
+            });
+        all.extend(&code[..size]);
+    }
+    assert_eq!(steps(&all).flatten().count(), Opcode::ALL.len());
+    check(&all);
+}

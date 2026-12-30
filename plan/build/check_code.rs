@@ -1,11 +1,12 @@
 //! Generates `Plan::check_code` for bytecode framing and index-operand validation.
 
-use std::fmt::Write as _;
+use super::{parse_codec, Codec, Opcode};
+use std::{collections::BTreeMap, fmt::Write as _};
 
 pub(super) fn write_check_code(
     w: &mut String,
     all_enums: &[(String, Vec<String>)],
-    table_names: &[&str],
+    opcodes: &[Opcode],
 ) {
     w.push_str(
         r#"
@@ -85,55 +86,23 @@ pub(super) fn write_check_code(
             }
             _ => {}
         }
-        let key = (u64::from(c.offset) << 32) | u64::from(c.len);
-        let slot = (key.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 55) as usize;
-        if scratch.validated[slot] == key {
-            return Ok(());
-        }
         let mut r = Reader::new(bytes);
         let mut last = None;
-        let JumpChecks { boundaries, jumps, bodies, validated } = scratch;
+        let JumpChecks { boundaries, jumps, bodies, .. } = scratch;
         jumps.clear();
         bodies.clear();
         boundaries.clear();
         while !r.is_empty() {
             let pc = r.position();
-            let b = r.u8().map_err(|_| CodeError::Truncated { pc })?;
+            let cut = |_| CodeError::Truncated { pc };
+            let b = r.u8().map_err(cut)?;
             let op = Opcode::from_wire(b).ok_or(CodeError::UnknownOpcode { pc, byte: b })?;
-            for operand in op.operands() { match operand {
-                Operand::U8 => { r.u8().map_err(|_| CodeError::Truncated { pc })?; }
+            match op {
 "#,
     );
-    let _ = writeln!(w, "                Operand::U16 => {{ r.u16().map_err(|_| CodeError::Truncated {{ pc }})?; }}");
-    let _ = writeln!(w, "                Operand::U32 => {{ let v = r.u32().map_err(|_| CodeError::Truncated {{ pc }})?; if matches!(op, Opcode::Jump | Opcode::JumpIfFalse | Opcode::JumpIfNone | Opcode::Map | Opcode::Filter) {{ jumps.push((pc, v)); }} if matches!(op, Opcode::Map | Opcode::Filter) {{ bodies.push((pc, v as usize)); }} }}");
-    let _ = writeln!(w, "                Operand::F64 => {{ let v = r.f64().map_err(|_| CodeError::Truncated {{ pc }})?; if !v.is_finite() {{ return Err(CodeError::NonFinite {{ pc }}); }} }}");
-    let _ = writeln!(w, "                Operand::Str => {{ let v = r.u32().map_err(|_| CodeError::Truncated {{ pc }})?; if v as usize >= self.strings.len() {{ return Err(CodeError::BadIndex {{ pc, table: \"strings\", index: v }}); }} }}");
-    let _ = writeln!(w, "                Operand::Enum(name) => {{ let v = r.u8().map_err(|_| CodeError::Truncated {{ pc }})?; let ok = match *name {{");
-    for (name, _) in all_enums {
-        let _ = writeln!(
-            w,
-            "                    \"{name}\" => {name}::from_wire(v).is_some(),"
-        );
-    }
-    let _ = writeln!(w, "                    _ => false }}; if !ok {{ return Err(CodeError::BadEnum {{ pc, name, value: v }}); }} }}");
-    let _ = writeln!(w, "                Operand::Idx(table) => {{ let v = r.u32().map_err(|_| CodeError::Truncated {{ pc }})?; let len = match *table {{");
-    for name in table_names {
-        let _ = writeln!(w, "                    \"{name}\" => self.{name}.len(),");
-    }
+    write_operand_arms(w, all_enums, opcodes);
     w.push_str(
-        r#"
-                    _ => 0 };
-                    if v as usize >= len { return Err(CodeError::BadIndex { pc, table, index: v }); }
-                    if op == Opcode::CallActionProp
-                        && (self.component_use_actions.is_empty() || self.component_action_prop(ActionsId(v)).is_none())
-                    {
-                        return Err(CodeError::BadIndex { pc, table: "component_use_actions", index: v });
-                    }
-                    if op.requires_pages() && (!PAGES || self.pagination(ResourcesId(v)).is_none()) {
-                        return Err(CodeError::BadIndex { pc, table: "resource_pages", index: v });
-                    }
-                }
-            } }
+        r#"            }
             // A forward jump can only target instruction ends from here on.
             if !jumps.is_empty() {
                 if boundaries.is_empty() { boundaries.resize(bytes.len() / 64 + 1, 0); }
@@ -151,5 +120,60 @@ pub(super) fn write_check_code(
     // inside one from outside (its end is fine: a branch around it), and
     // bodies nest, so each run ends at its end.
     let _ = writeln!(w, "        for &(b, end) in bodies.iter() {{ for &(pc, target) in jumps.iter() {{ let t = target as usize; let inside = b < pc && pc < end; if (inside && t > end) || (!inside && b < t && t < end) {{ return Err(CodeError::BadJump {{ pc, target }}); }} }} }}");
-    w.push_str("        validated[slot] = key;\n        Ok(())\n    }\n");
+    w.push_str("        Ok(())\n    }\n");
+}
+
+/// One match arm per operand layout, so checking an instruction interprets no layout table.
+fn write_operand_arms(w: &mut String, all_enums: &[(String, Vec<String>)], opcodes: &[Opcode]) {
+    let mut arms = BTreeMap::<String, Vec<String>>::new();
+    for op in opcodes {
+        let mut arm = String::new();
+        for operand in &op.operands {
+            let _ = match parse_codec(operand) {
+                Codec::U8 => write!(arm, "r.u8().map_err(cut)?; "),
+                Codec::U16 => write!(arm, "r.u16().map_err(cut)?; "),
+                Codec::U32 => {
+                    let body = matches!(op.name.as_str(), "Map" | "Filter");
+                    let _ = write!(arm, "let v = r.u32().map_err(cut)?; ");
+                    if body || op.name.starts_with("Jump") {
+                        let _ = write!(arm, "jumps.push((pc, v)); ");
+                    }
+                    if body {
+                        let _ = write!(arm, "bodies.push((pc, v as usize)); ");
+                    }
+                    write!(arm, "let _ = v; ")
+                }
+                Codec::F64 => write!(
+                    arm,
+                    "if !r.f64().map_err(cut)?.is_finite() {{ return Err(CodeError::NonFinite {{ pc }}); }} "
+                ),
+                Codec::Str => write!(arm, "{}", index_check("strings")),
+                Codec::Enum(name) => {
+                    assert!(all_enums.iter().any(|(known, _)| *known == name));
+                    write!(arm, "let v = r.u8().map_err(cut)?; if {name}::from_wire(v).is_none() {{ return Err(CodeError::BadEnum {{ pc, name: \"{name}\", value: v }}); }} ")
+                }
+                Codec::Idx(table) => {
+                    arm.push_str(&index_check(&table));
+                    if op.name == "CallActionProp" {
+                        arm.push_str("if self.component_use_actions.is_empty() || self.component_action_prop(ActionsId(v)).is_none() { return Err(CodeError::BadIndex { pc, table: \"component_use_actions\", index: v }); } ");
+                    }
+                    if op.format_extension.as_deref() == Some("resource_pages") {
+                        arm.push_str("if !PAGES || self.pagination(ResourcesId(v)).is_none() { return Err(CodeError::BadIndex { pc, table: \"resource_pages\", index: v }); } ");
+                    }
+                    Ok(())
+                }
+                _ => unreachable!(),
+            };
+        }
+        arms.entry(arm)
+            .or_default()
+            .push(format!("Opcode::{}", op.name));
+    }
+    for (arm, ops) in arms {
+        let _ = writeln!(w, "                {} => {{ {arm}}}", ops.join(" | "));
+    }
+}
+
+fn index_check(table: &str) -> String {
+    format!("let v = r.u32().map_err(cut)?; if v as usize >= self.{table}.len() {{ return Err(CodeError::BadIndex {{ pc, table: \"{table}\", index: v }}); }} ")
 }

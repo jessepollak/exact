@@ -97,6 +97,7 @@ fn classify_binding<const LISTS: bool, const ROWS: u32>(
     b: &exact_plan::BindingsRow,
     styles: Option<RegionStyles<'_>>,
     columns: Option<&'static crate::ColumnLink>,
+    prepared: Option<&crate::computed::Prepared>,
 ) -> Result<Option<Field>, &'static str> {
     if const { ROWS & crate::HIDDEN_TEXT != 0 } && crate::visibility::declaration(b) {
         return Ok(None);
@@ -108,6 +109,10 @@ fn classify_binding<const LISTS: bool, const ROWS: u32>(
             .ok_or("regions.style-binding.computed");
     }
     let unit = styles.map(|(unit, _)| unit);
+    let accepts = |unit: &crate::StyleUnit, paint| match prepared {
+        Some(prepared) => prepared.check(unit, p, b, paint),
+        None => unit.prepare(p, b, paint, None).is_some(),
+    };
     match crate::rule_of(b, columns) {
         Some(Lower::Metadata) => Ok(None),
         Some(Lower::ControlType) => {
@@ -117,8 +122,8 @@ fn classify_binding<const LISTS: bool, const ROWS: u32>(
             if scalar {
                 return Ok(None);
             }
-            unit.and_then(|unit| unit.prepare(p, b, true, None))
-                .map(|_| rule.field(b.written))
+            unit.is_some_and(|unit| accepts(unit, true))
+                .then(|| rule.field(b.written))
                 .ok_or("regions.style-binding.computed")
         }
         Some(rule) => {
@@ -129,15 +134,19 @@ fn classify_binding<const LISTS: bool, const ROWS: u32>(
             };
             if let Field::Style(property, _) = f {
                 if !scalar {
+                    let mut refused = false;
                     let closed = super::code::guarded_values::<ROWS>(p, b, |v| {
-                        crate::baked::region_value(p, b, property, &v, styles)
+                        let read = crate::baked::region_value(p, b, property, &v, styles);
+                        refused |= read.is_none();
+                        read
                     });
                     if closed.is_none()
-                        && (super::code::guarded_values::<ROWS>(p, b, |_| Some(())).is_some()
+                        && (refused
+                            && super::code::guarded_values::<ROWS>(p, b, |_| Some(())).is_some()
                             // Regional line heights read live values through the mounted table.
                             || (property == exact_core::style_ir::StylePropId::LINE_HEIGHT
                                 && unit.and_then(|u| u.baked).is_none())
-                            || unit.and_then(|u| u.prepare(p, b, false, None)).is_none())
+                            || !unit.is_some_and(|unit| accepts(unit, false)))
                     {
                         return Err("regions.style-binding.computed");
                     }
@@ -191,7 +200,7 @@ pub(crate) fn shape<const LISTS: bool, const ROWS: u32>(
         selected_layout_kind::<LISTS, ROWS>,
         move |p, b| {
             checked.borrow_mut().get_or_insert_with(*b, || {
-                classify_binding::<LISTS, ROWS>(p, b, styles, columns)
+                classify_binding::<LISTS, ROWS>(p, b, styles, columns, None)
             })
         },
     )
@@ -201,6 +210,7 @@ pub(super) fn check<const LISTS: bool, const ROWS: u32>(
     p: &Plan,
     styles: Option<&(AdmissionHost, crate::StyleUnit, StyleOf<Value>)>,
     columns: Option<&'static crate::ColumnLink>,
+    prepared: &crate::computed::Prepared,
 ) -> Result<(), &'static str> {
     let uikit = matches!(styles, Some((AdmissionHost::UIKit, ..)));
     let styles = styles.map(|(_, unit, read)| (unit, *read));
@@ -216,7 +226,7 @@ pub(super) fn check<const LISTS: bool, const ROWS: u32>(
                 return Ok(None);
             }
             checked.borrow_mut().get_or_insert_with(*b, || {
-                classify_binding::<LISTS, ROWS>(p, b, styles, columns)
+                classify_binding::<LISTS, ROWS>(p, b, styles, columns, Some(prepared))
             })
         },
     )

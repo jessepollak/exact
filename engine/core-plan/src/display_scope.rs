@@ -458,12 +458,13 @@ impl DisplayScope<'_> {
         let mut ready = 0u8;
         let code = p.code_at(expr);
         let mut check_flow = false;
-        crate::code::Scan::default().walk(&code, |step| {
+        for step in exact_plan::bytecode::steps(&code) {
             if ready & UNAVAILABLE != 0 {
-                return;
+                break;
             }
-            let index = step.args[0] as usize;
-            let owner = match step.op {
+            let (_, op, arg) = step.expect("validated instruction");
+            let index = arg as usize;
+            let owner = match op {
                 Opcode::LoadSlot => {
                     let slot = &p.slots[index];
                     if slot.owner.is_some()
@@ -484,11 +485,11 @@ impl DisplayScope<'_> {
                         COMPONENTS.then_some(&inputs.fills),
                         arm,
                         index,
-                        step.op,
+                        op,
                     ) {
                         ready |= UNAVAILABLE;
                     }
-                    return;
+                    continue;
                 }
                 Opcode::LoadLocal
                 | Opcode::BindLocal
@@ -496,24 +497,24 @@ impl DisplayScope<'_> {
                 | Opcode::Map
                 | Opcode::Filter => {
                     check_flow = true;
-                    return;
+                    continue;
                 }
                 Opcode::Jump | Opcode::JumpIfNone | Opcode::JumpIfFalse => {
                     check_flow |= index == code.len();
-                    return;
+                    continue;
                 }
                 Opcode::LoadParam => {
                     ready |= UNAVAILABLE;
-                    return;
+                    continue;
                 }
-                _ => return,
+                _ => continue,
             };
             if ready & UNAVAILABLE != 0 {
-                return;
+                continue;
             }
             if let Some(owner) = owner {
                 let visible = if COMPONENTS {
-                    let derive = (step.op == Opcode::LoadDerive).then(|| inputs.ready[index]);
+                    let derive = (op == Opcode::LoadDerive).then(|| inputs.ready[index]);
                     (derive.is_some() || !inputs.calls(owner).unframed)
                         && guard_frames::<true>(
                             p,
@@ -531,7 +532,7 @@ impl DisplayScope<'_> {
                     ready |= UNAVAILABLE;
                 }
             }
-        });
+        }
         if ready & UNAVAILABLE == 0 && check_flow && !crate::code::valid_guard_flow(&code) {
             ready |= UNAVAILABLE;
         }

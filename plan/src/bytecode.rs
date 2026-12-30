@@ -43,6 +43,36 @@ pub struct DecodeError {
     pub pc: usize,
 }
 
+/// Operand layouts as one byte per opcode. Decoding is the inner loop of admission, and
+/// matching the slices in [`Opcode::operands`] costs more than reading the operands.
+#[derive(Clone, Copy)]
+enum Layout {
+    Empty,
+    Byte,
+    Half,
+    Word,
+    Number,
+    /// Several operands, read one at a time.
+    Mixed,
+}
+
+const LAYOUTS: [Layout; Opcode::ALL.len()] = {
+    let mut layouts = [Layout::Empty; Opcode::ALL.len()];
+    let mut i = 0;
+    while i < layouts.len() {
+        layouts[i] = match Opcode::ALL[i].operands() {
+            [] => Layout::Empty,
+            [Operand::U8 | Operand::Enum(_)] => Layout::Byte,
+            [Operand::U16] => Layout::Half,
+            [Operand::U32 | Operand::Str | Operand::Idx(_)] => Layout::Word,
+            [Operand::F64] => Layout::Number,
+            _ => Layout::Mixed,
+        };
+        i += 1;
+    }
+    layouts
+};
+
 /// Decode the instruction at `r`.
 #[inline]
 pub fn decode(r: &mut Reader<'_>) -> Result<Instruction, DecodeError> {
@@ -51,21 +81,19 @@ pub fn decode(r: &mut Reader<'_>) -> Result<Instruction, DecodeError> {
     let op = Opcode::from_wire(r.u8().map_err(malformed)?).ok_or(DecodeError { pc })?;
     let mut args = [0; 3];
     let mut number = 0.0;
-    match op.operands() {
-        &[] => {}
-        &[Operand::U8 | Operand::Enum(_)] => args[0] = r.u8().map_err(malformed)? as u64,
-        &[Operand::U16] => args[0] = r.u16().map_err(malformed)? as u64,
-        &[Operand::U32 | Operand::Str | Operand::Idx(_)] => {
-            args[0] = r.u32().map_err(malformed)? as u64;
-        }
-        &[Operand::F64] => number = r.f64().map_err(malformed)?,
-        operands => {
-            for (i, operand) in operands.iter().enumerate() {
+    match LAYOUTS[op as usize] {
+        Layout::Empty => {}
+        Layout::Byte => args[0] = r.u8().map_err(malformed)? as u64,
+        Layout::Half => args[0] = r.u16().map_err(malformed)? as u64,
+        Layout::Word => args[0] = r.u32().map_err(malformed)? as u64,
+        Layout::Number => number = r.f64().map_err(malformed)?,
+        Layout::Mixed => {
+            for (arg, operand) in args.iter_mut().zip(op.operands()) {
                 match operand {
-                    Operand::U8 | Operand::Enum(_) => args[i] = r.u8().map_err(malformed)? as u64,
-                    Operand::U16 => args[i] = r.u16().map_err(malformed)? as u64,
+                    Operand::U8 | Operand::Enum(_) => *arg = r.u8().map_err(malformed)? as u64,
+                    Operand::U16 => *arg = r.u16().map_err(malformed)? as u64,
                     Operand::U32 | Operand::Str | Operand::Idx(_) => {
-                        args[i] = r.u32().map_err(malformed)? as u64
+                        *arg = r.u32().map_err(malformed)? as u64
                     }
                     Operand::F64 => number = r.f64().map_err(malformed)?,
                 }
@@ -77,6 +105,59 @@ pub fn decode(r: &mut Reader<'_>) -> Result<Instruction, DecodeError> {
         op,
         args,
         number,
+    })
+}
+
+/// The offset, opcode and first operand of each instruction, with a number as its bits.
+/// Admission reads whole bodies this way, several times faster than building an
+/// [`Instruction`]. Ends after the first malformed instruction.
+#[inline]
+pub fn steps(code: &[u8]) -> impl Iterator<Item = Result<(usize, Opcode, u64), DecodeError>> + '_ {
+    /// Each opcode's encoded length and the mask of its first operand.
+    const SHAPES: [(u8, u64); Opcode::ALL.len()] = {
+        let mut shapes = [(1, 0); Opcode::ALL.len()];
+        let mut i = 0;
+        while i < shapes.len() {
+            let operands = Opcode::ALL[i].operands();
+            let mut k = 0;
+            while k < operands.len() {
+                let bytes = match operands[k] {
+                    Operand::U8 | Operand::Enum(_) => 1,
+                    Operand::U16 => 2,
+                    Operand::U32 | Operand::Str | Operand::Idx(_) => 4,
+                    Operand::F64 => 8,
+                };
+                shapes[i].0 += bytes;
+                if k == 0 {
+                    shapes[i].1 = u64::MAX >> (64 - 8 * bytes as u32);
+                }
+                k += 1;
+            }
+            i += 1;
+        }
+        shapes
+    };
+    let mut rest = code;
+    core::iter::from_fn(move || {
+        let (&byte, operands) = rest.split_first()?;
+        let pc = code.len() - rest.len();
+        let shape = SHAPES.get(usize::from(byte));
+        let Some(&(size, mask)) = shape.filter(|(size, _)| usize::from(*size) <= rest.len()) else {
+            rest = &[];
+            return Some(Err(DecodeError { pc }));
+        };
+        // Near the end of the body, fewer than eight bytes remain to load.
+        let word = operands.first_chunk().copied().unwrap_or_else(|| {
+            let mut word = [0; 8];
+            word[..operands.len()].copy_from_slice(operands);
+            word
+        });
+        rest = &rest[usize::from(size)..];
+        Some(Ok((
+            pc,
+            Opcode::ALL[usize::from(byte)],
+            u64::from_le_bytes(word) & mask,
+        )))
     })
 }
 

@@ -158,7 +158,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     observeLaunchForeground(screen)
   }
   func sceneDidDisconnect(_ scene: UIScene) {
-    (window?.rootViewController as? ScreenController)?.sessions.forEach { $0.dispose() }
+    guard let screen = window?.rootViewController as? ScreenController else { return }
+    cancelSharedExactApp(for: screen)
+    screen.sessions.forEach { $0.dispose() }
   }
   func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
     guard let url = contexts.first?.url,
@@ -260,7 +262,7 @@ class ScreenController: WindowScreen {
       super.viewDidAppear(animated)
       guard !appearedForAcceptance else { return }
       appearedForAcceptance = true
-      runAcceptanceAfterAppear()
+      if !sessions.isEmpty { runAcceptanceAfterAppear() }
     }
   #endif
   private var count = 1
@@ -299,6 +301,7 @@ class ScreenController: WindowScreen {
           sessions.enumerated().map { idx, s in s.resize(slot(idx, of: area)) }.contains(true))
       #endif
     }
+    guard sharedExactAppIsReady(for: self) else { return }
     count = CommandLine.arguments.contains("--two") ? 2 : 1
     let appDelegate = UIApplication.shared.delegate as? AppDelegate
     let sharedApp = appDelegate?.sharedExactApp()
@@ -335,6 +338,7 @@ class ScreenController: WindowScreen {
     #endif
     #if ACCEPTANCE
       attachScreenAcceptanceSuites(in: area)
+      if appearedForAcceptance { runAcceptanceAfterAppear() }
     #endif
     handled(location)
     #if NOTES && DEVELOPMENT && !RESIDENT
@@ -404,6 +408,12 @@ class ScreenController: WindowScreen {
     return CGRect(x: area.minX, y: area.minY + h * CGFloat(index), width: area.width, height: h)
   }
   func open(_ location: String) {
+    // A window still waiting for its app opens the latest location when it mounts.
+    guard !sessions.isEmpty else {
+      restorationActivity = nil
+      self.location = location
+      return
+    }
     sessions.forEach { $0.open(location) }
     handled(location)
   }
@@ -679,6 +689,8 @@ class ScreenController: WindowScreen {
 @inline(__always)
 private func appSceneDelegate<T: UIResponder>(_ ordinary: T.Type) -> AnyClass { ordinary }
 private func prepareSharedExactApp(_: some UIResponder) {}
+@inline(__always) private func sharedExactAppIsReady(for _: some UIViewController) -> Bool { true }
+@inline(__always) private func cancelSharedExactApp(for _: some UIViewController) {}
 private func ensureSharedExactApp(_: some UIResponder, _ slot: inout UnsafeMutableRawPointer?)
   -> UnsafeMutableRawPointer?
 { nil }

@@ -106,21 +106,50 @@ pub mod generated {
 
     // Reused across a validation pass. Each bit marks an instruction
     // end in the current body, including a jump to its end.
+    #[derive(Default)]
     struct JumpChecks {
         boundaries: Vec<u64>,
         jumps: Vec<(usize, u32)>,
         bodies: Vec<(usize, usize)>,
-        validated: [u64; 512],
+        /// Open-addressed ranges the pass has met, at most half full. Zero is vacant.
+        met: Vec<u64>,
+        count: usize,
     }
 
-    impl Default for JumpChecks {
-        fn default() -> Self {
-            Self {
-                boundaries: Vec::new(),
-                jumps: Vec::new(),
-                bodies: Vec::new(),
-                validated: [0; 512],
+    impl JumpChecks {
+        /// Whether the pass still has to check this body. One that fails ends the pass, so
+        /// a range met before is valid.
+        #[inline]
+        fn first(&mut self, c: Code) -> bool {
+            let key = (u64::from(c.offset) << 32) | u64::from(c.len);
+            if key == 0 {
+                return true;
             }
+            if self.count * 2 >= self.met.len() {
+                let slots = (self.met.len() * 2).max(64);
+                for key in core::mem::replace(&mut self.met, vec![0; slots]) {
+                    if key != 0 {
+                        Self::insert(&mut self.met, key);
+                    }
+                }
+            }
+            let first = Self::insert(&mut self.met, key);
+            self.count += usize::from(first);
+            first
+        }
+
+        #[inline]
+        fn insert(met: &mut [u64], key: u64) -> bool {
+            let mask = met.len() - 1;
+            let mut slot = (key.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32) as usize & mask;
+            while met[slot] != 0 {
+                if met[slot] == key {
+                    return false;
+                }
+                slot = (slot + 1) & mask;
+            }
+            met[slot] = key;
+            true
         }
     }
 }

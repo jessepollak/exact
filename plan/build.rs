@@ -751,21 +751,10 @@ fn main() {
         w,
         "    pub fn from_wire(v: u8) -> Option<Self> {{ Self::ALL.get(v as usize).copied() }}"
     );
-    let pages = schema
-        .opcodes
-        .iter()
-        .filter(|op| op.format_extension.as_deref() == Some("resource_pages"))
-        .map(|op| format!("Opcode::{}", op.name))
-        .collect::<Vec<_>>()
-        .join(" | ");
-    let _ = writeln!(
-        w,
-        "    fn requires_pages(self) -> bool {{ matches!(self, {pages}) }}"
-    );
     let _ = writeln!(w, "    /// The operand layout.");
     let _ = writeln!(
         w,
-        "    #[inline] pub fn operands(self) -> &'static [Operand] {{ const LAYOUTS: &[&[Operand]] = &["
+        "    #[inline] pub const fn operands(self) -> &'static [Operand] {{ const LAYOUTS: &[&[Operand]] = &["
     );
     for op in &schema.opcodes {
         let ops: Vec<String> = op
@@ -1001,8 +990,7 @@ fn main() {
     codec::write_encode_and_structure(&mut w, &schema);
     codec::write_decode_and_validate(&mut w, &schema);
 
-    let table_names: Vec<&str> = schema.tables.iter().map(|t| t.name.as_str()).collect();
-    check_code::write_check_code(&mut w, &all_enums, &table_names);
+    check_code::write_check_code(&mut w, &all_enums, &schema.opcodes);
     let _ = writeln!(w, "}}");
     let body = if url { "$($item)*" } else { "" };
     writeln!(

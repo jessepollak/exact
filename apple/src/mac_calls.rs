@@ -170,6 +170,7 @@ struct Worker {
     #[cfg(feature = "data-actor")]
     scope: actor::Scope,
     waiting: usize,
+    replied: bool,
     #[cfg(all(feature = "app-modules", feature = "ibex-carrier"))]
     nested: mpsc::Receiver<modules::Dispatch>,
 }
@@ -282,6 +283,7 @@ impl Worker {
             #[cfg(all(feature = "ibex-carrier", any(exact_app_http, test)))]
             http: Default::default(),
             waiting: 0,
+            replied: false,
             #[cfg(feature = "data-actor")]
             issued: actor::Issued::new(source),
             #[cfg(feature = "data-actor")]
@@ -319,7 +321,9 @@ impl Worker {
         #[cfg(all(feature = "ibex-carrier", any(exact_app_http, test)))]
         self.http
             .finish(answers.iter().map(|a| Interim::info(&a.0).ticket));
+        let replied = !answers.is_empty();
         let calls = next(self, answers)?;
+        self.replied |= replied;
         #[cfg(all(feature = "ibex-carrier", any(exact_app_http, test)))]
         for call in &calls {
             let ticket = Interim::info(&call.capability).ticket;
@@ -600,6 +604,17 @@ pub unsafe extern "C" fn exact_mac_calls_idle(raw: *mut c_void) -> bool {
     raw.cast::<Worker>()
         .as_ref()
         .is_some_and(|worker| worker.waiting == 0)
+}
+
+/// Whether a call's reply has reached the engine. A wake that only forwards a module's
+/// import delivers none.
+/// # Safety
+/// Only the owning window may inspect the live worker on the main thread.
+#[no_mangle]
+pub unsafe extern "C" fn exact_mac_calls_replied(raw: *mut c_void) -> bool {
+    raw.cast::<Worker>()
+        .as_ref()
+        .is_some_and(|worker| worker.replied)
 }
 
 /// An acknowledged discard is never queued behind a save already publishing.

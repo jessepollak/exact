@@ -47,11 +47,11 @@ impl Keys {
             s => self.string(range, s.as_str()?),
         }
     }
-    pub(super) fn add<const ROWS: u32>(
+    pub(super) fn add(
         &mut self,
         p: &Plan,
         b: &exact_plan::BindingsRow,
-        parse: StyleLink,
+        forms: &[(Value, Declaration)],
         index_literals: bool,
         ops_start: u32,
     ) -> Option<(Choices, Vec<Op>)> {
@@ -60,8 +60,7 @@ impl Keys {
         let str_start = self.strings.len();
         let mut words: Vec<(&str, u32)> = Vec::new();
         let mut declarations = Vec::new();
-        let forms = crate::guarded_forms::<ROWS>(p, b, parse)?;
-        for (v, d) in &forms {
+        for (v, d) in forms {
             let i = declarations
                 .iter()
                 .position(|op| op == d)
