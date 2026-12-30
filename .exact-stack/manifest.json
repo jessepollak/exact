@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "upstreamRepo": "expo/exact",
+  "base": "2a58d9b16ddb7401a9b3dd7e44c14186518c626e",
+  "stackRef": "roots/main-2a58d9b16d",
+  "patches": [
+    {
+      "id": "ios-still-tabs-and-riding-composer",
+      "title": "Keep iOS tabs still while the keyboard moves",
+      "issue": 16471,
+      "commits": [
+        "cad5cc2657421d0afd6bfe24537f0b18f266480a"
+      ],
+      "verify": null,
+      "note": "Includes tabs mounted in a view that fills the session."
+    },
+    {
+      "id": "ios-growing-caret",
+      "title": "Keep the caret visible in a growing text area at its height cap",
+      "issue": 16462,
+      "commits": [
+        "7007686be858b8d74ed0acdf6f37ddeb5ec585a5"
+      ],
+      "verify": null,
+      "note": "Reveals the caret after layout settles."
+    }
+  ]
+}
