@@ -75,7 +75,9 @@ import UIKit
       let ink = firstInk(area)
       host.controlFace(UInt32(area.tag))
       if ink == nil || firstInk(area) !== ink { failures.append("repainted unchanged spans") }
+      checkRecords(host, area)
       area.becomeFirstResponder()
+      checkStale(host, area)
       area.selectedRange = NSRange(location: 7, length: 0)
       area.insertText("7")
     case 1:
@@ -160,6 +162,50 @@ import UIKit
     stage += 1
     attempts = 0
     later()
+  }
+
+  private func wire(_ host: SessionView, _ area: UITextView) -> String {
+    stringBytes {
+      exact_snapshot_side_text(
+        host.snapshot!.raw, SceneTable.fielddecorations.rawValue, UInt64(area.tag), $0)
+    }
+  }
+
+  private func check(_ holds: Bool, _ claim: String) {
+    if !holds { failures.append(claim) }
+  }
+
+  /// The editor holds a same-length mention while the scene still paints the old one.
+  private func checkStale(_ host: SessionView, _ area: UITextView) {
+    let old = wire(host, area)
+    let name = NSRange(location: 4, length: 3)
+    area.selectedRange = name
+    area.insertText("lee")
+    check(area.text == "hi @lee" && wire(host, area) == old, "the scene was not stale")
+    checkPaint(area, 0..<0)
+    area.selectedRange = name
+    area.insertText("sam")
+    check(wire(host, area) == old, "the scene moved")
+    checkPaint(area, 3..<7)
+  }
+
+  private func checkRecords(_ host: SessionView, _ area: UITextView) {
+    let wire = wire(host, area)
+    // The published record, then its span bytes over texts they do not fit.
+    let bytes = String(wire.prefix { $0 != "\n" })
+    check(FieldPaint(wire) != nil && FieldPaint("") != nil, "refused a published record")
+    for bad in [
+      bytes, String(wire.dropFirst(4)), "\n", bytes + "\nhi", bytes + "\nhi🌊sam7 and",
+      bytes + "\nhi @sa🌊",
+    ] {
+      check(FieldPaint(bad) == nil, "accepted \(bad)")
+    }
+    for (start, end, holds) in [(1, 2, false), (0, 1, false), (0, 2, true), (2, 3, true)] {
+      var span = ExactSceneFieldSpan()
+      (span.start, span.end) = (UInt32(start), UInt32(end))
+      let bytes = Data(bytes: &span, count: MemoryLayout.size(ofValue: span)).base64EncodedString()
+      check((FieldPaint(bytes + "\n😀x") != nil) == holds, "\(start)..<\(end) over 😀x")
+    }
   }
 
   private func later() {

@@ -27,12 +27,18 @@ pub(crate) fn publish(
         })
         .collect();
     let record = Decorations { value, spans };
-    let resolved = match props.string(StringProperty::Value) {
-        Some(source) => source.with_str(|text| record.resolve(text)),
-        None => record.resolve(""),
+    let current = match props.string(StringProperty::Value) {
+        Some(source) => source.with_str(|text| text == record.value),
+        None => record.value.is_empty(),
     };
     let mut wire = Vec::new();
-    for span in resolved.spans {
+    // Ranges computed for other text can name different characters in this one.
+    let spans = if current {
+        record.resolve(&record.value).spans
+    } else {
+        Vec::new()
+    };
+    for span in spans {
         let Some([flags, light, dark, background, night, radius]) =
             (columns.decoration)(&table, &span.name)
         else {
@@ -53,10 +59,11 @@ pub(crate) fn publish(
         }
         wire.extend(bytes);
     }
-    insert(
-        sides,
-        FieldDecorations::new(node),
-        exact_scene::exgl::encode_base64(&wire),
-    );
+    let mut text = exact_scene::exgl::encode_base64(&wire);
+    if !text.is_empty() {
+        text.push('\n');
+        text.push_str(&record.value);
+    }
+    insert(sides, FieldDecorations::new(node), text);
     Ok(())
 }

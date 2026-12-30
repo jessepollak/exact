@@ -5,7 +5,8 @@ private final class MacAreaPaint: NSView {
   private unowned let area: SceneTextAreaView
   private let chips = FieldChips()
   private var watch: CompositionWatch?
-  private var spans: [ExactSceneFieldSpan] = []
+  private var record = FieldPaint()
+  private var painted = false
   private var wire = ""
   private var dark = false
 
@@ -30,12 +31,19 @@ private final class MacAreaPaint: NSView {
   func apply(_ next: String, dark: Bool, host: SessionView) {
     guard let layout = area.textLayoutManager else { return }
     if next != wire || dark != self.dark {
-      guard let decoded = fieldSpans(next) else {
-        host.presentRefusal("Invalid field decoration spans")
-        return
-      }
-      (wire, spans, self.dark) = (next, decoded, dark)
+      let decoded = FieldPaint(next)
+      (wire, record, self.dark) = (next, decoded ?? FieldPaint(), dark)
+      if decoded == nil { host.presentRefusal("Invalid field decoration spans") }
     }
+    repaint(layout)
+  }
+
+  private var shown: [ExactSceneFieldSpan] {
+    area.hasMarkedText() ? [] : record.spans(over: area.textStorage)
+  }
+
+  private func repaint(_ layout: NSTextLayoutManager) {
+    painted = !shown.isEmpty
     // TextKit moves rendering attributes with edits, even in untouched paragraphs.
     layout.invalidateRenderingAttributes(for: layout.documentRange)
     paint(layout, in: nil)
@@ -44,19 +52,16 @@ private final class MacAreaPaint: NSView {
 
   /// The text was edited, marked or laid out again.
   func changed() {
-    guard !spans.isEmpty, let layout = area.textLayoutManager else { return }
+    guard !record.spans.isEmpty, let layout = area.textLayoutManager else { return }
     if area.hasMarkedText() && watch == nil {
-      layout.invalidateRenderingAttributes(for: layout.documentRange)
       watch = CompositionWatch({ [weak self] in self?.area.hasMarkedText() == true }) {
         [weak self] in
         guard let self else { return }
         self.watch = nil
-        guard let layout = self.area.textLayoutManager else { return }
-        self.paint(layout, in: nil)
-        self.showChips()
+        self.changed()
       }
     }
-    showChips()
+    if painted == shown.isEmpty { repaint(layout) } else { showChips() }
   }
 
   private func colour(_ light: UInt32, _ night: UInt32) -> NSColor {
@@ -64,8 +69,7 @@ private final class MacAreaPaint: NSView {
   }
 
   private func paint(_ layout: NSTextLayoutManager, in fragment: NSTextRange?) {
-    guard !area.hasMarkedText() else { return }
-    layout.paintField(spans, area.textStorage?.length ?? 0, in: fragment, colour)
+    layout.paintField(shown, area.textStorage?.length ?? 0, in: fragment, colour)
   }
 
   private func showChips() {
@@ -73,7 +77,6 @@ private final class MacAreaPaint: NSView {
       let font = area.authoredStyle?.font ?? area.font
     else { return }
     if frame != area.bounds { frame = area.bounds }
-    let shown = area.hasMarkedText() ? [] : spans
     let origin = area.textContainerOrigin
     chips.show(
       shown, in: layout, length: area.textStorage?.length ?? 0, font: font, origin: origin

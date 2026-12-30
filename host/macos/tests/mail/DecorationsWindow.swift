@@ -75,6 +75,41 @@ extension ExactMacAppDelegate {
     }
     painted(3..<7, "mount")
     check(window.makeFirstResponder(area), "focus")
+    let wire = host.snapshot!.sideText(id, .fielddecorations)
+    // The published record, then its span bytes over texts they do not fit.
+    let bytes = String(wire.prefix { $0 != "\n" })
+    check(FieldPaint(wire) != nil && FieldPaint("") != nil, "refused a published record")
+    for bad in [
+      bytes, String(wire.dropFirst(4)), "\n", bytes + "\nhi", bytes + "\nhi🌊sam7 and",
+      bytes + "\nhi @sa🌊",
+    ] {
+      check(FieldPaint(bad) == nil, "accepted \(bad)")
+    }
+    for (start, end, holds) in [(1, 2, false), (0, 1, false), (0, 2, true), (2, 3, true)] {
+      var span = ExactSceneFieldSpan()
+      (span.start, span.end) = (UInt32(start), UInt32(end))
+      let bytes = Data(bytes: &span, count: MemoryLayout.size(ofValue: span)).base64EncodedString()
+      check((FieldPaint(bytes + "\n😀x") != nil) == holds, "\(start)..<\(end) over 😀x")
+    }
+
+    // An unpublished edit leaves the scene painting the old mention over a same-length one.
+    let name = NSRange(location: 4, length: 3)
+    area.writingValue = true
+    area.insertText("lee", replacementRange: name)
+    check(area.string == "hi @lee and more words here", "replaced \(area.string)")
+    check(host.snapshot!.sideText(id, .fielddecorations) == wire, "the scene was not stale")
+    window.layoutIfNeeded()
+    check(chips().isEmpty && inked(0xd520_52ff).isEmpty, "painted another mention")
+    area.insertText("sam", replacementRange: name)
+    check(host.snapshot!.sideText(id, .fielddecorations) == wire, "the scene moved")
+    painted(3..<7, "mention restored")
+    area.writingValue = false
+    area.insertText("lee", replacementRange: name)
+    until("replacement") { host.snapshot?.text(id) == "hi @lee and more words here" }
+    painted(3..<7, "replacement")
+    area.insertText("sam", replacementRange: name)
+    until("restored") { host.snapshot?.text(id) == "hi @sam and more words here" }
+
     area.setSelectedRange(NSRange(location: 7, length: 0))
     area.insertText("7", replacementRange: area.selectedRange())
     until("edit") { host.snapshot?.text(id) == "hi @sam7 and more words here" }

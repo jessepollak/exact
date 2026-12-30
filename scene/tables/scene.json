@@ -4955,7 +4955,7 @@
       "key": ["node"],
       "fields": [
         ["node", "u32"],
-        ["wire", "str", "Base64 little-endian FieldSpan records in paint order (LLP 1114.007)."]
+        ["wire", "str", "Base64 little-endian FieldSpan records in paint order, a newline, then the exact text they index. Empty without spans (LLP 1114.007)."]
       ]
     },
     {
