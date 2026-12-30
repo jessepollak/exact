@@ -40,9 +40,10 @@ extension ExactMacAppDelegate {
     }
     check(window.makeFirstResponder(area), "area focus")
     check(painted(area, 3) && !painted(area, 2), "area range")
-    let chipLayers = area.subviews.lazy.compactMap {
-      $0.layer?.sublayers?.first { $0 is FieldChips }
-    }.first?.sublayers ?? []
+    let chipLayers =
+      area.subviews.lazy.compactMap {
+        $0.layer?.sublayers?.first { $0 is FieldChips }
+      }.first?.sublayers ?? []
     check(chipLayers.count == 2, "area chip count \(chipLayers.count)")
     check(chipLayers.last?.cornerRadius == 6, "chip radius \(chipLayers.last?.cornerRadius ?? -1)")
     let wire = host.snapshot!.sideText(area.nodeId, .fielddecorations)
@@ -65,11 +66,13 @@ extension ExactMacAppDelegate {
     area.writingValue = true
     area.insertText("lee", replacementRange: name)
     check(area.string == "hi @lee", "replaced \(area.string)")
-    check(host.snapshot!.sideText(area.nodeId, .fielddecorations) == wire, "the scene was not stale")
+    check(
+      host.snapshot!.sideText(area.nodeId, .fielddecorations) == wire, "the scene was not stale")
     window.layoutIfNeeded()
-    let staleChips = area.subviews.lazy.compactMap {
-      $0.layer?.sublayers?.first { $0 is FieldChips }
-    }.first?.sublayers ?? []
+    let staleChips =
+      area.subviews.lazy.compactMap {
+        $0.layer?.sublayers?.first { $0 is FieldChips }
+      }.first?.sublayers ?? []
     check(staleChips.isEmpty && !painted(area, 3), "painted another mention")
     area.insertText("sam", replacementRange: name)
     check(host.snapshot!.sideText(area.nodeId, .fielddecorations) == wire, "the scene moved")
@@ -130,6 +133,14 @@ extension ExactMacAppDelegate {
           as? NSColor == ink
       }
       line.isEnabled = true
+    }
+    // Canonically equivalent texts with equal spans are different records.
+    check(window.makeFirstResponder(area), "focus equivalent")
+    for text in ["\u{212B} @sam", "\u{00C5} @sam"] {
+      area.insertText(text, replacementRange: NSRange(location: 0, length: area.string.utf16.count))
+      until("equivalent text") { macSameUTF8(host.snapshot?.text(area.nodeId) ?? "", text) }
+      check(macSameUTF8(area.string, text), "editor text")
+      check(painted(area, 2), "equivalent text")
     }
     if !failures.isEmpty { fatalError(failures.joined(separator: "\n")) }
   }

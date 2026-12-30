@@ -556,7 +556,7 @@ fn decorations_follow_live_edits_and_assignments() -> Result<()> {
 "#
     );
     let result = run_checks("field-decorations", "decorations", &source, &[])?;
-    assert_eq!(result["steps"], 19);
+    assert_eq!(result["steps"], 21);
     Ok(())
 }
 

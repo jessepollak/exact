@@ -28,6 +28,8 @@ import UIKit
     ("\n@ab", 0..<0, 0),
     ("", 0..<0, 0),
     ("@ab", 0..<3, 3),
+    ("\u{212B}bcd @ab", 5..<8, 5),
+    ("\u{00C5}bcd @ab", 5..<8, nil),
   ]
 
   init(_ host: SessionView) {
@@ -47,9 +49,9 @@ import UIKit
     let expected = stages[stage]
     guard let host, host.acknowledgement == nil,
       let area = host.views.values.compactMap({ $0 as? DecoratedTextArea }).first(where: {
-        $0.text == expected.text
+        same($0.text ?? "", expected.text)
       }),
-      host.fieldValues[UInt32(area.tag)] == expected.text,
+      same(host.fieldValues[UInt32(area.tag)] ?? "", expected.text),
       host.dirtyFields[UInt32(area.tag)] == nil
     else {
       if attempts == 80 {
@@ -145,6 +147,12 @@ import UIKit
       area.deleteBackward()
     case 17:
       area.insertText("@ab")
+    case 18:
+      area.selectedRange = NSRange(location: 0, length: 0)
+      area.insertText("\u{212B}bcd ")
+    case 19:
+      holdEquivalentText(host, area)
+      return
     default:
       area.insertText(String(repeating: "\nline", count: 30))
       area.layoutIfNeeded()
@@ -203,6 +211,38 @@ import UIKit
     area.insertText("sam")
     check(wire(host, area) == old, "the scene moved")
     checkPaint(area, 3..<7)
+  }
+
+  private func same(_ a: String, _ b: String) -> Bool { a.utf8.elementsEqual(b.utf8) }
+
+  /// The scene moves to canonically equivalent text with equal spans while the editor keeps the old.
+  private func holdEquivalentText(_ host: SessionView, _ area: UITextView) {
+    let old = wire(host, area)
+    let (held, sent) = (stages[19].text, stages[20].text)
+    area.selectedRange = NSRange(location: 0, length: 1)
+    area.insertText("\u{00C5}")
+    check(same(area.text, sent) && same(wire(host, area), old), "the scene was not stale")
+    checkPaint(area, 0..<0)
+    area.text = held
+    checkPaint(area, 5..<8)
+    var polls = 0
+    func settle() {
+      polls += 1
+      let now = wire(host, area)
+      if same(now, old) || host.acknowledgement != nil, polls < 80 {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { settle() }
+        return
+      }
+      check(!same(now, old) && now == old, "the scene did not move to equivalent text")
+      check(same(area.text, held), "the editor lost its text")
+      checkPaint(area, 0..<0)
+      area.text = sent
+      checkPaint(area, 5..<8)
+      stage += 1
+      attempts = 0
+      later()
+    }
+    settle()
   }
 
   private func checkRecords(_ host: SessionView, _ area: UITextView) {

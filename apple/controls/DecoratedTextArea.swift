@@ -115,7 +115,9 @@ class DecoratedTextArea: DecoratedTextAreaBase {
       return
     }
     defer { textChanged = false }
-    if wire == appliedWire && (wire.isEmpty || record.matches(textStorage)) {
+    if wire.utf8.elementsEqual(appliedWire.utf8)
+      && (wire.isEmpty || record.matches(textStorage))
+    {
       guard textChanged || (hasFonts && record.spans.isEmpty) else { return }
       updateFonts()
       guard !record.spans.isEmpty else { return }
