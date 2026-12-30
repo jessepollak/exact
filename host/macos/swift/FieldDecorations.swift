@@ -24,16 +24,17 @@ import AppKit
   let id = field.nodeId
   guard let host = owner ?? field.host, let scene = host.snapshot else { return }
   let wire = scene.sideText(id, .fielddecorations)
-  guard let spans = fieldSpans(wire) else {
+  guard let record = FieldPaint(wire) else {
     host.presentRefusal("Invalid field decoration spans")
     return
   }
-  if let editor, !spans.isEmpty || hadFonts, editor.hasMarkedText() {
+  if let editor, !record.spans.isEmpty || hadFonts, editor.hasMarkedText() {
     // The validator is gone, but the storage still needs its fonts restored after composition.
     if hadFonts, let layout = editor.textLayoutManager {
       let key = unsafeBitCast(MacFieldPaint.self, to: UnsafeRawPointer.self)
       objc_setAssociatedObject(
-        layout, key, MacFieldPaint(true) { _ in }, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        layout, key, MacFieldPaint(true, FieldPaint(), false, { _, _ in }, { _ in }),
+        .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
     FieldPaintCompletion.watch(
       editor, marked: { $0.hasMarkedText() },
@@ -49,13 +50,14 @@ import AppKit
   func colour(_ day: UInt32, _ night: UInt32) -> NSColor { packedNSColor(dark ? night : day) }
   if let editor, let layout = editor.textLayoutManager {
     let key = unsafeBitCast(MacFieldPaint.self, to: UnsafeRawPointer.self)
-    let hasFonts = spans.contains { $0.flags >= 256 }
+    let shown = record.spans(over: editor.textStorage)
+    let hasFonts = shown.contains { $0.flags >= 256 }
     if hasFonts || hadFonts, let area = editor as? SceneTextAreaView,
       let base = area.authoredStyle?.font, let storage = area.textStorage
     {
       let row: ExactSceneTextStyle? = scene.row(id, .textstyle)
       let style = row.map(snapshotTextStyleExtra)
-      applyFieldFonts(storage, base, spans) { requested, italic in
+      applyFieldFonts(storage, base, shown) { requested, italic in
         let weight = requested == 0 ? row?.weight ?? 0 : requested
         let slant = italic ?? style?.slant ?? 0
         let family = style?.family ?? 0
@@ -66,30 +68,38 @@ import AppKit
       }
       if area.typingAttributes[.font] as? NSFont != base { area.typingAttributes[.font] = base }
     }
-    guard !spans.isEmpty else { return }
+    guard !record.spans.isEmpty else { return }
     let validate = layout.renderingAttributesValidator
-    let paint = MacFieldPaint(hasFonts) { $0.renderingAttributesValidator = validate }
-    objc_setAssociatedObject(layout, key, paint, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-    layout.renderingAttributesValidator = { [weak editor] manager, fragment in
-      validate?(manager, fragment)
+    let draw: @MainActor (NSTextLayoutManager, NSTextRange?) -> Void = {
+      [weak editor] manager, fragment in
       guard let editor, !editor.hasMarkedText() else { return }
-      manager.paintField(spans, editor.string.utf16.count, fragment.rangeInElement, colour)
+      manager.paintField(
+        record.spans(over: editor.textStorage), editor.string.utf16.count, fragment, colour)
     }
-    layout.paintField(spans, editor.string.utf16.count, nil, colour)
+    let paint = MacFieldPaint(hasFonts, record, !shown.isEmpty, draw) {
+      $0.renderingAttributesValidator = validate
+    }
+    objc_setAssociatedObject(layout, key, paint, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    layout.renderingAttributesValidator = { manager, fragment in
+      validate?(manager, fragment)
+      draw(manager, fragment.rangeInElement)
+    }
+    draw(layout, nil)
     if let area = editor as? SceneTextAreaView {
-      if spans.drawsChips {
+      if record.spans.drawsChips {
         let view = macAreaChips(area) ?? MacAreaChips(area)
-        view.spans = spans
+        view.record = record
         view.dark = dark
         view.refresh(area)
       } else if let view = macAreaChips(area) {
-        view.spans = []
+        view.record = FieldPaint()
         view.refresh(area)
       }
     }
   } else if let editor, editor.isFieldEditor, let layout = editor.layoutManager {
     let whole = NSRange(location: 0, length: editor.string.utf16.count)
     let marker = NSAttributedString.Key("ExactFieldPaint")
+    let spans = record.spans(over: editor.textStorage)
     guard !spans.isEmpty,
       macSameUTF8(editor.string, scene.text(id))
     else { return }
@@ -102,6 +112,7 @@ import AppKit
   } else if let line = field as? NSTextField {
     let current = line.attributedStringValue
     let marker = NSAttributedString.Key("ExactFieldPaint")
+    let spans = record.matches(line.stringValue) ? record.spans : []
     guard current.length > 0,
       !spans.isEmpty || current.attribute(marker, at: 0, effectiveRange: nil) != nil
     else { return }
@@ -120,7 +131,7 @@ import AppKit
 @MainActor private func clearMacFieldPaint(_ editor: NSTextView) -> Bool {
   FieldPaintCompletion.cancel(editor)
   if let area = editor as? SceneTextAreaView, let view = macAreaChips(area) {
-    view.spans = []
+    view.record = FieldPaint()
     view.refresh(area)
   }
   if let layout = editor.textLayoutManager {
@@ -155,9 +166,19 @@ import AppKit
 
 private final class MacFieldPaint {
   let hasFonts: Bool
+  let record: FieldPaint
+  var painted: Bool
+  let draw: @MainActor (NSTextLayoutManager, NSTextRange?) -> Void
   let restore: (NSTextLayoutManager) -> Void
-  init(_ hasFonts: Bool, _ restore: @escaping (NSTextLayoutManager) -> Void) {
+  init(
+    _ hasFonts: Bool, _ record: FieldPaint, _ painted: Bool,
+    _ draw: @escaping @MainActor (NSTextLayoutManager, NSTextRange?) -> Void,
+    _ restore: @escaping (NSTextLayoutManager) -> Void
+  ) {
     self.hasFonts = hasFonts
+    self.record = record
+    self.painted = painted
+    self.draw = draw
     self.restore = restore
   }
 }
@@ -165,7 +186,7 @@ private final class MacFieldPaint {
 /// Rounded backgrounds drawn behind a decorated text area's text.
 private final class MacAreaChips: NSView {
   let chips = FieldChips()
-  var spans: [ExactSceneFieldSpan] = []
+  var record = FieldPaint()
   var dark = false
 
   init(_ area: SceneTextAreaView) {
@@ -185,7 +206,7 @@ private final class MacAreaChips: NSView {
       let font = area.authoredStyle?.font ?? area.font
     else { return }
     if frame != area.bounds { frame = area.bounds }
-    let shown = area.hasMarkedText() ? [] : spans
+    let shown = area.hasMarkedText() ? [] : record.spans(over: area.textStorage)
     chips.show(
       shown, in: layout, length: area.textStorage?.length ?? 0, font: font,
       origin: area.textContainerOrigin
@@ -197,4 +218,17 @@ private final class MacAreaChips: NSView {
   area.subviews.lazy.compactMap { $0 as? MacAreaChips }.first
 }
 
-@MainActor func macAreaChanged(_ area: SceneTextAreaView) { macAreaChips(area)?.refresh(area) }
+@MainActor func macAreaChanged(_ area: SceneTextAreaView) {
+  if let layout = area.textLayoutManager {
+    let key = unsafeBitCast(MacFieldPaint.self, to: UnsafeRawPointer.self)
+    if let paint = objc_getAssociatedObject(layout, key) as? MacFieldPaint {
+      let active = !area.hasMarkedText() && !paint.record.spans(over: area.textStorage).isEmpty
+      if paint.painted != active {
+        paint.painted = active
+        layout.invalidateRenderingAttributes(for: layout.documentRange)
+        if active { paint.draw(layout, nil) }
+      }
+    }
+  }
+  macAreaChips(area)?.refresh(area)
+}

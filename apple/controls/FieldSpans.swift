@@ -6,14 +6,46 @@
   typealias FieldFace = NSFont
 #endif
 
-func fieldSpans(_ wire: String) -> [ExactSceneFieldSpan]? {
-  let width = MemoryLayout<ExactSceneFieldSpan>.stride
-  guard let data = Data(base64Encoded: wire), data.count.isMultiple(of: width) else { return nil }
-  return data.withUnsafeBytes { bytes in
-    stride(from: 0, to: bytes.count, by: width).map {
-      bytes.loadUnaligned(fromByteOffset: $0, as: ExactSceneFieldSpan.self)
+/// Spans and the exact text whose UTF-16 offsets they hold.
+struct FieldPaint {
+  private(set) var spans: [ExactSceneFieldSpan] = []
+  private var text = ""
+
+  init() {}
+
+  /// Reads `FieldDecorations.wire`. One bad span refuses the record.
+  init?(_ wire: String) {
+    guard !wire.isEmpty else { return }
+    let width = MemoryLayout<ExactSceneFieldSpan>.stride
+    guard let end = wire.utf8.firstIndex(of: 10),
+      let data = Data(base64Encoded: String(wire[..<end])), !data.isEmpty,
+      data.count.isMultiple(of: width)
+    else { return nil }
+    text = String(wire[wire.utf8.index(after: end)...])
+    spans = data.withUnsafeBytes { bytes in
+      stride(from: 0, to: bytes.count, by: width).map {
+        bytes.loadUnaligned(fromByteOffset: $0, as: ExactSceneFieldSpan.self)
+      }
+    }
+    let units = text as NSString
+    func splitsPair(_ at: Int) -> Bool {
+      at > 0 && at < units.length && UTF16.isLeadSurrogate(units.character(at: at - 1))
+        && UTF16.isTrailSurrogate(units.character(at: at))
+    }
+    for span in spans {
+      let (start, end) = (Int(span.start), Int(span.end))
+      guard start < end, end <= units.length, !splitsPair(start), !splitsPair(end) else {
+        return nil
+      }
     }
   }
+
+  /// Swift's `==` also accepts canonically equivalent text, whose offsets can differ.
+  func matches(_ live: NSTextStorage?) -> Bool { live?.mutableString.isEqual(to: text) == true }
+  func matches(_ live: String) -> Bool { (live as NSString).isEqual(to: text) }
+
+  /// Nothing while the editor holds other text than the spans were computed for.
+  func spans(over live: NSTextStorage?) -> [ExactSceneFieldSpan] { matches(live) ? spans : [] }
 }
 
 extension [ExactSceneFieldSpan] {

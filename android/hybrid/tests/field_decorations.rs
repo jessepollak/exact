@@ -77,19 +77,19 @@ fn paint_follows_the_text_the_scheme_and_the_field() {
 
     let first = next(&mut session);
     // The bytes of a `FieldSpan`: its range, the bit for `color`, and that colour in each scheme.
-    let words = |end: u32| {
+    let words = |end: u32, text: &str| {
         let words = [3, end, 1, 0xd520_52ff, 0xff85_adff, 0, 0, 0].map(u32::to_le_bytes);
-        exact_scene::exgl::encode_base64(words.as_flattened())
+        exact_scene::exgl::encode_base64(words.as_flattened()) + "\n" + text
     };
-    assert_eq!(paint(&first), (false, words(7)));
+    assert_eq!(paint(&first), (false, words(7, "hi @sam")));
 
     let (note, generation) = find(&first, "note");
     assert!(session.text(first.revision, note, generation, "hi @samu".into(), 16));
     let typed = next(&mut session);
-    assert_eq!(paint(&typed), (false, words(8)));
+    assert_eq!(paint(&typed), (false, words(8, "hi @samu")));
 
     assert!(session.set_dark(true));
-    assert_eq!(paint(&next(&mut session)), (true, words(8)));
+    assert_eq!(paint(&next(&mut session)), (true, words(8, "hi @samu")));
 
     let (hide, generation) = find(&typed, "hide");
     let mut fields = vec![find(&typed, "title").0, note];

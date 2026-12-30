@@ -31,16 +31,23 @@ pub(crate) fn publish(
         })
         .collect();
     let record = Decorations { value, spans };
-    let resolved = if let Some((source, transform)) = before_transform {
-        let mut resolved = record.resolve(&source);
-        map_case(&source, displayed, transform, &mut resolved.spans);
-        resolved
+    // Ranges computed for other text can name different characters in this one.
+    let spans = if let Some((source, transform)) = before_transform {
+        if source == record.value {
+            let mut spans = record.resolve(&source).spans;
+            map_case(&source, displayed, transform, &mut spans);
+            spans
+        } else {
+            Vec::new()
+        }
+    } else if displayed == record.value {
+        record.resolve(displayed).spans
     } else {
-        record.resolve(displayed)
+        Vec::new()
     };
     let mut wire = Vec::new();
     let mut paints = BTreeMap::new();
-    for span in resolved.spans {
+    for span in spans {
         let Some([flags, light, dark, background, night, radius]) = *paints
             .entry(span.name)
             .or_insert_with_key(|name| (columns.decoration)(plan, &table, name))
@@ -62,11 +69,12 @@ pub(crate) fn publish(
         }
         wire.extend(bytes);
     }
-    insert(
-        sides,
-        FieldDecorations::new(node),
-        exact_scene::exgl::encode_base64(&wire),
-    );
+    let mut text = exact_scene::exgl::encode_base64(&wire);
+    if !text.is_empty() {
+        text.push('\n');
+        text.push_str(displayed);
+    }
+    insert(sides, FieldDecorations::new(node), text);
     Ok(())
 }
 

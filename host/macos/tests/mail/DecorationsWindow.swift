@@ -45,6 +45,36 @@ extension ExactMacAppDelegate {
     }.first?.sublayers ?? []
     check(chipLayers.count == 2, "area chip count \(chipLayers.count)")
     check(chipLayers.last?.cornerRadius == 6, "chip radius \(chipLayers.last?.cornerRadius ?? -1)")
+    let wire = host.snapshot!.sideText(area.nodeId, .fielddecorations)
+    let bytes = String(wire.prefix { $0 != "\n" })
+    check(FieldPaint(wire) != nil && FieldPaint("") != nil, "refused a published record")
+    for bad in [
+      bytes, String(wire.dropFirst(4)), "\n", bytes + "\nhi", bytes + "\nhi🌊sam",
+      bytes + "\nhi @sa🌊",
+    ] {
+      check(FieldPaint(bad) == nil, "accepted \(bad)")
+    }
+    for (start, end, holds) in [(1, 2, false), (0, 1, false), (0, 2, true), (2, 3, true)] {
+      var span = ExactSceneFieldSpan()
+      (span.start, span.end) = (UInt32(start), UInt32(end))
+      let bytes = Data(bytes: &span, count: MemoryLayout.size(ofValue: span)).base64EncodedString()
+      check((FieldPaint(bytes + "\n😀x") != nil) == holds, "\(start)..<\(end) over 😀x")
+    }
+    // An unpublished edit leaves the scene painting the old mention over a same-length one.
+    let name = NSRange(location: 4, length: 3)
+    area.writingValue = true
+    area.insertText("lee", replacementRange: name)
+    check(area.string == "hi @lee", "replaced \(area.string)")
+    check(host.snapshot!.sideText(area.nodeId, .fielddecorations) == wire, "the scene was not stale")
+    window.layoutIfNeeded()
+    let staleChips = area.subviews.lazy.compactMap {
+      $0.layer?.sublayers?.first { $0 is FieldChips }
+    }.first?.sublayers ?? []
+    check(staleChips.isEmpty && !painted(area, 3), "painted another mention")
+    area.insertText("sam", replacementRange: name)
+    check(host.snapshot!.sideText(area.nodeId, .fielddecorations) == wire, "the scene moved")
+    check(painted(area, 3), "mention restored")
+    area.writingValue = false
     check(
       line.attributedStringValue.attribute(.foregroundColor, at: 3, effectiveRange: nil) as? NSColor
         == ink, "inactive line")

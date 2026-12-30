@@ -10,11 +10,11 @@ struct MacHighlights: Hashable {
   @MainActor init(_ host: SessionView, _ snapshot: Snapshot, _ id: UInt32) {
     let wire = snapshot.sideText(id, .fielddecorations)
     guard !wire.isEmpty else { return }
-    guard let paint = fieldSpans(wire) else {
+    guard let paint = FieldPaint(wire) else {
       host.presentRefusal("Invalid decoration spans")
       return
     }
-    spans = paint
+    spans = paint.spans
   }
 
   // The wire consists of consecutive UInt32 fields, with no padding.
