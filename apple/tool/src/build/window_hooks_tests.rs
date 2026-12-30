@@ -437,6 +437,7 @@ fn routed_haptic_update_selects_one_release_for_every_window() {
 static inline void *exact_app_create(const uint8_t *bytes, size_t count) {
     return count == 1 ? (void *)(uintptr_t)*bytes : NULL;
 }
+static inline void exact_app_admit(void *app) {}
 static inline void exact_app_destroy(void *app) {}
 "#,
     )
@@ -454,7 +455,7 @@ static inline void exact_app_destroy(void *app) {}
         }
         .emit(&mut links);
         let mut hooks = String::new();
-        emit_app_hooks(&mut hooks, true, ibex_carrier);
+        emit_app_hooks(&mut hooks, true, ibex_carrier, false);
         assert!(links.contains(&hooks));
         assert!(!links.contains("DeliveryHost.transfer(from: screen"));
         let prepare = links

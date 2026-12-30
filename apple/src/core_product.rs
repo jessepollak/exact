@@ -163,6 +163,18 @@ impl WindowProduct {
         }
     }
 
+    /// Inspect the plan with the links every window uses.
+    pub(super) fn admit(&self) {
+        let input = self.app.plan_input();
+        let links = LINKS.in_column(COLUMN);
+        #[cfg(all(exact_grouped_rows, target_os = "ios"))]
+        let Ok((links, _)) = grouped_links(input.plan(), links) else {
+            return;
+        };
+        let links = Interim::admission_links(HOST_COLUMN, links);
+        let _ = self.admitted(links.uikit_row_inset, || Admission::new(input, links));
+    }
+
     pub(super) fn window(
         &self,
         id: u64,
@@ -183,6 +195,49 @@ impl WindowProduct {
 #[path = "window_admission_tests.rs"]
 mod window_admission_tests;
 
+const HOST_COLUMN: Column = if cfg!(target_os = "ios") {
+    Column::Ios
+} else {
+    COLUMN
+};
+
+/// UIKit's grouped row inset, and the card floor a collection list takes from its margins.
+#[cfg(all(exact_grouped_rows, target_os = "ios"))]
+fn grouped_links(
+    plan: &exact_plan::Plan,
+    links: exact_core_plan::Links,
+) -> Result<(exact_core_plan::Links, Option<f32>), String> {
+    let mut links = links;
+    let mut card_floor = None;
+    if cfg!(all(exact_core_product, not(exact_core_dynamic)))
+        || exact_core_plan::presentation::has_grouped_rows(plan)
+    {
+        unsafe extern "C" {
+            fn exact_uikit_grouped_insets(
+                row: *mut f32,
+                margin: *mut f32,
+                floor: *mut f32,
+            ) -> bool;
+        }
+        // The host resolves the immutable metrics before starting a layout worker.
+        let (mut inset, mut margin, mut floor) = (0., 0., 0.);
+        if unsafe { exact_uikit_grouped_insets(&mut inset, &mut margin, &mut floor) } {
+            card_floor = Some(floor);
+        }
+        let units = |value| {
+            exact_core::layout_seam::point_units(value)
+                .ok()
+                .and_then(|n| u16::try_from(n).ok())
+                .ok_or("invalid UIKit grouped row inset")
+        };
+        links.uikit_row_inset = Some(exact_core_plan::UIKitRowInsets {
+            inner: units(inset)?,
+            outer: units(margin)?,
+        });
+    }
+    Ok((links, card_floor))
+}
+
 fn product(
     plan: PlanInput,
     id: u64,
@@ -194,40 +249,10 @@ fn product(
     let host = HostInputs {
         viewport,
         platform: measure.for_plan(plan.plan()),
-        column: COLUMN,
+        column: HOST_COLUMN,
     };
     #[cfg(all(exact_grouped_rows, target_os = "ios"))]
-    let (links, card_floor) = {
-        let mut links = links;
-        let mut card_floor = None;
-        if cfg!(all(exact_core_product, not(exact_core_dynamic)))
-            || exact_core_plan::presentation::has_grouped_rows(plan.plan())
-        {
-            unsafe extern "C" {
-                fn exact_uikit_grouped_insets(
-                    row: *mut f32,
-                    margin: *mut f32,
-                    floor: *mut f32,
-                ) -> bool;
-            }
-            // The host resolves the immutable metrics before starting a layout worker.
-            let (mut inset, mut margin, mut floor) = (0., 0., 0.);
-            if unsafe { exact_uikit_grouped_insets(&mut inset, &mut margin, &mut floor) } {
-                card_floor = Some(floor);
-            }
-            let units = |value| {
-                exact_core::layout_seam::point_units(value)
-                    .ok()
-                    .and_then(|n| u16::try_from(n).ok())
-                    .ok_or("invalid UIKit grouped row inset")
-            };
-            links.uikit_row_inset = Some(exact_core_plan::UIKitRowInsets {
-                inner: units(inset)?,
-                outer: units(margin)?,
-            });
-        }
-        (links, card_floor)
-    };
+    let (links, card_floor) = grouped_links(plan.plan(), links)?;
     #[cfg(exact_switch_control)]
     let switches = cfg!(all(exact_core_product, not(exact_core_dynamic)))
         || exact_core_plan::needs_switch(plan.plan());

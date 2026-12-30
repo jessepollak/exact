@@ -287,6 +287,13 @@ struct AppHandle {
     plan_bytes: Vec<u8>,
 }
 
+#[cfg(all(not(exact_core_product), any(exact_mac_store, feature = "ibex-carrier")))]
+pub(crate) unsafe fn worker_plan(raw: *mut c_void) -> Option<crate::mac_calls::WorkerPlan> {
+    let app = raw.cast::<AppHandle>().as_ref()?;
+    let plan = crate::BootBytes::from(app.plan_bytes.as_slice());
+    Some(crate::mac_calls::WorkerPlan::Bytes(plan))
+}
+
 /// # Safety
 /// `bytes` is readable for `len`. Release with `exact_app_destroy`.
 #[no_mangle]
@@ -316,6 +323,22 @@ pub unsafe extern "C" fn exact_app_create(bytes: *const u8, len: usize) -> *mut 
         }))
         .cast()
     }
+}
+
+/// Inspect the plan before the first window opens. That window reuses the result and reports
+/// any refusal.
+///
+/// # Safety
+/// `raw` is a live app handle until this returns, on any thread. UIKit's grouped row metrics
+/// must already have been read on the main thread.
+#[no_mangle]
+pub unsafe extern "C" fn exact_app_admit(raw: *mut c_void) {
+    #[cfg(exact_core_product)]
+    if let Some(app) = raw.cast::<AppHandle>().as_ref() {
+        app.product.admit();
+    }
+    #[cfg(not(exact_core_product))]
+    let _ = raw;
 }
 
 /// # Safety

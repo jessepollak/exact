@@ -13,6 +13,13 @@ pub unsafe fn retain_app(raw: *mut c_void) -> Option<AppHandle> {
     raw.cast::<AppHandle>().as_ref().cloned()
 }
 
+#[cfg(any(exact_mac_store, feature = "ibex-carrier"))]
+pub(crate) unsafe fn worker_plan(raw: *mut c_void) -> Option<crate::mac_calls::WorkerPlan> {
+    let app = raw.cast::<AppHandle>().as_ref()?;
+    let plan = exact_plan::input::IntoPlan::into_plan(app.product.app.plan_input());
+    Some(crate::mac_calls::WorkerPlan::Shared(plan))
+}
+
 // Windows share the app's plan (LLP 1212.000 D1).
 pub(super) fn window(
     handle: &AppHandle,

@@ -1,11 +1,6 @@
 //! Shared input to plan admission. Only a decoder can attest to validation.
 use crate::{Plan, PlanError};
 
-pub(crate) enum Lending {
-    All(&'static [u8]),
-    Pools(&'static [u8]),
-}
-
 impl Plan {
     /// This plan's bytes through the decoder of its own surface's hosts
     /// (LLP 1101.003 D9): how a tool that reads a plan of either surface, a
@@ -62,9 +57,9 @@ impl PlanInput {
         Ok(Self(PlanRef::new(plan), Some(TABLES)))
     }
 
-    /// Validate a permanent mapping, borrowing node rows, strings, bytecode and data.
+    /// Validate a permanent mapping, borrowing node and binding rows, strings, bytecode and data.
     pub fn decode_mapped<const TABLES: u128>(bytes: &'static [u8]) -> Result<Self, PlanError> {
-        let plan = Plan::decode_admitted_mapped::<TABLES>(bytes)?;
+        let plan = Plan::decode_admitted_static::<TABLES>(bytes)?;
         Ok(Self(PlanRef::new(plan), Some(TABLES)))
     }
 

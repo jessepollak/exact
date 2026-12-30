@@ -63,3 +63,33 @@ fn window_workers_share_the_first_refusal() {
     });
     assert_eq!(inspections.into_inner(), 1);
 }
+
+#[test]
+fn a_window_reuses_the_admission_made_before_it_opened() {
+    let product = WindowProduct::new(decode::<INSPECTION_TABLES>(&hello(), false).unwrap());
+    product.admit();
+    let cached = |links: exact_core_plan::Links| {
+        product
+            .admitted(links.uikit_row_inset, || panic!("repeated inspection"))
+            .unwrap()
+    };
+    let early = cached(LINKS.in_column(COLUMN));
+    let host = HostInputs {
+        viewport: crate::DEFAULT_VIEWPORT,
+        platform: Box::new(Plain(Box::new(crate::PlatformMeasure(measure)))),
+        column: HOST_COLUMN,
+    };
+    let links = LINKS.in_column(COLUMN);
+    Interim::product_with(product.app.plan_input(), 1, host, links, |_, links| {
+        // The window asks for the same links the early inspection used.
+        let used = early.selection().1;
+        assert_eq!(used.style_column, links.style_column);
+        assert_eq!(used.routes.is_some(), links.routes.is_some());
+        Ok(cached(links))
+    })
+    .unwrap();
+}
+
+unsafe extern "C" fn measure(_: *const u8, _: usize, _: f32, _: f32, out: *mut Metrics) {
+    *out = Metrics::default();
+}

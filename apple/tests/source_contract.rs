@@ -588,9 +588,13 @@ fn chat_list_recycling_ime_keyboard_and_live_region_guards_hold() {
 #[test]
 fn bundled_plan_requests_safe_mapping() {
     let applier = include_str!("../swift/Applier.swift");
+    let (_, mapping) = applier.split_once("\nlet bundledPlan = ").unwrap();
+    let (body, _) = mapping.split_once("\n}").unwrap();
+    assert!(body.contains("NSData(contentsOf: $0, options: .mappedIfSafe)"));
+    // Rust matches the exported address, so the loader must return that mapping and not a copy.
     let (_, loader) = applier.split_once("func loadBundledPlan()").unwrap();
     let (body, _) = loader.split_once("\n}").unwrap();
-    assert!(body.contains("Data(contentsOf: url, options: .mappedIfSafe)"));
+    assert!(body.contains("Data(referencing: bundledPlan)"));
 }
 
 #[test]
@@ -924,6 +928,8 @@ FALLBACK
 SUPPORT
 struct UIWindowScene {}
 typealias UIScene = UIWindowScene
+func markBoot(_: String) {}
+func prepareSharedExactApp(_: AppDelegate) {}
 func makeWindowScreen(_ scene: UIWindowScene) -> ScreenController { ScreenController() }
 struct Context { let url: URL }
 struct Options { let userActivities: [NSUserActivity]; let urlContexts: [Context]; let row: String? }

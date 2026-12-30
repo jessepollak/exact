@@ -21,6 +21,15 @@ func afterFrameCommit(_ action: @escaping () -> Void) -> CFRunLoopObserver? {
       entryLog.log("\(String(decoding: bytes, as: UTF8.self), privacy: .public)")
     } catch { entryLog.error("event refused: \(String(describing: error), privacy: .public)") }
   }
+  func markBoot(_ mark: String) {
+    logEvent([
+      "event": "exact-boot", "mark": mark, "ms": ProcessInfo.processInfo.systemUptime * 1000,
+    ])
+  }
+  func markFirstFrame() { afterFrameCommit { markBoot("firstFrame") } }
+#else
+  @inline(__always) func markBoot(_: String) {}
+  @inline(__always) func markFirstFrame() {}
 #endif
 // With a scene manifest, UIKit sends URLs only to the scene delegate.
 @main
@@ -74,6 +83,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     let spotlight = spotlightActivity(activities)
     let activity = spotlight == nil ? activities.first : nil
     guard let scene = scene as? UIWindowScene else { return }
+    markBoot("willConnectTo")
+    if let delegate = UIApplication.shared.delegate as? AppDelegate {
+      prepareSharedExactApp(delegate)
+    }
     let controller = makeWindowScreen(scene)
     let url =
       options.urlContexts.first?.url.absoluteString ?? quickActionLocation(controller, options)
@@ -331,6 +344,7 @@ class ScreenController: WindowScreen {
   ) {
     let appDelegate = UIApplication.shared.delegate as? AppDelegate
     let sharedApp = appDelegate?.sharedExactApp()
+    markBoot("appReady")
     for i in indices {
       let session: SessionView
       if let pending = adoptPendingSession(appDelegate, frame(i)) {
@@ -370,6 +384,7 @@ class ScreenController: WindowScreen {
   func openSessions(in area: CGRect) {
     count = CommandLine.arguments.contains("--two") ? 2 : 1
     mountSessions(0..<count, location: location) { slot($0, of: area) }
+    markFirstFrame()
     #if RESIDENT
       if let first = sessions.first, first.session != nil, let path = argument("--host-socket") {
         do { listener = try ResidentListener(first, path) } catch {
@@ -620,6 +635,7 @@ private func ownsScene(_ session: some AnyObject) -> Bool { true }
 
 @inline(__always)
 private func appSceneDelegate<T: UIResponder>(_ ordinary: T.Type) -> AnyClass { ordinary }
+private func prepareSharedExactApp(_: some UIResponder) {}
 private func ensureSharedExactApp(_: some UIResponder, _ slot: inout UnsafeMutableRawPointer?)
   -> UnsafeMutableRawPointer?
 { nil }

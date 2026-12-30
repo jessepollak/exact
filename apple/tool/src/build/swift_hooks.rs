@@ -194,6 +194,15 @@ pub use gesture_hooks::GESTURE_BRIDGE_C_HEADER;
 pub(crate) use gesture_hooks::{bridge_events, is_gesture_commit};
 pub(super) use gesture_hooks::{needs_gesture_cues, plan_uses_gesture_commits};
 
+/// Lets Rust recognize the bundle's own plan mapping and borrow it.
+const BUNDLED_PLAN_EXPORT: &str = r#"
+@_cdecl("exact_mac_bundled_plan")
+public func exactBundledPlan(_ count: UnsafeMutablePointer<Int>) -> UnsafeRawPointer? {
+  count.pointee = bundledPlan?.length ?? 0
+  return bundledPlan?.bytes
+}
+"#;
+
 /// Selects the prebuilt Rust scene catalogue directory name for an Apple build.
 pub fn scene_catalogue(
     vectors: bool,
@@ -883,6 +892,7 @@ impl SwiftHooks {
     }
 
     pub(super) fn emit(&self, out: &mut String) {
+        out.push_str(BUNDLED_PLAN_EXPORT);
         out.reserve(8192);
         self.emit_scroll_links(out);
         if self.scroll

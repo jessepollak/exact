@@ -8,15 +8,15 @@ pub struct BootBytes(Storage);
 enum Storage {
     Bundled(&'static [u8]),
     Heap(Vec<u8>),
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", all(target_os = "ios", not(exact_core_no_std))))]
     Mapped(*mut u8, usize),
 }
 
 // SAFETY: a private anonymous mapping has a single owner and no thread-affine state.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", all(target_os = "ios", not(exact_core_no_std))))]
 unsafe impl Send for Storage {}
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", all(target_os = "ios", not(exact_core_no_std))))]
 impl Drop for Storage {
     fn drop(&mut self) {
         if let Self::Mapped(ptr, len) = *self {
@@ -34,7 +34,7 @@ impl From<&[u8]> for BootBytes {
         if let Some(bundle) = crate::bundled_plan(bytes) {
             return Self(Storage::Bundled(bundle));
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", all(target_os = "ios", not(exact_core_no_std))))]
         if bytes.len() >= 1024 * 1024 {
             let len = bytes.len();
             // SAFETY: a new anonymous mapping cannot overlap the borrowed input.
@@ -65,7 +65,7 @@ impl core::ops::Deref for BootBytes {
         match &self.0 {
             Storage::Bundled(bytes) => bytes,
             Storage::Heap(bytes) => bytes,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", all(target_os = "ios", not(exact_core_no_std))))]
             // SAFETY: From initialized the entire mapping. Only Drop unmaps it.
             Storage::Mapped(ptr, len) => unsafe { core::slice::from_raw_parts(*ptr, *len) },
         }

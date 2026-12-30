@@ -472,9 +472,21 @@ func withTabHints(_ host: SessionView, _ scene: Snapshot, _ update: ((UInt32) ->
             crate::build::APP_DOWNLOAD_STUB,
         );
         out.when(self.app_upload || self.app_download, "func requestFiles() -> ExactAppFiles { ExactAppFiles(home: NSHomeDirectory(), mac: nil) }\n");
+        // Origin and account carriers can run a plan other than the shared app's.
+        let app_plan = self.window_host
+            && self.in_app_abi
+            && (shared_delivery || self.delivery == DeliveryHooks::None);
+        out.when(self.ibex_carrier, if app_plan {
+            "func installIbexCarrier(_ screen: ScreenController, _ view: SessionView) {\n\
+             \x20 let carrier = screen.prepareIbexCarrier() as? IbexCarrierHost\n\
+             \x20 IbexCarrierHost.attach(carrier, to: view)\n\
+             \x20 if let app = (UIApplication.shared.delegate as? AppDelegate)?.sharedExactApp() { carrier?.start(in: app) }\n\
+             }\n"
+        } else {
+            "func installIbexCarrier(_ screen: ScreenController, _ view: SessionView) { IbexCarrierHost.attach(screen.prepareIbexCarrier() as? IbexCarrierHost, to: view) }\n"
+        });
         out.when(self.ibex_carrier,
-            "func installIbexCarrier(_ screen: ScreenController, _ view: SessionView) { IbexCarrierHost.attach(screen.prepareIbexCarrier() as? IbexCarrierHost, to: view) }\n\
-             func closeIbexCarrierHost(_ view: SessionView) { IbexCarrierHost.detach(from: view) }\n",
+            "func closeIbexCarrierHost(_ view: SessionView) { IbexCarrierHost.detach(from: view) }\n",
         );
         out.when(
             self.app_modules,
@@ -492,7 +504,12 @@ func withTabHints(_ host: SessionView, _ scene: Snapshot, _ update: ((UInt32) ->
             out,
         );
         if self.window_host && self.in_app_abi {
-            window_hooks::emit_app_hooks(out, shared_delivery, self.ibex_carrier);
+            window_hooks::emit_app_hooks(
+                out,
+                shared_delivery,
+                self.ibex_carrier,
+                self.appearance && self.grouped_rows,
+            );
         }
         out.push_str("extension ScreenController {\n");
         if self.ibex_carrier {

@@ -1,12 +1,17 @@
 import CoreText
 import UIKit
 
+// Rust borrows these bytes for the life of the process. Only the bundle's own plan may use this.
+let bundledPlan = Bundle.main.url(forResource: "hello", withExtension: "plan").flatMap {
+  try? NSData(contentsOf: $0, options: .mappedIfSafe)
+}
+
 @inline(never)
 func loadBundledPlan() throws -> Data {
-  guard let url = Bundle.main.url(forResource: "hello", withExtension: "plan") else {
+  guard let bundledPlan else {
     throw NSError(domain: "embed a compiled plan; rebuild the bundle", code: 1)
   }
-  return try Data(contentsOf: url, options: .mappedIfSafe)
+  return Data(referencing: bundledPlan)
 }
 func clampBaseline(_ baseline: CGFloat, height: Float) -> Float {
   let b = Float(baseline)

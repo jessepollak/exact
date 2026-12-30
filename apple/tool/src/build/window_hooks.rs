@@ -535,7 +535,7 @@ pub fn emit_activity_hooks(
 }
 
 /// Emit top-level `ExactApp` lifecycle and RAII `WeakSessionBox` callbacks when linked.
-pub(super) fn emit_app_hooks(out: &mut String, delivery: bool, carrier: bool) {
+pub(super) fn emit_app_hooks(out: &mut String, delivery: bool, carrier: bool, grouped: bool) {
     out.push_str(
         "final class WeakSessionBox {\n  weak var view: SessionView?\n  init(_ view: SessionView) { self.view = view }\n}\n",
     );
@@ -567,15 +567,51 @@ private struct WindowRelease {
     } else {
         ("", "")
     };
+    // UIKit resolves these metrics on main. Inspection reads the stored values.
+    let metrics = if grouped {
+        "    var (row, floor): (Float, Float) = (0, 0)\n    _ = exactUIKitGroupedInsets(&row, &floor)\n"
+    } else {
+        ""
+    };
     let _ = writeln!(
         out,
-        r#"@MainActor
+        r#"// Decodes and inspects the plan off main from scene connection until the first layout needs it.
+private final class ExactAppLaunch: @unchecked Sendable {{
+  private let done = DispatchSemaphore(value: 0)
+  private var app: UnsafeMutableRawPointer?
+
+  private init(_ plan: Data) {{
+    let thread = Thread {{ [self] in
+      app = plan.withUnsafeBytes {{ exact_app_create($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }}
+      if let app {{ exact_app_admit(app) }}
+      done.signal()
+    }}
+    // Match the main thread's stack, where the plan is otherwise inspected.
+    thread.stackSize = 8 << 20
+    thread.qualityOfService = .userInteractive
+    thread.start()
+  }}
+
+  func finish() -> UnsafeMutableRawPointer? {{
+    done.wait()
+    defer {{ done.signal() }}
+    return app
+  }}
+
+  @MainActor static func started(for delegate: AppDelegate) -> ExactAppLaunch? {{
+    let key = unsafeBitCast(ExactAppLaunch.self, to: UnsafeRawPointer.self)
+    if let launch = objc_getAssociatedObject(delegate, key) as? ExactAppLaunch {{ return launch }}
+    guard let data = try? {selected}loadBundledPlan() else {{ return nil }}
+{metrics}    let launch = ExactAppLaunch(data)
+    objc_setAssociatedObject(delegate, key, launch, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    return launch
+  }}
+}}
+@MainActor func prepareSharedExactApp(_ delegate: AppDelegate) {{ _ = ExactAppLaunch.started(for: delegate) }}
+@MainActor
 func ensureSharedExactApp(_ delegate: AppDelegate, _ slot: inout UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {{
-  if let existing = slot {{ return existing }}
-  guard let data = try? {selected}loadBundledPlan() else {{ return nil }}
-  let created = data.withUnsafeBytes {{ exact_app_create($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }}
-  slot = created
-  return created
+  if slot == nil {{ slot = ExactAppLaunch.started(for: delegate)?.finish() }}
+  return slot
 }}
 func destroySharedExactApp(_ delegate: AppDelegate, _ slot: inout UnsafeMutableRawPointer?) {{
   if let existing = slot {{ exact_app_destroy(existing) }}
