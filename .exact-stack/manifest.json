@@ -281,6 +281,18 @@
       ],
       "verify": null,
       "note": "Reveals the caret after layout settles; unfiled upstream."
+    },
+    {
+      "id": "ios-cold-boot-fast-path",
+      "title": "Open iOS apps on one shared, mapped plan and deduplicate admission",
+      "issue": 16695,
+      "commits": [
+        "e4db2ca2deb33ceaf0420748f23a0805398a179a",
+        "15da75a7682bf5086c8c5aa8c3e5bda2e03ef969",
+        "3d23ad1ab34768a8681762847181e738b930b50c"
+      ],
+      "verify": null,
+      "note": "Maps hello.plan permanently on iOS, shares Arc<Plan> with the worker, mounts off-main without blocking UIKit, builds exact-plan at opt-level 3 on device, and deduplicates code/binding scans (expo/exact#16695; compiler follow-up #16696)."
     }
   ]
 }
