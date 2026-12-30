@@ -30,7 +30,7 @@ private final class MacAreaPaint: NSView {
 
   func apply(_ next: String, dark: Bool, host: SessionView) {
     guard let layout = area.textLayoutManager else { return }
-    if next != wire || dark != self.dark {
+    if !macSameUTF8(next, wire) || dark != self.dark {
       let decoded = FieldPaint(next)
       (wire, record, self.dark) = (next, decoded ?? FieldPaint(), dark)
       if decoded == nil { host.presentRefusal("Invalid field decoration spans") }

@@ -89,7 +89,9 @@ class DecoratedTextArea: DecoratedTextAreaBase {
       exact_snapshot_side_text(scene.raw, SceneTable.fielddecorations.rawValue, UInt64(id), $0)
     }
     defer { textChanged = false }
-    if wire == appliedWire && (wire.isEmpty || record.matches(textStorage)) {
+    if wire.utf8.elementsEqual(appliedWire.utf8)
+      && (wire.isEmpty || record.matches(textStorage))
+    {
       guard textChanged, !record.spans.isEmpty else { return }
       layout.invalidateRenderingAttributes(for: layout.documentRange)
       paint(layout, in: nil)

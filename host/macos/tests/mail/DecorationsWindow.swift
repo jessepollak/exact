@@ -183,6 +183,14 @@ extension ExactMacAppDelegate {
     check(area.textLayoutManager != nil, "fell back to TextKit 1")
     window.appearance = NSAppearance(named: .aqua)
 
+    // Canonically equivalent texts with equal spans are different records.
+    for text in ["\u{212B} @sam", "\u{00C5} @sam"] {
+      area.insertText(text, replacementRange: NSRange(location: 0, length: area.string.utf16.count))
+      until("equivalent text") { macSameUTF8(host.snapshot!.text(id), text) }
+      check(macSameUTF8(area.string, text), "editor text")
+      painted(2..<6, "equivalent text")
+    }
+
     area.insertText("none", replacementRange: NSRange(location: 0, length: area.string.utf16.count))
     until("removed") { host.snapshot?.text(id) == "none" && chips().isEmpty }
     check(inked(0xd520_52ff).isEmpty, "ink after removal")
