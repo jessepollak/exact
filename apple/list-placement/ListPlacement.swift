@@ -3,6 +3,15 @@ import UIKit
 
 typealias ListPlacementRow = ExactSceneScrollPlacement
 
+/// Scene content includes layers no view owns, and Core Animation animates their position
+/// by default. Rows, range and offset must change in the same frame.
+@MainActor private func withoutActions(_ body: () -> Void) {
+  CATransaction.begin()
+  CATransaction.setDisableActions(true)
+  defer { CATransaction.commit() }
+  body()
+}
+
 /// Keep UIKit's content range and mounted rows stable until the request settles.
 private final class UIKitPlacement: AppliedPlacement {
   var pendingExtent: CGFloat?
@@ -58,15 +67,17 @@ private final class UIKitPlacement: AppliedPlacement {
     translation = -shift
     // UIKit owns deceleration and bounce. Give it the end expressed in
     // gesture coordinates so the translated end has the same rubber band.
-    if gesture {
-      let height = pendingExtent ?? scroll.listSize
-      pendingExtent = height
-      let limit = max(0, height - translation)
-      if scroll.listSize != limit { scroll.listSize = limit }
-    }
-    for layer in layers {
-      shifted.append((layer, layer.position))
-      if listAcross(scroll) { layer.position.x += shift } else { layer.position.y += shift }
+    withoutActions {
+      if gesture {
+        let height = pendingExtent ?? scroll.listSize
+        pendingExtent = height
+        let limit = max(0, height - translation)
+        if scroll.listSize != limit { scroll.listSize = limit }
+      }
+      for layer in layers {
+        shifted.append((layer, layer.position))
+        if listAcross(scroll) { layer.position.x += shift } else { layer.position.y += shift }
+      }
     }
   }
 
@@ -79,7 +90,7 @@ private final class UIKitPlacement: AppliedPlacement {
   func restoreRows() {
     translation = 0
     guard !shifted.isEmpty else { return }
-    for (layer, position) in shifted { layer.position = position }
+    withoutActions { for (layer, position) in shifted { layer.position = position } }
     shifted.removeAll(keepingCapacity: true)
   }
 
@@ -403,8 +414,9 @@ extension SessionView {
       let applying = reports.applying
       reports.applying = true
       defer { reports.applying = applying }
-      state.settle(scroll)
-      if !placed.answer.cancelled {
+      withoutActions {
+        state.settle(scroll)
+        guard !placed.answer.cancelled else { return }
         let end = max(-scroll.listLeading, scroll.listSize - scroll.listPort + scroll.listTrailing)
         let last = listAcross(scroll) && scrollsLeft(self, id) ? -scroll.listLeading : end
         let y = placed.end ? last : min(end, max(-scroll.listLeading, requested))

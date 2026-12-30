@@ -230,3 +230,84 @@ component App:
         assert_eq!(paint.translate, Some([if design { 1. } else { 7. }, 0.]));
     }
 }
+
+/// Appending outer rows while a kept window waits renders the appended rows alone, and
+/// the kept windows still refuse before them.
+#[test]
+fn appended_rows_keep_the_windows_before_them() {
+    use crate::{ActionError, Constraints};
+    use exact_core_eval::ReadSite;
+    use exact_plan::ActionsId;
+    let p = contract::compile(
+        r#"component App
+  state groups = [1, 2]
+  state label = "old"
+  state broken = false
+  action grow
+    groups = [1, 2, 3]
+    label = "new"
+  action prepend
+    groups = [3, 1, 2]
+    label = "new"
+  action fail
+    groups = [1, 2, 4]
+    broken = true
+  view
+    column position="relative"
+      for group in groups key=group
+        column position="relative"
+          list listStyle="none" virtualized=true estimated-item-height=24 height=96 width=120 testId=`port-${group}`
+            for i in range(32) key=(i / ((broken && group == 2) ? 0 : 1))
+              text label testId=`label-${group}-${i}` height=24
+          column testId=`eager-${group}`
+            for j in [5] key=(j / (group == 4 ? 0 : 1))
+              view height=1
+"#,
+    )
+    .unwrap();
+    let drain = |s: &mut crate::Session| {
+        while let Some(revision) = s.take_revision() {
+            s.acknowledge(revision.epoch).unwrap();
+        }
+    };
+    let boot = || {
+        let mut s = crate::boot(&p, 1, Constraints::new(120 * 64, 400 * 64)).unwrap();
+        drain(&mut s);
+        s
+    };
+    let works = [0, 1].map(|action| {
+        let mut s = boot();
+        let kept = s.target("port-1").unwrap();
+        let before = s.core().table_work().read().rows_rendered;
+        s.action(ActionsId(action), &[]).unwrap();
+        let work = s.core().table_work().read().rows_rendered - before;
+        drain(&mut s);
+        assert_eq!(s.target("port-1"), Some(kept));
+        for group in 1..=3 {
+            let row = s.target(&format!("label-{group}-0")).unwrap();
+            assert_eq!(s.reader().get(row).unwrap().text, "new");
+        }
+        work
+    });
+    if cfg!(debug_assertions) {
+        // Prepending also renders the two kept rows.
+        assert_eq!(works[1] - works[0], 2);
+    }
+    let list = (0..p.regions.len())
+        .find(|&i| {
+            (p.regions.get(i).and_then(|r| r.parent))
+                .is_some_and(|parent| crate::lists::enabled(&p, parent))
+        })
+        .unwrap() as u32;
+    let mut s = boot();
+    let epoch = s.reader().epoch();
+    let refused = s.action(ActionsId(2), &[]).unwrap_err();
+    assert!(
+        matches!(refused, ActionError::Trap(Trap::Reader {
+            site: ReadSite::Region(region), ..
+        }) if region == list),
+        "{refused:?}"
+    );
+    assert_eq!(s.reader().epoch(), epoch);
+    assert!(s.take_revision().is_none());
+}
