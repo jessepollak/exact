@@ -974,18 +974,17 @@ impl Rows {
                 }
             }
         }
-        // The last node of the kept rows, when rows are only appended after them.
-        let mut kept_end = None;
+        // Rows are only appended, and the kept rows' windows are not yet visited.
+        let mut appends = false;
         if let Some(hook) = program.hook {
             // A changed order leaves the kept windows' document positions stale: the whole
             // render visits each window in the new order. Appended rows move no window.
             if (patch.order.is_some() || patch.runs.is_some()) && hook.borrow().schedules() {
-                let appends = first.is_empty()
+                appends = first.is_empty()
                     && order_edits.is_empty()
                     && patch.kept.is_empty()
                     && render.iter().all(|(_, index)| *index >= self.kept.len());
-                kept_end = appends.then(|| self.end(turn)).flatten();
-                if kept_end.is_none() {
+                if !appends {
                     return Ok(None);
                 }
             }
@@ -1072,8 +1071,16 @@ impl Rows {
                     return Ok(None);
                 }
             }
-            // The kept rows' windows precede the first appended row, so they refuse first.
-            let before = old.map_or_else(|| kept_end.take(), |k| k.slots.first().copied());
+            let before = if core::mem::take(&mut appends) {
+                // The kept rows' windows precede the first appended row, so they refuse first.
+                // The nested regions turned above can have removed the kept rows' last node.
+                let Some(end) = self.end(turn) else {
+                    return Ok(None);
+                };
+                Some(end)
+            } else {
+                old.and_then(|k| k.slots.first().copied())
+            };
             if let Some((hook, slot)) = program.hook.zip(before) {
                 hook.borrow().before_kept(p, slot, None, scope, turn)?;
             }

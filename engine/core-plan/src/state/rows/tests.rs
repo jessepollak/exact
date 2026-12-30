@@ -311,3 +311,63 @@ fn appended_rows_keep_the_windows_before_them() {
     assert_eq!(s.reader().epoch(), epoch);
     assert!(s.take_revision().is_none());
 }
+
+/// A kept row's nested region can remove the row's last node before the appended rows render.
+#[test]
+fn appended_rows_follow_a_kept_row_that_loses_its_last_node() {
+    use crate::Constraints;
+    use exact_plan::ActionsId;
+    let works = ["text \"head\" height=24", ""].map(|head| {
+        let source = r#"component App
+  state groups = [1, 2]
+  state label = "old"
+  state shown = true
+  action grow
+    groups = [1, 2, 3]
+    label = "new"
+    shown = false
+  view
+    column position="relative"
+      for group in groups key=group
+        column position="relative"
+          list listStyle="none" virtualized=true estimated-item-height=24 height=96 width=120 testId=`port-${group}`
+            for i in range(32) key=i
+              text label testId=`label-${group}-${i}` height=24
+          column position="relative"
+            for j in [1] key=j
+              column
+                HEAD
+                if shown
+                  text "first" testId=`first-${group}` height=24
+                if shown
+                  text "last" testId=`last-${group}` height=24
+"#
+        .replace("HEAD", head);
+        let p = contract::compile(&source).unwrap();
+        let mut s = crate::boot(&p, 1, Constraints::new(120 * 64, 400 * 64)).unwrap();
+        let drain = |s: &mut crate::Session| {
+            while let Some(revision) = s.take_revision() {
+                s.acknowledge(revision.epoch).unwrap();
+            }
+        };
+        drain(&mut s);
+        let kept = s.target("port-2").unwrap();
+        assert!(s.target("last-2").is_some());
+        let before = s.core().table_work().read().rows_rendered;
+        s.action(ActionsId(0), &[]).unwrap();
+        let work = s.core().table_work().read().rows_rendered - before;
+        drain(&mut s);
+        assert_eq!(s.target("port-2"), Some(kept));
+        for group in 1..=3 {
+            let row = s.target(&format!("label-{group}-0")).unwrap();
+            assert_eq!(s.reader().get(row).unwrap().text, "new");
+            assert!(s.target(&format!("first-{group}")).is_none());
+            assert!(s.target(&format!("last-{group}")).is_none());
+        }
+        work
+    });
+    if cfg!(debug_assertions) {
+        // An emptied tail has no last node, so the two kept rows render as well.
+        assert_eq!(works[1] - works[0], 2);
+    }
+}
