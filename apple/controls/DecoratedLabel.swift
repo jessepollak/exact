@@ -8,13 +8,13 @@ import UIKit
     exact_snapshot_side_text(scene.raw, SceneTable.fielddecorations.rawValue, UInt64(id), $0)
   }
   guard !wire.isEmpty else { return nil }
-  guard let spans = fieldSpans(wire) else {
+  guard let paint = FieldPaint(wire) else {
     host.refuse("Invalid decoration spans")
     return nil
   }
   return { source in
     let painted = NSMutableAttributedString(attributedString: source)
-    painted.paintSpans(spans, controlColour)
+    painted.paintSpans(paint.spans, controlColour)
     return painted
   }
 }

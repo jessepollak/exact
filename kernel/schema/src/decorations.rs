@@ -146,6 +146,7 @@ impl Decorations {
     /// that text paints as given; one for other text paints provisionally,
     /// each range adjusted as the DOM adjusts a live `Range` across the one
     /// replacement between the two strings, until the app's next record.
+    /// A span with an endpoint inside a surrogate pair is dropped.
     pub fn resolve(&self, value: &str) -> Resolved {
         let provisional = self.value != value;
         let mut spans = Vec::with_capacity(self.spans.len());
@@ -154,8 +155,13 @@ impl Decorations {
         }
         let edit = provisional.then(|| Edit::between_with_lengths(&self.value, value));
         let source_length = edit.map_or_else(|| utf16_len(value), |(_, old_length, _)| old_length);
+        let splits = surrogate_splits(&self.value);
+        let whole = |at: &u32| splits.binary_search(at).is_err();
         for s in &self.spans {
-            let mut range = s.range.clamped(source_length);
+            let mut range = s
+                .range
+                .clamped(source_length)
+                .filter(|r| whole(&r.start) && whole(&r.end));
             if let Some((edit, _, length)) = edit {
                 range = range.and_then(|r| edit.range(r, length));
             }
@@ -177,6 +183,22 @@ fn shared_prefix(a: &[u8], b: &[u8]) -> usize {
     let equal = blocks.iter().zip(other).take_while(|(a, b)| a == b).count() * 16;
     let rest = a[equal..].iter().zip(&b[equal..]);
     equal + rest.take_while(|(a, b)| a == b).count()
+}
+
+/// The offsets between the two halves of each surrogate pair, in order.
+fn surrogate_splits(value: &str) -> Vec<u32> {
+    let mut splits = Vec::new();
+    if value.is_ascii() {
+        return splits;
+    }
+    let mut at = 0u32;
+    for c in value.chars() {
+        if c.len_utf16() == 2 {
+            splits.push(at.saturating_add(1));
+        }
+        at = at.saturating_add(c.len_utf16() as u32);
+    }
+    splits
 }
 
 fn utf16_len(value: &str) -> u32 {
@@ -290,6 +312,31 @@ mod tests {
                 ],
                 "{current:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_range_that_splits_a_surrogate_pair_is_refused() {
+        let record = |value: &str, start, end| Decorations {
+            value: value.into(),
+            spans: vec![span("mention", start, end)],
+        };
+        for (value, start, end) in [
+            ("😀x", 1, 2),
+            ("😀x", 1, 3),
+            ("😀x", 0, 1),
+            ("a😀", 2, 99),
+            ("é😀😎", 1, 4),
+        ] {
+            let record = record(value, start, end);
+            assert!(record.resolve(value).spans.is_empty(), "{value} {start}");
+            let edited = alloc::format!("{value}!");
+            assert!(record.resolve(&edited).spans.is_empty(), "{edited} {start}");
+        }
+        for (value, start, end) in [("😀x", 0, 2), ("😀x", 2, 3), ("é😀😎", 1, 5), ("éx", 1, 2)]
+        {
+            let kept = record(value, start, end).resolve(value).spans;
+            assert_eq!(kept, [span("mention", start, end)], "{value}");
         }
     }
 

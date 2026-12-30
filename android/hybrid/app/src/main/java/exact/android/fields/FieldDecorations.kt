@@ -48,7 +48,9 @@ internal fun SceneNode.removeDecorations() {
 }
 
 internal fun decorationRanges(wire: String, dark: Boolean): List<DecorationRange> {
-    val words = ByteBuffer.wrap(Base64.getDecoder().decode(wire)).order(ByteOrder.LITTLE_ENDIAN)
+    if (wire.isEmpty()) return emptyList()
+    val encoded = wire.substringBefore('\n')
+    val words = ByteBuffer.wrap(Base64.getDecoder().decode(encoded)).order(ByteOrder.LITTLE_ENDIAN)
     return List(words.remaining() / SPAN_BYTES) {
         val (start, end, flags) = List(3) { words.int }
         // Each colour is a light and a dark 0xRRGGBBAA.

@@ -16,10 +16,11 @@ extension UITextField {
     }
     FieldPaintCompletion.cancel(self)
     guard let text, text.utf8.elementsEqual(scene.text(id).utf8) else { return }
-    guard let spans = fieldSpans(wire) else {
+    guard let record = FieldPaint(wire) else {
       host.refuse("Invalid field decoration spans")
       return
     }
+    let spans = record.matches(text) ? record.spans : []
     let base = defaultTextAttributes
     let painted = NSMutableAttributedString(string: text, attributes: base)
     painted.paintSpans(spans, controlColour)
