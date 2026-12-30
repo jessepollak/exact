@@ -284,23 +284,24 @@ fn settlement_order<const DATA: bool, const SELECT: u32>(
     let mut order = exact_core::demand::bindings::DependencyOrder::new(n + resources);
     let mut dependencies = |i, body| {
         let mut reads_producer = false;
-        Scan::default().walk(&p.code_at(body), |s| {
-            let source = match s.op {
-                Opcode::LoadDerive => s.args[0] as usize,
+        for step in exact_plan::bytecode::steps(&p.code_at(body)) {
+            let (_, op, arg) = step.expect("validated instruction");
+            let source = match op {
+                Opcode::LoadDerive => arg as usize,
                 Opcode::LoadResource
                 | Opcode::CurrentResource
                 | Opcode::FailedResource
                 | Opcode::FailureResource
-                    if DATA && deferred(s.args[0] as usize) =>
+                    if DATA && deferred(arg as usize) =>
                 {
-                    return
+                    continue
                 }
-                op if DATA && exact_core_eval::reads_resource(op) => n + s.args[0] as usize,
-                _ => return,
+                op if DATA && exact_core_eval::reads_resource(op) => n + arg as usize,
+                _ => continue,
             };
             order.reads(i, source);
             reads_producer = true;
-        });
+        }
         reads_producer
     };
     for (i, row) in p.derives.iter().enumerate() {
@@ -385,13 +386,11 @@ mod domain {
     type Step = (u64, Opcode, u64);
 
     pub(super) fn decode(code: &[u8]) -> Option<(Vec<Step>, u64)> {
-        let mut r = exact_plan::bytes::Reader::new(code);
         // Most instructions take at least four bytes with their operands.
         let mut steps = Vec::with_capacity(code.len() / 4 + 1);
-        while !r.is_empty() {
-            let pc = r.position() as u64;
-            let (op, args) = exact_core_eval::instruction(&mut r).ok()?;
-            steps.push((pc, op, args[0]));
+        for step in exact_plan::bytecode::steps(code) {
+            let (pc, op, arg) = step.ok()?;
+            steps.push((pc as u64, op, arg));
         }
         let (ret, op, _) = steps.pop()?;
         (op == Opcode::Return).then_some((steps, ret))

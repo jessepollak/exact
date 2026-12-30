@@ -11,7 +11,7 @@ pub(super) fn count<'a, const DATA: bool, const SELECT: u32>(
     p: &Plan,
     links: Links,
     host: AdmissionHost,
-    scan: &mut code::Scan,
+    _scan: &mut code::Scan,
     (pooled, code_at): (bool, &impl Fn(Code) -> CodeSlice<'a>),
     site: &mut impl FnMut(AdmissionSite, &str),
     record: &mut impl FnMut(&str, usize),
@@ -126,8 +126,19 @@ pub(super) fn count<'a, const DATA: bool, const SELECT: u32>(
         code_counts.bump_pair(body.offset, body.len);
     });
     for (offset, len, count) in code_counts.iter_pairs() {
-        scan.walk(&code_at(Code { offset, len }), |i| {
-            opcodes[i.op as usize] += count;
+        let body = code_at(Code { offset, len });
+        for step in exact_plan::bytecode::steps(&body) {
+            let (pc, op, _) = step.expect("validated instruction");
+            opcodes[op as usize] += count;
+            if !matches!(
+                op,
+                Opcode::Call | Opcode::Command | Opcode::StoreSlot | Opcode::Send
+            ) {
+                continue;
+            }
+            let i = code::Scan::instructions(&body[pc..])
+                .next()
+                .expect("validated instruction");
             if i.op == Opcode::Call {
                 calls[i.args[0] as usize] += count;
             }
@@ -174,7 +185,7 @@ pub(super) fn count<'a, const DATA: bool, const SELECT: u32>(
                 let sources = sources.as_ref();
                 resources::send::<DATA, SELECT>(p, links, sources, &i, count, site, record);
             }
-        });
+        }
     }
     for (op, n) in Opcode::ALL
         .into_iter()

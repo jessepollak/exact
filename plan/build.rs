@@ -947,7 +947,7 @@ fn main() {
     let _ = writeln!(w, "    /// The operand layout.");
     let _ = writeln!(
         w,
-        "    #[inline] pub fn operands(self) -> &'static [Operand] {{ const LAYOUTS: &[&[Operand]] = &["
+        "    #[inline] pub const fn operands(self) -> &'static [Operand] {{ const LAYOUTS: &[&[Operand]] = &["
     );
     let mut layouts = vec![String::new(); wire_count];
     for op in &schema.opcodes {

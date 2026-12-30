@@ -105,6 +105,8 @@ impl TurnHost for Host {
         if op == "@discard" {
             return Ok(String::new());
         }
+        #[cfg(test)]
+        tests::PROVIDER_CALLS.with(|calls| calls.set(calls.get() + 1));
         let (package, options, result) = self
             .allowed
             .get(op)
@@ -185,16 +187,26 @@ fn recycle(engine: &mut IbexEngine, pool: &RefCell<Option<Vm>>) {
 }
 
 impl IbexAppCarrier {
-    /// Evaluate the module as the first local call would, and keep its realm template.
+    /// Keep the realm template the first local call would capture. The module is evaluated
+    /// against the capture's inert host only: a module that calls its host while loading has
+    /// no template, and runs first for the call that loads it.
     /// Configure the engine first: [`IbexAppCarrier::engine_mut`] drops the template.
     pub fn warm_local(&self) -> Result<(), RuntimeFault> {
-        let (mut engine, host) = Invocation::engine(self)?;
-        {
-            let _bound = engine.turn_host.as_ref().unwrap().bind(host);
-            Invocation::prepare(self, &mut engine)?;
+        let (mut engine, _) = Invocation::engine(self)?;
+        if engine.install_policy.is_some() {
+            return Ok(());
         }
-        recycle(&mut engine, self.local_shell.get_or_init(Rc::default));
-        Ok(())
+        engine.check_engine_and_format(&self.bytecode)?;
+        let mut verified = crate::verified_module(&self.bytecode.bytes)?;
+        verified.grants = engine.apply_grant_limit(verified.grants);
+        engine.cached = self.local_cache.take();
+        let captured =
+            engine.ensure_module_cache(crate::ModuleRef::Carrier(&self.bytecode), &verified);
+        self.local_cache.set(engine.cached.take());
+        if let Some(vm) = engine.pooled_vm.take() {
+            *self.local_shell.get_or_init(Rc::default).borrow_mut() = Some(vm);
+        }
+        captured
     }
 
     pub fn start_local_call(&self, source: &str, args: &[u8]) -> LocalCall {
@@ -727,6 +739,11 @@ mod tests {
     use exact_js_ibex_compile::compile_module;
     use exact_plan::{builder::PlanBuilder, TypeKind, TypesId};
 
+    thread_local! {
+        /// Requests this test's thread made of any call's host, kept or dropped.
+        pub(super) static PROVIDER_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
     /// A carrier for `source`, whose `run(id)` is the app call and whose plan declares one
     /// local operation, `local/probe#wait`.
     fn open(source: &str) -> IbexAppCarrier {
@@ -1063,6 +1080,42 @@ mod tests {
         for (id, mut call, request) in pending.into_iter().rev() {
             assert_eq!(answer(&mut call, request, id * 10.), number(id * 12.));
         }
+    }
+
+    /// Warming decides how the module is evaluated without running its host calls, so the
+    /// first call makes the only one.
+    #[test]
+    fn warming_never_calls_a_provider_the_module_calls_while_loading() {
+        let carrier = open(
+            r#"
+            __exact_turn_host("local/probe#wait", "{}");
+            export function run(id: number) { return new Promise(() => {}); }
+            export function __exactLocalPump() { return false; }
+            "#,
+        );
+        PROVIDER_CALLS.set(0);
+        carrier.warm_local().unwrap();
+        carrier.warm_local().unwrap();
+        assert_eq!(kept(&carrier), Some("fresh evaluation"));
+        assert_eq!(PROVIDER_CALLS.get(), 0);
+        let (call, _) = start_pending(&carrier, 1.);
+        assert_eq!(engine_of(&call).fresh_fallbacks(), 1);
+        assert_eq!(PROVIDER_CALLS.get(), 1);
+    }
+
+    /// Warming spares the first call the module's evaluation.
+    #[test]
+    fn the_first_call_after_warming_resets_the_kept_template() {
+        let carrier = open(DETERMINISTIC);
+        carrier.warm_local().unwrap();
+        assert_eq!(kept(&carrier), Some("template"));
+        let (mut call, request) = start_pending(&carrier, 1.);
+        let engine = engine_of(&call);
+        assert_eq!(
+            (engine.template_captures(), engine.template_resets()),
+            (0, 1)
+        );
+        assert_eq!(answer(&mut call, request, 10.), number(13.));
     }
 
     /// A call whose module fails to load returns what the carrier keeps of the module, so the

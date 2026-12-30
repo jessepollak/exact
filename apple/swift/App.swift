@@ -167,6 +167,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     let screen = window?.rootViewController as? ScreenController
     stopLiveDevReloader(screen)
     suspendRestoration(screen)
+    if let screen { cancelSharedExactApp(for: screen) }
     screen?.sessions.forEach { $0.dispose() }
   }
   func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
@@ -301,7 +302,7 @@ class ScreenController: WindowScreen {
       super.viewDidAppear(animated)
       guard !appearedForAcceptance else { return }
       appearedForAcceptance = true
-      runAcceptanceAfterAppear()
+      if !sessions.isEmpty { runAcceptanceAfterAppear() }
     }
   #endif
   private var count = 1
@@ -336,6 +337,7 @@ class ScreenController: WindowScreen {
           sessions.enumerated().map { idx, s in s.resize(slot(idx, of: area)) }.contains(true))
       #endif
     }
+    guard sharedExactAppIsReady(for: self) else { return }
     openSessions(in: area)
   }
 
@@ -401,6 +403,7 @@ class ScreenController: WindowScreen {
     #endif
     #if ACCEPTANCE
       attachScreenAcceptanceSuites(in: area)
+      if appearedForAcceptance { runAcceptanceAfterAppear() }
     #endif
     handled(location)
     startLiveDevReloader(self)
@@ -451,6 +454,12 @@ class ScreenController: WindowScreen {
   }
   func open(_ location: String) {
     if deferIntentURL(self, location) { return }
+    // A window still waiting for its app opens the latest location when it mounts.
+    guard !sessions.isEmpty else {
+      restorationActivity = nil
+      self.location = location
+      return
+    }
     sessions.forEach { $0.open(location) }
     handled(location)
   }
@@ -636,6 +645,8 @@ private func ownsScene(_ session: some AnyObject) -> Bool { true }
 @inline(__always)
 private func appSceneDelegate<T: UIResponder>(_ ordinary: T.Type) -> AnyClass { ordinary }
 private func prepareSharedExactApp(_: some UIResponder) {}
+@inline(__always) private func sharedExactAppIsReady(for _: some UIViewController) -> Bool { true }
+@inline(__always) private func cancelSharedExactApp(for _: some UIViewController) {}
 private func ensureSharedExactApp(_: some UIResponder, _ slot: inout UnsafeMutableRawPointer?)
   -> UnsafeMutableRawPointer?
 { nil }

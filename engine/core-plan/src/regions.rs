@@ -142,8 +142,9 @@ fn classify_binding<const LISTS: bool, const ROWS: u32>(
     b: &exact_plan::BindingsRow,
     styles: Option<RegionStyles<'_>>,
     columns: Option<&'static crate::ColumnLink>,
+    prepared: Option<&crate::computed::Prepared>,
 ) -> Result<Option<Field>, &'static str> {
-    let field = classify_read::<LISTS, ROWS>(p, b, styles, columns);
+    let field = classify_read::<LISTS, ROWS>(p, b, styles, columns, prepared);
     #[cfg(not(exact_core_product))]
     if b.kind == exact_plan::BindingKind::Style && columns.is_some_and(|c| c.authored) {
         return Ok(field.unwrap_or(None));
@@ -157,6 +158,7 @@ fn classify_read<const LISTS: bool, const ROWS: u32>(
     b: &exact_plan::BindingsRow,
     styles: Option<RegionStyles<'_>>,
     columns: Option<&'static crate::ColumnLink>,
+    prepared: Option<&crate::computed::Prepared>,
 ) -> Result<Option<Field>, &'static str> {
     if crate::support::browser_only(b) {
         return Ok(None);
@@ -175,6 +177,10 @@ fn classify_read<const LISTS: bool, const ROWS: u32>(
     }
     let unit = styles.map(|(unit, ..)| unit);
     let column = styles.and_then(|(_, _, column)| column);
+    let accepts = |unit: &crate::StyleUnit, paint| match prepared {
+        Some(prepared) => prepared.check(unit, p, b, paint, column),
+        None => unit.prepare(p, b, paint, None, column).is_some(),
+    };
     match crate::rule_of(b, columns) {
         Some(Lower::Metadata) => Ok(None),
         Some(Lower::ControlType) => {
@@ -184,8 +190,8 @@ fn classify_read<const LISTS: bool, const ROWS: u32>(
             if scalar {
                 return Ok(None);
             }
-            unit.and_then(|unit| unit.prepare(p, b, true, None, column))
-                .map(|_| rule.field(b.written))
+            unit.is_some_and(|unit| accepts(unit, true))
+                .then(|| rule.field(b.written))
                 .ok_or("regions.style-binding.computed")
         }
         Some(rule) => {
@@ -196,20 +202,22 @@ fn classify_read<const LISTS: bool, const ROWS: u32>(
             };
             if let Field::Style(property, _) = f {
                 if !scalar && b.kind == exact_plan::BindingKind::Style {
+                    let mut refused = false;
                     let closed = super::code::guarded_values::<ROWS>(p, b, |v| {
-                        crate::baked::region_value(p, b, property, &v, styles)
+                        let read = crate::baked::region_value(p, b, property, &v, styles);
+                        refused |= read.is_none();
+                        read
                     });
                     if closed.is_none()
-                        && (super::code::guarded_values::<ROWS>(p, b, |_| Some(())).is_some()
-                            || unit
-                                .and_then(|u| {
-                                    if property == exact_core::style_ir::StylePropId::LINE_HEIGHT {
-                                        u.region_height(p, b, column)
-                                    } else {
-                                        u.prepare(p, b, false, None, column)
-                                    }
-                                })
-                                .is_none())
+                        && (refused
+                            && super::code::guarded_values::<ROWS>(p, b, |_| Some(())).is_some()
+                            || !unit.is_some_and(|u| {
+                                if property == exact_core::style_ir::StylePropId::LINE_HEIGHT {
+                                    u.region_height(p, b, column).is_some()
+                                } else {
+                                    accepts(u, false)
+                                }
+                            }))
                     {
                         return Err("regions.style-binding.computed");
                     }
@@ -336,7 +344,7 @@ pub(crate) fn shape<const LISTS: bool, const ROWS: u32>(
         selected_layout_kind::<LISTS, ROWS>,
         move |p, b| {
             checked.borrow_mut().get_or_insert_with(*b, || {
-                classify_binding::<LISTS, ROWS>(p, b, styles, columns)
+                classify_binding::<LISTS, ROWS>(p, b, styles, columns, None)
             })
         },
     )
@@ -392,6 +400,7 @@ pub(super) fn check<const LISTS: bool, const ROWS: u32>(
         Option<StyleColumn>,
     )>,
     columns: Option<&'static crate::ColumnLink>,
+    prepared: &crate::computed::Prepared,
 ) -> Result<(), &'static str> {
     // An update can introduce a select mount below the outer region's root.
     if !LIVE_OPTIONS && select_mounts(p).next().is_some() {
@@ -411,7 +420,7 @@ pub(super) fn check<const LISTS: bool, const ROWS: u32>(
                 return Ok(None);
             }
             checked.borrow_mut().get_or_insert_with(*b, || {
-                classify_binding::<LISTS, ROWS>(p, b, styles, columns)
+                classify_binding::<LISTS, ROWS>(p, b, styles, columns, Some(prepared))
             })
         },
     )

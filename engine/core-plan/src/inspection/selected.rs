@@ -16,7 +16,7 @@ pub(super) fn child_counts(p: &Plan) -> Vec<usize> {
     counts
 }
 
-#[derive(Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub(super) struct CheckedBinding {
     pub(super) rule_idx: u32,
     pub(super) literal: Option<translate::Binding>,
@@ -37,6 +37,33 @@ pub(super) struct CheckedBinding {
 pub(super) struct BindingPage {
     pub(super) indices: Vec<u16>,
     pub(super) rows: Vec<CheckedBinding>,
+}
+
+/// Record the result for slot `s`, the next of `count`. `recent` names rows its rule stored
+/// lately. They can belong to an earlier page, so only a full match shares one.
+pub(super) fn store(
+    pages: &mut Vec<BindingPage>,
+    s: usize,
+    count: usize,
+    recent: &mut [u16; 4],
+    checked: CheckedBinding,
+) {
+    if s % PAGE == 0 {
+        pages.push(BindingPage {
+            indices: Vec::with_capacity(PAGE.min(count - s)),
+            rows: Vec::new(),
+        });
+    }
+    let BindingPage { indices, rows } = pages.last_mut().unwrap();
+    let held = |i: &&u16| rows.get(usize::from(**i)) == Some(&checked);
+    if let Some(&row) = recent.iter().find(held) {
+        indices.push(row);
+        return;
+    }
+    recent.rotate_right(1);
+    recent[0] = rows.len() as u16;
+    indices.push(recent[0]);
+    rows.push(checked);
 }
 
 const BOX_SLOTS: usize = 512;

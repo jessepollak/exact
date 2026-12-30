@@ -9,7 +9,7 @@ use alloc::string::String;
 use crate::bytes::{Reader, SmallSet, SmallStack};
 pub use crate::is_literal;
 pub use crate::strings::MAX_STRING;
-use crate::{Opcode, Plan, ResourcesId, Stdlib, TypeKind, TypesId};
+use crate::{Opcode, Operand, Plan, ResourcesId, Stdlib, TypeKind, TypesId};
 
 /// The most values a list, record or option the VM builds may hold, a shared
 /// one counted once per place it appears: that expanded tree is what
@@ -74,6 +74,61 @@ pub fn decode(r: &mut Reader<'_>) -> Result<Instruction, DecodeError> {
         op,
         args,
         number,
+    })
+}
+
+/// The offset, opcode and first operand of each instruction, with a number as its bits.
+/// Admission reads whole bodies this way, several times faster than building an
+/// [`Instruction`]. Ends after the first malformed instruction.
+#[inline]
+pub fn steps(code: &[u8]) -> impl Iterator<Item = Result<(usize, Opcode, u64), DecodeError>> + '_ {
+    /// Each opcode's encoded length and the mask of its first operand.
+    const SHAPES: [(u8, u64); Opcode::WIRE_COUNT] = {
+        let mut shapes = [(1, 0); Opcode::WIRE_COUNT];
+        let mut i = 0;
+        while i < Opcode::ALL.len() {
+            let op = Opcode::ALL[i];
+            let slot = op as usize;
+            let operands = op.operands();
+            let mut k = 0;
+            while k < operands.len() {
+                let bytes = match operands[k] {
+                    Operand::U8 | Operand::Enum(_) => 1,
+                    Operand::U16 => 2,
+                    Operand::U32 | Operand::Str | Operand::Idx(_) => 4,
+                    Operand::F64 => 8,
+                };
+                shapes[slot].0 += bytes;
+                if k == 0 {
+                    shapes[slot].1 = u64::MAX >> (64 - 8 * bytes as u32);
+                }
+                k += 1;
+            }
+            i += 1;
+        }
+        shapes
+    };
+    let mut rest = code;
+    core::iter::from_fn(move || {
+        let (&byte, operands) = rest.split_first()?;
+        let pc = code.len() - rest.len();
+        let Some(op) = Opcode::from_wire(byte) else {
+            rest = &[];
+            return Some(Err(DecodeError { pc }));
+        };
+        let (size, mask) = SHAPES[op as usize];
+        if usize::from(size) > rest.len() {
+            rest = &[];
+            return Some(Err(DecodeError { pc }));
+        }
+        // Near the end of the body, fewer than eight bytes remain to load.
+        let word = operands.first_chunk().copied().unwrap_or_else(|| {
+            let mut word = [0; 8];
+            word[..operands.len()].copy_from_slice(operands);
+            word
+        });
+        rest = &rest[usize::from(size)..];
+        Some(Ok((pc, op, u64::from_le_bytes(word) & mask)))
     })
 }
 

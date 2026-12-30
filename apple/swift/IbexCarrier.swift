@@ -20,10 +20,6 @@ public final class IbexCarrierHost: AppWorkerOwner, @unchecked Sendable {
     }
     guard let pending else { return }
     if refused { return owner.refuse("Cannot run the bundled app bytecode") }
-    #if OBSERVATION
-      if !answered { markBoot("firstReply") }
-      answered = true
-    #endif
     if pending { owner.dispatchIbexImports() }
     owner.take()
   }
@@ -71,7 +67,17 @@ public final class IbexCarrierHost: AppWorkerOwner, @unchecked Sendable {
   }
 
   @MainActor func pump(_ session: UnsafeMutableRawPointer) -> Bool {
-    withWorker(start: true) { exact_mac_calls_pump($0.raw, session) } ?? false
+    withWorker(start: true) { worker in
+      #if OBSERVATION
+        defer {
+          if !answered, exact_mac_calls_replied(worker.raw) {
+            answered = true
+            markBoot("firstReply")
+          }
+        }
+      #endif
+      return exact_mac_calls_pump(worker.raw, session)
+    } ?? false
   }
 
   // After a reload a prompt can be the first use. Its completion must never start a worker.

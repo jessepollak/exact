@@ -223,13 +223,9 @@ mod rows {
     impl<T: Copy> BindingCache<T> {
         /// A collision only costs a miss. Zero slots bypass the cache.
         pub fn new(count: usize) -> Self {
-            let slots = if count == 0 { 0 } else { count.clamp(2, 4096).next_power_of_two() };
+            // Past 64 Ki rows, a slot per 16 rows holds a large app's distinct bindings.
+            let slots = if count == 0 { 0 } else { count.clamp(2, 4096.max(count / 16)).next_power_of_two() };
             Self(vec![None; slots].into_boxed_slice())
-        }
-
-        /// Forget positions when a pass moves to the next page.
-        pub fn clear(&mut self) {
-            self.0.fill(None);
         }
 
         /// Reuse a fact only for the same property, written bit and expression range.

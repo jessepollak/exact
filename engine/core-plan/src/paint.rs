@@ -871,7 +871,7 @@ fn reads_body_cold<const BOUND: bool, const DYNAMIC: bool, const ROWS: u32>(
                     Op::from(decl).map(|op| reads || matches!(op, Op::RootScalar(_)))
                 });
             }
-            (DYNAMIC && dynamic_paint::<ROWS>(p, &b)).then_some(true)
+            (DYNAMIC && dynamic_paint::<ROWS>(p, &b, false)).then_some(true)
         });
         if let Some(reads) = *reads {
             corner[index] = reads;
@@ -1005,12 +1005,22 @@ fn bind<const ROWS: u32, const DYNAMIC: bool, const OPEN_FILTERS: bool>(
     _: Option<crate::Mounted<'_>>,
 ) -> Option<Box<dyn crate::BoundStyle>> {
     use crate::{vocab::StyleId, BindingKey};
+    let table = crate::computed::closed_table::<ROWS>(p, b, parse);
+    let open = table.as_ref().is_err_and(|open| *open);
+    let forms = table.ok().map(crate::computed::listed).or_else(|| {
+        if const { ROWS & OPTIONAL_SCHEME != 0 } {
+            optional_scheme(p, b, parse)
+        } else {
+            None
+        }
+    });
     let mut keys = Keys::default();
-    if let Some((range, _)) = keys.add::<ROWS>(p, b, parse, true, 0) {
+    let added = forms.and_then(|forms| keys.add(p, b, &forms, true, 0));
+    if let Some((range, _)) = added {
         Some(Box::new((keys, range)))
     } else if DYNAMIC
         && (OPEN_FILTERS || !b.is_style(StyleId::Filter))
-        && dynamic_paint::<ROWS>(p, b)
+        && dynamic_paint::<ROWS>(p, b, open)
     {
         Some(Box::new(DynamicChoice(*b)))
     } else {
@@ -1018,7 +1028,7 @@ fn bind<const ROWS: u32, const DYNAMIC: bool, const OPEN_FILTERS: bool>(
     }
 }
 
-fn dynamic_paint<const ROWS: u32>(p: &Plan, b: &BindingsRow) -> bool {
+fn dynamic_paint<const ROWS: u32>(p: &Plan, b: &BindingsRow, known_open: bool) -> bool {
     use crate::support::Lower::{Paint, PlaceholderColour};
     use crate::{vocab::StyleId, BindingKey};
     // A build tool admits AppKit plans from a table that calls these metadata.
@@ -1028,7 +1038,7 @@ fn dynamic_paint<const ROWS: u32>(p: &Plan, b: &BindingsRow) -> bool {
             crate::support::binding(b.kind, b.id),
             Some(Paint(_) | PlaceholderColour)
         ))
-        && crate::code::guarded_values::<ROWS>(p, b, |_| Some(())).is_none()
+        && (known_open || crate::code::guarded_values::<ROWS>(p, b, |_| Some(())).is_none())
 }
 
 fn prepare_node<const BOUND: bool, const DYNAMIC: bool, const ROWS: u32>(
@@ -1069,11 +1079,20 @@ fn prepare_node<const BOUND: bool, const DYNAMIC: bool, const ROWS: u32>(
             if !BOUND {
                 return None;
             }
-            if let Some((choices, ops)) =
-                cache
-                    .keys
-                    .add::<ROWS>(p, &b, rows.parse, rows.mounted, rows.ops.len.get())
-            {
+            let table = crate::computed::closed_table::<ROWS>(p, &b, rows.parse);
+            let open = table.as_ref().is_err_and(|open| *open);
+            let forms = table.ok().map(crate::computed::listed).or_else(|| {
+                if const { ROWS & OPTIONAL_SCHEME != 0 } {
+                    optional_scheme(p, &b, rows.parse)
+                } else {
+                    None
+                }
+            });
+            let added = forms.and_then(|forms| {
+                let start = rows.ops.len.get();
+                cache.keys.add(p, &b, &forms, rows.mounted, start)
+            });
+            if let Some((choices, ops)) = added {
                 for op in ops {
                     rows.ops.push(op)?;
                 }
@@ -1081,7 +1100,7 @@ fn prepare_node<const BOUND: bool, const DYNAMIC: bool, const ROWS: u32>(
                 cache.choices.push(choices);
                 return Some(Source::Choice(b.id, at));
             }
-            (DYNAMIC && dynamic_paint::<ROWS>(p, &b)).then(|| match inline_kind(b.id) {
+            (DYNAMIC && dynamic_paint::<ROWS>(p, &b, open)).then(|| match inline_kind(b.id) {
                 Some(kind) => Source::Inline(b.id, kind),
                 None => Source::Dynamic(b.id),
             })

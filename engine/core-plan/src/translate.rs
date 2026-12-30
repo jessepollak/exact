@@ -28,7 +28,7 @@ pub fn grouped_margin(value: &str) -> bool {
     )
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) enum Binding {
     Text(StrId),
     NoLayout,

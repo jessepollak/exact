@@ -110,12 +110,12 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32, const DOCUMENT: 
         support(&mut a, false);
         return Ok(a);
     }
-    let parent = plan_checks::nodes_and_regions::<SELECT>(p, links, host, record);
+    let prepared = computed::Prepared::default();
+    let parent = plan_checks::nodes_and_regions::<SELECT>(p, links, host, &prepared, record);
     let rule_key = |kind: BindingKind, id: u16| (u128::from(kind as u8) << 16) | u128::from(id);
     let mut rules = KeyTable::<(String, Option<Lower>, usize, [u16; 4])>::new();
     use selected::{BindingPage, CheckedBinding};
-    // Candidate indices can outlive a page. Only a full match in the current
-    // page permits reuse, including the property and any deferred refusal.
+    // Only a full match permits reuse, including the property and any deferred refusal.
     let (facts, shared) = p.bindings.fact_slots();
     // The host draws hover and focus over the resting layout. A resting row can hold
     // the same facts and still need its own readers, so check each row alone.
@@ -190,21 +190,12 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32, const DOCUMENT: 
         }
         let mut s = slot(id);
         if let Some(cache) = &mut repeated {
-            // A flat table needs a wire index for each occurrence. Its cached
-            // positions and refusal sites live only as long as the current page.
-            if index != 0 && index % PAGE == 0 {
-                cache.clear();
-                slot_events.clear();
-            }
             s = cache.get_or_insert_with(b, || index);
         }
         if s < next {
-            let page = &mut pages[s / PAGE];
-            if repeated.is_some() {
-                page.indices.push(page.indices[s % PAGE]);
-                next += 1;
-            }
-            let c = &page.rows[page.indices[s % PAGE] as usize];
+            let page = &pages[s / PAGE];
+            let row = page.indices[s % PAGE];
+            let c = &page.rows[row as usize];
             rules.by_index_mut(c.rule_idx).2 += 1;
             let start = slot_events.partition_point(|(slot, _)| *slot < s);
             let events = &slot_events[start..];
@@ -218,6 +209,17 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32, const DOCUMENT: 
             }
             if let Some(gap) = c.refused_axis {
                 refused_axes.insert(id, gap);
+            }
+            // A flat table needs a wire index for each occurrence.
+            if repeated.is_some() {
+                if s / PAGE == next / PAGE {
+                    pages[s / PAGE].indices.push(row);
+                } else {
+                    let c = c.clone();
+                    let recent = &mut rules.by_index_mut(c.rule_idx).3;
+                    selected::store(&mut pages, next, count, recent, c);
+                }
+                next += 1;
             }
             continue;
         }
@@ -453,8 +455,7 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32, const DOCUMENT: 
                             closed || crate::computed::open_style_supported(prop)
                         }) || paint_ready)
                         && styles.is_some_and(|unit| {
-                            unit.prepare(p, &b, paint, None, links.style_column)
-                                .is_some()
+                            prepared.recall(unit, p, &b, paint, links.style_column)
                         });
                     has_computed |= c.computed;
                     if c.computed && block {
@@ -535,22 +536,8 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32, const DOCUMENT: 
             || c.refused_axis.is_some()
             || selected::needs_node_check::<SELECT>(&b, rule, c.computed);
         next += 1;
-        if s % PAGE == 0 {
-            pages.push(BindingPage {
-                indices: Vec::with_capacity(PAGE.min(count - s)),
-                rows: Vec::new(),
-            });
-        }
-        let BindingPage { indices, rows } = pages.last_mut().unwrap();
         let recent = &mut rules.by_index_mut(rule_idx).3;
-        if let Some(&slot_idx) = recent.iter().find(|&&i| rows.get(i as usize) == Some(&c)) {
-            indices.push(slot_idx);
-        } else {
-            recent.rotate_right(1);
-            recent[0] = rows.len() as u16;
-            indices.push(recent[0]);
-            rows.push(c);
-        }
+        selected::store(&mut pages, s, count, recent, c);
     }
     drop(slot_events);
     let binding = |id| {

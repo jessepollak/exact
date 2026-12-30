@@ -13,7 +13,16 @@ struct UIApplication {
   var delegate: AnyObject? { Self.current.get() }
 }
 
-@MainActor final class ScreenController {}
+@MainActor final class ScreenController {
+  final class Content {
+    var window: AnyObject?
+    var needed = 0
+    var laidOut = 0
+    func setNeedsLayout() { needed += 1 }
+    func layoutIfNeeded() { laidOut = needed }
+  }
+  var viewIfLoaded: Content? = Content()
+}
 final class SessionView: NSObject {
   func syncWindowAuthFence() {}
   var session: UnsafeMutableRawPointer? { nil }
@@ -105,6 +114,20 @@ private struct Routed {
           precondition(prepareScreenDeliveryPlan(ScreenController()) == update)
           delegate.selected = Data([9])
         }
+        // Screens are turned away while the plan is held, and asking twice mounts once.
+        let screens = (0..<3).map { _ in ScreenController() }
+        let (waiting, closed, detached) = (screens[0], screens[1], screens[2])
+        waiting.viewIfLoaded?.window = delegate
+        closed.viewIfLoaded?.window = delegate
+        for screen in screens + screens { precondition(!sharedExactAppIsReady(for: screen)) }
+        precondition(ensureSharedExactApp(delegate, &app) == nil)
+        cancelSharedExactApp(for: closed)
+        exact_app_release()
+        while waiting.viewIfLoaded?.laidOut == 0 {
+          RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001))
+        }
+        precondition(screens.map { $0.viewIfLoaded?.laidOut } == [1, 0, 0])
+        precondition(sharedExactAppIsReady(for: detached))
         let first = ensureSharedExactApp(delegate, &app)
         precondition(Int(bitPattern: first) == (update == nil ? 8 : 7), "wrong launch cue")
         let a = SessionView()

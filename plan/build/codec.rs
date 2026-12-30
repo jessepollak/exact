@@ -1122,7 +1122,10 @@ pub(super) fn write_decode_and_validate(w: &mut String, schema: &Schema) {
         if c.offset as u64 + c.len as u64 > code.len() as u64 {
             return Err(Self::bad_reference(table, row, field));
         }
-        self.check_code_admitted_in::<ADMITTED>(code, c, scratch).map_err(|e| e.at(table_id::name(table), row as u32, field))
+        if scratch.first(c) {
+            self.check_code_admitted_in::<ADMITTED>(code, c, scratch).map_err(|e| e.at(table_id::name(table), row as u32, field))?;
+        }
+        Ok(())
     }
     #[cold]
     #[inline(never)]

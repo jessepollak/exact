@@ -259,6 +259,48 @@ impl StyleUnit {
     }
 }
 
+/// Whether [`StyleUnit::prepare`] accepts each binding the region check has prepared. The
+/// binding pass asks again about most of them.
+#[derive(Default)]
+pub struct Prepared(core::cell::RefCell<exact_core::vm::KeyTable<bool>>);
+
+impl Prepared {
+    fn key(b: &BindingsRow, paint: bool) -> u128 {
+        let property = u32::from(b.id) << 16
+            | u32::from(b.kind as u8) << 8
+            | u32::from(b.written) << 1
+            | u32::from(paint);
+        u128::from(property) << 64 | u128::from(b.expr.offset) << 32 | u128::from(b.expr.len)
+    }
+
+    pub(crate) fn check(
+        &self,
+        unit: &StyleUnit,
+        p: &Plan,
+        b: &BindingsRow,
+        paint: bool,
+        column: Option<crate::StyleColumn>,
+    ) -> bool {
+        let accepts = || unit.prepare(p, b, paint, None, column).is_some();
+        let mut table = self.0.borrow_mut();
+        let (at, _) = table.get_or_insert_with(Self::key(b, paint), accepts);
+        *table.by_index(at)
+    }
+
+    /// Answer without recording: only the region check repeats its questions later.
+    pub(crate) fn recall(
+        &self,
+        unit: &StyleUnit,
+        p: &Plan,
+        b: &BindingsRow,
+        paint: bool,
+        column: Option<crate::StyleColumn>,
+    ) -> bool {
+        let known = self.0.borrow().get(Self::key(b, paint)).copied();
+        known.unwrap_or_else(|| unit.prepare(p, b, paint, None, column).is_some())
+    }
+}
+
 /// The destination and diagnostics for one bound declaration.
 pub struct StyleWrite<'a, 'turn> {
     pub plan: &'a Plan,
@@ -387,10 +429,10 @@ pub fn bind_scalar_style(
     parse: StyleLink,
     _: Option<Mounted<'_>>,
 ) -> Option<Binding> {
-    if let Some(table) = alternatives::<GUARD_CALLS>(p, b, parse) {
-        return Some(Box::new(table));
+    match closed_table::<GUARD_CALLS>(p, b, parse) {
+        Ok(table) => Some(Box::new(table)),
+        Err(open) => dynamic_style(p, b, parse, crate::rule_of(b, None)?.style()?, None, open),
     }
-    dynamic_style(p, b, parse, crate::rule_of(b, None)?.style()?, None)
 }
 
 fn dynamic_style(
@@ -399,8 +441,9 @@ fn dynamic_style(
     parse: StyleLink,
     property: P,
     tracked: Option<(u16, bool)>,
+    known_open: bool,
 ) -> Option<Binding> {
-    let is_open = guarded_values::<GUARD_CALLS>(p, b, |_| Some(())).is_none();
+    let is_open = known_open || guarded_values::<GUARD_CALLS>(p, b, |_| Some(())).is_none();
     (is_open && property != P::LINE_HEIGHT && open_style_supported(property)).then(|| {
         Box::new(DynamicStyle {
             binding: *b,
@@ -1028,7 +1071,7 @@ pub fn bind_painted_style(
             None => Box::new(table),
         });
     }
-    dynamic_style(p, b, parse, property, tracked)
+    dynamic_style(p, b, parse, property, tracked, false)
 }
 
 fn choice_scalar(d: &Declaration, height: bool) -> Result<u32, CoreFault> {
@@ -1240,8 +1283,19 @@ pub(crate) fn alternatives<const SELECT: u32>(
     b: &BindingsRow,
     parse: impl Fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>,
 ) -> Option<Alternatives> {
+    closed_table::<SELECT>(p, b, parse).ok()
+}
+
+/// [`alternatives`], or whether its failure already shows that the domain is open. When a
+/// value was refused, the domain can still be closed.
+pub(crate) fn closed_table<const SELECT: u32>(
+    p: &Plan,
+    b: &BindingsRow,
+    parse: impl Fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>,
+) -> Result<Alternatives, bool> {
     let mut out = Alternatives::default();
-    guarded_values::<SELECT>(p, b, |v: Value| {
+    let mut refused = false;
+    let mut add = |v: Value| {
         let d = parse(p, b, &v)?;
         // Direct line heights retain their view number. The region check
         // separately refuses invalid alternatives in a row.
@@ -1252,8 +1306,14 @@ pub(crate) fn alternatives<const SELECT: u32>(
             return None;
         }
         out.insert(v, d)
-    })?;
-    Some(out)
+    };
+    guarded_values::<SELECT>(p, b, |v| {
+        let added = add(v);
+        refused |= added.is_none();
+        added
+    })
+    .map(|()| out)
+    .ok_or(!refused)
 }
 
 /// Whether a closed alternative of a computed style binding is a named text style: what
@@ -1277,17 +1337,18 @@ pub fn guarded_forms<const SELECT: u32>(
     b: &BindingsRow,
     parse: impl Fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>,
 ) -> Option<Vec<(Value, Declaration)>> {
-    let a = alternatives::<SELECT>(p, b, parse)?;
+    alternatives::<SELECT>(p, b, parse).map(listed)
+}
+
+pub(crate) fn listed(a: Alternatives) -> Vec<(Value, Declaration)> {
     let numbers = a
         .numbers
         .into_iter()
         .map(|(n, d)| (Value::Number(f64::from_bits(n)), d));
-    Some(
-        numbers
-            .chain(a.strings.into_iter().map(|(s, d)| (Value::str(&s), d)))
-            .chain(a.none.map(|d| (Value::Option(None), d)))
-            .collect(),
-    )
+    numbers
+        .chain(a.strings.into_iter().map(|(s, d)| (Value::str(&s), d)))
+        .chain(a.none.map(|d| (Value::Option(None), d)))
+        .collect()
 }
 
 /// The display keywords the plan's display bindings name: a literal's, and each closed

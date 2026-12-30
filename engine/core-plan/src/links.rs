@@ -362,6 +362,7 @@ pub type RegionShape = fn(
         Option<crate::StyleColumn>,
     )>,
     Option<&'static crate::ColumnLink>,
+    &crate::computed::Prepared,
 ) -> Result<(), &'static str>;
 
 /// The entries that keep a keyed region's rows one occurrence at a time.

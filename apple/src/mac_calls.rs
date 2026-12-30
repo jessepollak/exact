@@ -297,6 +297,7 @@ struct Worker {
     woken: Arc<AtomicBool>,
     #[cfg(exact_live_queries)]
     awaited: Arc<Awaited>,
+    replied: bool,
     #[cfg(all(feature = "app-modules", feature = "ibex-carrier"))]
     nested: mpsc::Receiver<modules::Dispatch>,
 }
@@ -530,6 +531,7 @@ impl Worker {
             woken,
             #[cfg(exact_live_queries)]
             awaited,
+            replied: false,
             #[cfg(feature = "data-actor")]
             issued: actor::Issued::new(sources, reads),
             #[cfg(feature = "data-actor")]
@@ -580,8 +582,10 @@ impl Worker {
             .finish(answers.iter().map(|a| Interim::info(&a.0).ticket));
         #[cfg(exact_live_queries)]
         self.forget(answers.iter().map(|a| Interim::info(&a.0).ticket));
+        let replied = !answers.is_empty();
         #[cfg_attr(not(exact_app_library), allow(unused_mut))]
         let mut calls = next(self, answers)?;
+        self.replied |= replied;
         #[cfg(any(test, exact_mac_save))]
         if let Some(save) = &mut self.save {
             for call in &calls {
@@ -1224,6 +1228,17 @@ pub unsafe extern "C" fn exact_mac_calls_end_save(raw: *mut c_void) -> bool {
         worker.save.take().as_deref(),
         Some(save::Save::Finished(true))
     )
+}
+
+/// Whether a call's reply has reached the engine. A wake that only forwards a module's
+/// import delivers none.
+/// # Safety
+/// Only the owning window may inspect the live worker on the main thread.
+#[no_mangle]
+pub unsafe extern "C" fn exact_mac_calls_replied(raw: *mut c_void) -> bool {
+    raw.cast::<Worker>()
+        .as_ref()
+        .is_some_and(|worker| worker.replied)
 }
 
 /// An acknowledged discard is never queued behind a save already publishing.

@@ -575,16 +575,18 @@ private struct WindowRelease {
     };
     let _ = writeln!(
         out,
-        r#"// Decodes and inspects the plan off main from scene connection until the first layout needs it.
+        r#"// Decodes and inspects the plan off main from scene connection. Main never waits for it.
 private final class ExactAppLaunch: @unchecked Sendable {{
-  private let done = DispatchSemaphore(value: 0)
-  private var app: UnsafeMutableRawPointer?
+  private let lock = NSLock()
+  private var result: UnsafeMutableRawPointer??
+  @MainActor private let waiting = NSHashTable<ScreenController>.weakObjects()
 
-  private init(_ plan: Data) {{
+  @MainActor private init(_ plan: Data) {{
     let thread = Thread {{ [self] in
-      app = plan.withUnsafeBytes {{ exact_app_create($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }}
+      let app = plan.withUnsafeBytes {{ exact_app_create($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }}
       if let app {{ exact_app_admit(app) }}
-      done.signal()
+      lock.withLock {{ result = .some(app) }}
+      DispatchQueue.main.async {{ [self] in mountWaiting() }}
     }}
     // Match the main thread's stack, where the plan is otherwise inspected.
     thread.stackSize = 8 << 20
@@ -592,10 +594,26 @@ private final class ExactAppLaunch: @unchecked Sendable {{
     thread.start()
   }}
 
-  func finish() -> UnsafeMutableRawPointer? {{
-    done.wait()
-    defer {{ done.signal() }}
-    return app
+  /// Nil until the work ends, then the app or the nil of a plan it refused.
+  func finished() -> UnsafeMutableRawPointer?? {{ lock.withLock {{ result }} }}
+
+  /// The work posts `mountWaiting` after its result, so a screen that finds none is not missed.
+  @MainActor func isReady(for screen: ScreenController) -> Bool {{
+    if finished() != nil {{ return true }}
+    waiting.add(screen)
+    return false
+  }}
+
+  @MainActor func cancel(for screen: ScreenController) {{ waiting.remove(screen) }}
+
+  // A fresh layout mounts each screen at its current size and traits.
+  @MainActor private func mountWaiting() {{
+    let screens = waiting.allObjects
+    waiting.removeAllObjects()
+    for case let view? in screens.map(\.viewIfLoaded) where view.window != nil {{
+      view.setNeedsLayout()
+      view.layoutIfNeeded()
+    }}
   }}
 
   @MainActor static func started(for delegate: AppDelegate) -> ExactAppLaunch? {{
@@ -608,9 +626,18 @@ private final class ExactAppLaunch: @unchecked Sendable {{
   }}
 }}
 @MainActor func prepareSharedExactApp(_ delegate: AppDelegate) {{ _ = ExactAppLaunch.started(for: delegate) }}
+@MainActor func sharedExactAppIsReady(for screen: ScreenController) -> Bool {{
+  guard let delegate = UIApplication.shared.delegate as? AppDelegate else {{ return true }}
+  return ExactAppLaunch.started(for: delegate)?.isReady(for: screen) ?? true
+}}
+@MainActor func cancelSharedExactApp(for screen: ScreenController) {{
+  guard let delegate = UIApplication.shared.delegate as? AppDelegate else {{ return }}
+  ExactAppLaunch.started(for: delegate)?.cancel(for: screen)
+}}
+/// Nil while the app is still being prepared; `sharedExactAppIsReady` reports when to ask.
 @MainActor
 func ensureSharedExactApp(_ delegate: AppDelegate, _ slot: inout UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {{
-  if slot == nil {{ slot = ExactAppLaunch.started(for: delegate)?.finish() }}
+  if slot == nil {{ slot = ExactAppLaunch.started(for: delegate)?.finished() ?? nil }}
   return slot
 }}
 func destroySharedExactApp(_ delegate: AppDelegate, _ slot: inout UnsafeMutableRawPointer?) {{

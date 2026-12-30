@@ -69,12 +69,13 @@ pub(super) fn text_root(p: &Plan, links: Links, mut record: impl FnMut(&str, usi
     );
 }
 
-pub(super) fn nodes_and_regions<const SELECT: u32>(
-    p: &Plan,
+pub(super) fn nodes_and_regions<'a, const SELECT: u32>(
+    p: &'a Plan,
     links: Links,
     host: AdmissionHost,
+    prepared: &computed::Prepared,
     mut record: impl FnMut(&str, usize),
-) -> impl Fn(&exact_plan::NodesRow) -> Option<NodesId> + '_ {
+) -> impl Fn(&exact_plan::NodesRow) -> Option<NodesId> + 'a {
     let nodes = p.nodes.len();
     record("nodes.empty-revision", usize::from(nodes == 0));
     record(
@@ -103,7 +104,7 @@ pub(super) fn nodes_and_regions<const SELECT: u32>(
         if let Err(r) = links
             .region_shape::<SELECT>(p)
             .ok_or("regions.unlinked")
-            .and_then(|f| f(p, region_styles.as_ref(), columns))
+            .and_then(|f| f(p, region_styles.as_ref(), columns, prepared))
         {
             record(r, 1);
         }
