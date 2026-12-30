@@ -42,10 +42,13 @@ private final class UIKitPlacement: AppliedPlacement {
   }
 
   func settle(_ scroll: UIScrollView) {
-    restoreRows()
-    guard let height = pendingHeight else { return }
-    pendingHeight = nil
-    scroll.contentSize.height = height
+    withoutActions {
+      restoreRows()
+      guard let height = pendingHeight else { return }
+      pendingHeight = nil
+      // Shrinking the range can also clamp the offset.
+      scroll.contentSize.height = height
+    }
   }
 }
 
