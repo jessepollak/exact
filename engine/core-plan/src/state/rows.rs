@@ -974,11 +974,20 @@ impl Rows {
                 }
             }
         }
+        // The last node of the kept rows, when rows are only appended after them.
+        let mut kept_end = None;
         if let Some(hook) = program.hook {
             // A changed order leaves the kept windows' document positions stale: the whole
-            // render visits each window in the new order.
+            // render visits each window in the new order. Appended rows move no window.
             if (patch.order.is_some() || patch.runs.is_some()) && hook.borrow().schedules() {
-                return Ok(None);
+                let appends = first.is_empty()
+                    && order_edits.is_empty()
+                    && patch.kept.is_empty()
+                    && render.iter().all(|(_, index)| *index >= self.kept.len());
+                kept_end = appends.then(|| self.end(turn)).flatten();
+                if kept_end.is_none() {
+                    return Ok(None);
+                }
             }
             let mut under = Vec::new();
             for (keyed, index) in &render {
@@ -1063,8 +1072,9 @@ impl Rows {
                     return Ok(None);
                 }
             }
-            if let Some((hook, slot)) = program.hook.zip(old.and_then(|k| k.slots.first().copied()))
-            {
+            // The kept rows' windows precede the first appended row, so they refuse first.
+            let before = old.map_or_else(|| kept_end.take(), |k| k.slots.first().copied());
+            if let Some((hook, slot)) = program.hook.zip(before) {
                 hook.borrow().before_kept(p, slot, None, scope, turn)?;
             }
             let (r, nested) = program.render(
@@ -1196,6 +1206,16 @@ impl Rows {
             nested_placed(turn, parent, &kept.slots, &mut kept.nested);
         }
         Ok(Some(patch))
+    }
+
+    /// The last node under the kept rows in document order. `None` when it is an empty
+    /// collection: that may be a window, and `before_kept` visits only what precedes a node.
+    fn end(&self, turn: &Turn<'_>) -> Option<SlotId> {
+        let mut id = *self.kept.last()?.slots.last()?;
+        while let Some(children) = turn.collection(id) {
+            id = children.iter().last()?;
+        }
+        Some(id)
     }
 
     /// The region's charge once the turn is decided: every superseded charge (an occurrence
