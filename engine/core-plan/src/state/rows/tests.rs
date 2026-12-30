@@ -366,3 +366,42 @@ fn appended_rows_follow_a_kept_row_that_loses_its_last_node() {
         assert_eq!(works[1] - works[0], 2);
     }
 }
+
+/// Finding where the kept rows end does not walk a large collection that closes them.
+#[test]
+fn appended_rows_select_the_end_of_a_large_kept_collection() {
+    use crate::Constraints;
+    use exact_plan::ActionsId;
+    let p = contract::compile(
+        r#"component App
+  state groups = [1, 2]
+  state label = "old"
+  action grow
+    groups = [1, 2, 3]
+    label = "new"
+  view
+    column position="relative"
+      for group in groups key=group
+        column position="relative"
+          list listStyle="none" virtualized=true estimated-item-height=24 height=96 width=120 testId=`port-${group}`
+            for i in range(32) key=i
+              text label testId=`label-${group}-${i}` height=24
+          column testId=`tail-${group}`
+            for j in range(group == 2 ? 2000 : 1) key=j
+              view height=1
+"#,
+    )
+    .unwrap();
+    let mut s = crate::boot(&p, 1, Constraints::new(120 * 64, 400 * 64)).unwrap();
+    while let Some(revision) = s.take_revision() {
+        s.acknowledge(revision.epoch).unwrap();
+    }
+    let tail = s.target("tail-2").unwrap();
+    let order = |s: &crate::Session| s.core().collection(tail).unwrap().order().counters();
+    assert_eq!(s.core().collection(tail).unwrap().order().len(), 2000);
+    let before = order(&s).tree_steps;
+    s.action(ActionsId(0), &[]).unwrap();
+    let steps = order(&s).tree_steps - before;
+    assert!(s.target("tail-3").is_some());
+    assert!(steps <= 16, "{steps} tree steps");
+}
