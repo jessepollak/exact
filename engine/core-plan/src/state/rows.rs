@@ -1220,7 +1220,8 @@ impl Rows {
     fn end(&self, turn: &Turn<'_>) -> Option<SlotId> {
         let mut id = *self.kept.last()?.slots.last()?;
         while let Some(children) = turn.collection(id) {
-            id = children.iter().last()?;
+            let order = children.order();
+            id = order.select_logical(order.len().checked_sub(1)?).ok()?;
         }
         Some(id)
     }
