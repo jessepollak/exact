@@ -1,12 +1,12 @@
 //! Compile the scoped declarations once. The editor never parses CSS.
 use super::style;
 use exact_core_plan::{handles, node_bindings, BindingKey};
-use exact_kernel_style::{ColorValue, PropId, StyleId, StyleTable};
+use exact_kernel_style::{ColorValue, Dimension, PropId, StyleId, StyleTable};
 use exact_plan::{EventKind, Plan};
 use std::{collections::BTreeSet, fmt::Write};
 
 /// Report field errors even when shared admission prevents link generation.
-pub fn check_uikit_decorations(plan: &Plan) -> Result<(), String> {
+pub fn check_decorations(plan: &Plan) -> Result<(), String> {
     if exact_core_plan::field_decorations(plan) {
         columns(plan, false)?;
     }
@@ -38,7 +38,7 @@ pub(super) fn columns(plan: &Plan, panels: bool) -> Result<String, String> {
                 let profile = exact_kernel_style::style::profiled::profiled(id)
                     .ok_or("Unknown decoration colour profile.")?;
                 return Err(format!(
-                    "iOS cannot use the profile colour `{}` in `decoration {name}`. Use a literal sRGB colour or a `light-dark` pair.",
+                    "Apple hosts cannot use the profile colour `{}` in `decoration {name}`. Use a literal sRGB colour or a `light-dark` pair.",
                     profile.text
                 ));
             }
@@ -56,9 +56,11 @@ pub(super) fn columns(plan: &Plan, panels: bool) -> Result<String, String> {
         for name in styles.names() {
             let style = styles.get(name).unwrap();
             if style.text_shadow.shadow().is_some() {
-                return Err(format!("iOS decorations cannot draw `text-shadow`. Remove it from `decoration {name}`."));
+                return Err(format!(
+                    "Apple decorations cannot draw `text-shadow`. Remove it from `decoration {name}`."
+                ));
             }
-            let mut paint = [0u32; 5];
+            let mut paint = [0u32; 6];
             let foreground = style.mask.has(StyleId::TextColor);
             if foreground {
                 paint[0] |= 1;
@@ -67,19 +69,32 @@ pub(super) fn columns(plan: &Plan, panels: bool) -> Result<String, String> {
             if style.mask.has(StyleId::BackgroundColor) {
                 paint[0] |= 2;
                 match style.background_color {
-                    Some(bg) => paint[3..].copy_from_slice(&pair(name, bg)?),
+                    Some(bg) => paint[3..5].copy_from_slice(&pair(name, bg)?),
                     None if foreground => paint.copy_within(1..3, 3),
-                    None => return Err(format!(
-                        "`background-color=\"currentcolor\"` needs an explicit `color` on `decoration {name}`. {COLOUR_REPAIR}"
-                    )),
+                    None => {
+                        return Err(format!(
+                            "`background-color=\"currentcolor\"` needs an explicit `color` on `decoration {name}`. {COLOUR_REPAIR}"
+                        ));
+                    }
                 }
             }
             if style.mask.has(StyleId::TextDecorationLine) {
                 paint[0] |= 4 | (style.text_decoration_line as u32) << 3;
             }
+            if style.mask.has(StyleId::BorderRadiusTopLeft) {
+                // Lowering admits only the shorthand, so the corners agree.
+                let Dimension::Points(radius) = style.border_radius_top_left else {
+                    return Err(format!(
+                        "Use one length in points for `border-radius` in `decoration {name}`."
+                    ));
+                };
+                paint[5] = radius.to_bits();
+            }
             writeln!(rows, "({table:?}, {name:?}) => Some({paint:?}),").unwrap();
         }
     }
     let base = if panels { "TAB_COLUMNS" } else { "COLUMNS" };
-    Ok(format!("Some(&exact_core_plan::ColumnLink {{ decoration: |table, name| match (table, name) {{ {rows} _ => None }}, ..exact_core_plan::{base} }})"))
+    Ok(format!(
+        "Some(&exact_core_plan::ColumnLink {{ decoration: |table, name| match (table, name) {{ {rows} _ => None }}, ..exact_core_plan::{base} }})"
+    ))
 }

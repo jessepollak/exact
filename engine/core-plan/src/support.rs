@@ -136,7 +136,7 @@ pub(crate) fn lookup_for(key: &str, uikit: bool, host: crate::AdmissionHost) -> 
             crate::vocab::PropId::NavigationHistory as u16,
             K::Str,
         )),
-        "prop.decorations" if FIELD_PAINT && host == crate::AdmissionHost::UIKit => {
+        "prop.decorations" if FIELD_PAINT && apple => {
             Some(Column(crate::vocab::PropId::Decorations as u16, K::Str))
         }
         "style.transition" if !apple => Some(Metadata),

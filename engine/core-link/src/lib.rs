@@ -20,7 +20,7 @@ pub use android_url::android_open_url;
 mod appkit;
 pub use appkit::appkit_presenter_refusals;
 mod decorations;
-pub use decorations::check_uikit_decorations;
+pub use decorations::check_decorations;
 mod development;
 mod fonts;
 mod grid;
@@ -743,7 +743,8 @@ fn link_product<const EMIT: bool>(
     };
     let decorated;
     let columns = match (columns, panels) {
-        _ if host == AdmissionHost::UIKit && plan::field_decorations(p) => {
+        _ if matches!(host, AdmissionHost::UIKit | AdmissionHost::AppKit)
+            && plan::field_decorations(p) => {
             decorated = decorations::columns(p, panels)?;
             decorated.as_str()
         }

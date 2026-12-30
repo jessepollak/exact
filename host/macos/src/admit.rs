@@ -233,6 +233,19 @@ pub(super) fn plan_refusals(
     if is_origin {
         out.extend(check_list_placement(plan, false).err());
     }
+    if exact_core_plan::field_decorations(plan) {
+        let message = if is_origin || crate::build::app_has_worlds(app_dir) != Ok(false) {
+            Some("This macOS host has no field decoration reader".into())
+        } else {
+            exact_core_link::check_decorations(plan).err()
+        };
+        out.extend(message.map(|message| MacosAdmissionRefusal {
+            guidance: Some(
+                "Omit `decorations` or build a standalone AppKit app without a world.".into(),
+            ),
+            ..keyed("prop.decorations", message)
+        }));
+    }
     if exact_core_plan::wakelock_required(plan) {
         let message = match crate::build::app_has_worlds(app_dir) {
             Ok(false) if !is_origin => return (out, has_motion),

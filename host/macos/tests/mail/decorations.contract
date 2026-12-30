@@ -1,0 +1,13 @@
+decoration mention color="light-dark(#d52052, #ff85ad)" background-color="light-dark(#ffdd88, #554400)" border-radius=6
+component App:
+  state note = "hi @sam and more words here"
+  derive atSign = note.indexOf("@")
+  derive start = atSign < 0 ? note.length : atSign
+  derive space = note.slice(start).indexOf(" ")
+  derive end = space < 0 ? note.length : start + space
+  action typed(value: string):
+    note = value
+  view:
+    column padding=20:
+      textarea testId="area" value=note input=typed aria-label="Note" width=200 height=120 font-size=14 line-height="24px" decorations=TextDecorations(value=note, spans=[TextDecorationSpan(name="mention", start=start, end=end)])
+      textarea testId="growing" value=note input=typed aria-label="Growing" field-sizing="content" width=200 decorations=TextDecorations(value=note, spans=[TextDecorationSpan(name="mention", start=start, end=end)])

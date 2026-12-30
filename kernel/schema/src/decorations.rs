@@ -9,6 +9,10 @@ pub fn offset(value: f64) -> Option<u32> {
     value.is_finite().then_some(value as u32)
 }
 
+/// A declaration's flags, light and dark foreground, light and dark background, and
+/// the bits of its background's `f32` corner radius in points.
+pub type Paint = [u32; 6];
+
 /// A half-open source range in UTF-16 code units.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Range {

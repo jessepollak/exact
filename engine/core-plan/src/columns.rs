@@ -28,7 +28,7 @@ pub struct ColumnLink {
     /// where the value was of another kind and the column is unset.
     pub publish: Publish,
     #[cfg(exact_field_decorations)]
-    pub decoration: fn(&str, &str) -> Option<[u32; 5]>,
+    pub decoration: fn(&str, &str) -> Option<exact_schema::decorations::Paint>,
 }
 pub type Publish = fn(
     &'static Link,

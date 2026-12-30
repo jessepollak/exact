@@ -184,7 +184,7 @@ selection_flags! {
         wakelock: false from exact_core_plan::wakelock_required(plan),
         orientationlock: false,
         audio: false,
-        field_decorations: false,
+        field_decorations: false [hint] from exact_core_plan::field_decorations(plan),
         clipboard_writer: false from exact_core_plan::clipboard_writer_required(plan),
         bar_menus: false,
         shortcut_rows: false,

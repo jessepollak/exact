@@ -180,6 +180,10 @@ func deliverySessionRefusal(_ plan: Data) -> String? {
     }
     crate::links_desktop::emit_selection(selected, &mut swift);
     swift_sources!(swift; selected.growing_textarea => [include_str!("../swift/GrowingEditor.swift")]);
+    swift_sources!(swift; selected.archive_plan.field_decorations => [
+        include_str!("../../../apple/controls/FieldSpans.swift"),
+        include_str!("../swift/FieldDecorations.swift")
+    ] else "@inline(__always) func macAreaChanged<T>(_: T) {}\n");
     emit_field_and_tier2_links(selected, &mut swift);
     emit_media_and_vector_links(selected, &mut header, &mut swift);
     crate::reader::emit(selected, &mut header, &mut swift);
@@ -812,6 +816,7 @@ func matchesMacFieldView(_ view: NSView, multiline: Bool, hints: MacFieldHints?)
     area.applyPlaceholder(hints?.placeholder ?? "", colour: phColor)
 "#,
         optional(selected.growing_textarea, "    if hints?.contentSizing == 1 { area.applyGrowingEditor(ts) }\n"),
+        optional(selected.archive_plan.field_decorations, "    paintMacArea(area, snapshot, host, dark)\n"),
         r#"  }
   if disabled && view.alphaValue == 1 { view.alphaValue = 0.45 }
   (scroll?.textArea ?? view).setAccessibilityLabel(name.isEmpty ? nil : name)

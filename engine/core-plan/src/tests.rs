@@ -725,6 +725,8 @@ component App:
         }
         if host == AdmissionHost::UIKit {
             assert!(expected.insert("prop.audiovisualBackgroundPlaybackPolicy".into()));
+        }
+        if matches!(host, AdmissionHost::UIKit | AdmissionHost::AppKit) {
             assert!(expected.insert("prop.decorations".into()));
         }
         if host != AdmissionHost::AppKit {

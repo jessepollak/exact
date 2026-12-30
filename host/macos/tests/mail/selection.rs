@@ -29,3 +29,14 @@ fn editor_insets_on_appkit() {
         );
     }
 }
+
+#[test]
+#[ignore = "edits a decorated editor in an AppKit window"]
+fn field_decorations_on_appkit() {
+    super::exercise_list_fixture(
+        false,
+        "Decorations",
+        include_str!("decorations.contract"),
+        include_str!("DecorationsWindow.swift"),
+    );
+}

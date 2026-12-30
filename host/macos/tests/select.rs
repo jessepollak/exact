@@ -1175,3 +1175,60 @@ fn admit_appkit_matches_emit_appkit_and_tracks_svg_rect_dimensions() {
             || emitted.contains(&format!("bound_edges: &[{h}, {w}]"))
     );
 }
+
+#[test]
+fn macos_field_decorations_select_the_scene_rows_and_reader_together() {
+    let config = MacosAppConfig::defaults_for("Mentions");
+    for decorated in [false, true] {
+        let paint = if decorated {
+            " decorations=TextDecorations(value=note, spans=[])"
+        } else {
+            ""
+        };
+        let source = format!(
+            "decoration mention color=\"red\"\ncomponent App:\n  state note = \"\"\n  action edit(value: string):\n    note = value\n  view:\n    textarea aria-label=\"Note\" value=note input=edit{paint}\n"
+        );
+        let plan = contract::compile(&source).unwrap();
+        for release in [false, true] {
+            let selected = select_for_plan(&plan, &config, release);
+            assert_eq!(selected.archive_plan.field_decorations, decorated);
+            let (_, links) = emit_links(&selected);
+            assert!(!decorated || links.contains("func sideText("));
+            for name in [
+                "ExactSceneFieldSpan",
+                "class FieldChips",
+                "paintMacArea(area",
+            ] {
+                assert_eq!(links.contains(name), decorated, "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn macos_refuses_decorations_it_cannot_paint() {
+    let source = include_str!("mail/decorations.contract");
+    let app = tempfile::tempdir().unwrap();
+    std::fs::write(app.path().join("app.json"), "{}").unwrap();
+    let errors = |source: &str, origin| {
+        let plan = contract::compile(source).unwrap();
+        match exact_macos::admit::admit_plan(&plan, app.path(), origin) {
+            Ok(_) => String::new(),
+            Err(errors) => format!("{errors:?}"),
+        }
+    };
+    assert_eq!(errors(source, false), "");
+    assert!(errors(source, true).contains("field decoration reader"));
+    for (from, to, reason) in [
+        ("border-radius=6", "border-radius=\"50%\"", "points"),
+        (
+            "border-radius=6",
+            "text-shadow=\"1px 1px #fff\"",
+            "text-shadow",
+        ),
+        (" input=typed", "", "decorations"),
+    ] {
+        let found = errors(&source.replace(from, to), false);
+        assert!(found.contains(reason), "{to}: {found}");
+    }
+}

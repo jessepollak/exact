@@ -33,7 +33,7 @@ pub(crate) fn publish(
     };
     let mut wire = Vec::new();
     for span in resolved.spans {
-        let Some([flags, light, dark, background, night]) =
+        let Some([flags, light, dark, background, night, radius]) =
             (columns.decoration)(&table, &span.name)
         else {
             continue;
@@ -47,6 +47,7 @@ pub(crate) fn publish(
             (FieldSpan::OFFSET_DARK, dark),
             (FieldSpan::OFFSET_BACKGROUND_LIGHT, background),
             (FieldSpan::OFFSET_BACKGROUND_DARK, night),
+            (FieldSpan::OFFSET_RADIUS, radius),
         ] {
             bytes[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
         }

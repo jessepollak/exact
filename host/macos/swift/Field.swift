@@ -503,6 +503,7 @@ class SceneTextAreaView: NSTextView {
   override func layout() {
     super.layout()
     syncPlaceholderVisibility()
+    macAreaChanged(self)
   }
 
   required init?(coder: NSCoder) {
@@ -595,6 +596,7 @@ class SceneTextAreaView: NSTextView {
   override func didChangeText() {
     super.didChangeText()
     syncPlaceholderVisibility()
+    macAreaChanged(self)
     guard !writingValue, !hasMarkedText() else { return }
     publishEdit()
   }

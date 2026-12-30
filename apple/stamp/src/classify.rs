@@ -697,7 +697,7 @@ pub fn unlinked_wakelock(plan: &Plan) -> Option<(&'static str, &'static str)> {
 pub fn unlinked_field_decorations(plan: &Plan) -> Option<(&'static str, &'static str)> {
     exact_core_plan::field_decorations(plan).then_some((
         "prop.decorations",
-        "Omit `decorations` or build a standalone UIKit app with field decorations linked.",
+        "Omit `decorations` or build a standalone iOS or macOS app with field decorations linked.",
     ))
 }
 

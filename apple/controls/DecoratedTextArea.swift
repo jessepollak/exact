@@ -15,7 +15,13 @@ extension SessionView {
 class DecoratedTextArea: DecoratedTextAreaBase {
   private var spans: [ExactSceneFieldSpan] = []
   private var installed = false
-  private(set) var composition: CFRunLoopObserver?
+  private var watch: CompositionWatch?
+  var composition: CFRunLoopObserver? { watch?.observer }
+  private(set) lazy var chips: FieldChips = {
+    let chips = FieldChips()
+    layer.insertSublayer(chips, at: 0)
+    return chips
+  }()
   private var appliedWire = ""
   private var textChanged = false
 
@@ -34,14 +40,23 @@ class DecoratedTextArea: DecoratedTextAreaBase {
   override func layoutSubviews() {
     super.layoutSubviews()
     if !spans.isEmpty && markedTextRange != nil { applyDecorations() }
+    if spans.drawsChips { showChips() }
   }
 
-  deinit { composition.map(CFRunLoopObserverInvalidate) }
-
-  fileprivate func stopObservingComposition() {
-    composition.map(CFRunLoopObserverInvalidate)
-    composition = nil
+  override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+    super.traitCollectionDidChange(previous)
+    if spans.drawsChips { setNeedsLayout() }
   }
+
+  private func showChips() {
+    guard let layout = textLayoutManager, let font else { return }
+    let origin = CGPoint(x: textContainerInset.left, y: textContainerInset.top)
+    chips.show(spans, in: layout, length: textStorage.length, font: font, origin: origin) {
+      controlColour($0, $1).resolvedColor(with: traitCollection).cgColor
+    }
+  }
+
+  fileprivate func stopObservingComposition() { watch = nil }
 
   override func textInputResetRecycled() {
     if let layout = textLayoutManager { clearDecorations(layout) }
@@ -51,27 +66,24 @@ class DecoratedTextArea: DecoratedTextAreaBase {
   private func clearDecorations(_ layout: NSTextLayoutManager) {
     guard !spans.isEmpty else { return }
     appliedWire = ""
+    let chipped = spans.drawsChips
     spans = []
+    if chipped { showChips() }
     // TextKit moves rendering attributes with edits, even in untouched paragraphs.
     layout.invalidateRenderingAttributes(for: layout.documentRange)
   }
 
   func applyDecorations() {
-    guard composition == nil, let layout = textLayoutManager,
+    guard watch == nil, let layout = textLayoutManager,
       let host = textInputHost, let scene = host.snapshot, let id = UInt32(exactly: tag),
       host.views[id] === self
     else { return }
     if markedTextRange != nil {
       clearDecorations(layout)
-      // A same-text commit can skip both the edit and selection callbacks.
-      composition = CFRunLoopObserverCreateWithHandler(
-        nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0
-      ) { [weak self] _, _ in
-        guard self?.markedTextRange == nil else { return }
+      watch = CompositionWatch({ [weak self] in self?.markedTextRange != nil }) { [weak self] in
         self?.stopObservingComposition()
         self?.applyDecorations()
       }
-      CFRunLoopAddObserver(CFRunLoopGetMain(), composition, .commonModes)
       return
     }
     let wire = stringBytes {
@@ -84,18 +96,13 @@ class DecoratedTextArea: DecoratedTextAreaBase {
       paint(layout, in: nil)
       return
     }
-    let width = MemoryLayout<ExactSceneFieldSpan>.stride
-    guard let data = Data(base64Encoded: wire), data.count.isMultiple(of: width) else {
+    guard let next = fieldSpans(wire) else {
       host.refuse("Invalid field decoration spans")
       return
     }
     clearDecorations(layout)
     appliedWire = wire
-    spans = data.withUnsafeBytes { bytes in
-      stride(from: 0, to: bytes.count, by: width).map {
-        bytes.loadUnaligned(fromByteOffset: $0, as: ExactSceneFieldSpan.self)
-      }
-    }
+    spans = next
     if !installed {
       installed = true
       let validate = layout.renderingAttributesValidator
@@ -107,39 +114,10 @@ class DecoratedTextArea: DecoratedTextAreaBase {
     paint(layout, in: nil)
   }
 
-  private func range(_ span: ExactSceneFieldSpan, _ layout: NSTextLayoutManager) -> NSTextRange? {
-    let end = min(Int(span.end), textStorage.length)
-    guard Int(span.start) < end, let content = layout.textContentManager,
-      let a = content.location(content.documentRange.location, offsetBy: Int(span.start)),
-      let b = content.location(content.documentRange.location, offsetBy: end)
-    else { return nil }
-    return NSTextRange(location: a, end: b)
-  }
-
   private func paint(_ layout: NSTextLayoutManager, in fragment: NSTextRange?) {
     guard markedTextRange == nil else { return }
-    for span in spans {
-      guard var range = range(span, layout) else { continue }
-      if let fragment {
-        guard let part = range.intersection(fragment) else { continue }
-        range = part
-      }
-      if span.flags & 1 != 0 {
-        layout.addRenderingAttribute(
-          .foregroundColor, value: controlColour(span.light, span.dark), for: range)
-      }
-      if span.flags & 2 != 0 {
-        let background = controlColour(span.background_light, span.background_dark)
-        layout.addRenderingAttribute(.backgroundColor, value: background, for: range)
-      }
-      if span.flags & 8 != 0 {
-        layout.addRenderingAttribute(
-          .underlineStyle, value: NSUnderlineStyle.single.rawValue, for: range)
-      }
-      if span.flags & 16 != 0 {
-        layout.addRenderingAttribute(
-          .strikethroughStyle, value: NSUnderlineStyle.single.rawValue, for: range)
-      }
-    }
+    layout.paintField(spans, textStorage.length, in: fragment, controlColour)
+    // The frames are read once this pass has laid the text out.
+    if fragment == nil && spans.drawsChips { setNeedsLayout() }
   }
 }

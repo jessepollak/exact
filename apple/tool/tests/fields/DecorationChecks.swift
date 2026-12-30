@@ -128,6 +128,12 @@ import UIKit
     case 17:
       area.insertText("@ab")
     default:
+      area.insertText(String(repeating: "\nline", count: 30))
+      area.layoutIfNeeded()
+      area.contentOffset.y = 100
+      area.applyDecorations()
+      area.layoutIfNeeded()
+      if area.contentOffset.y != 100 { failures.append("repaint scrolled the editor") }
       area.resignFirstResponder()
       let id = UInt32(area.tag)
       host.views.removeValue(forKey: id)
@@ -203,14 +209,30 @@ import UIKit
       return true
     }
     let expectedInk = IndexSet(integersIn: paint)
-    let tag = paint.isEmpty ? IndexSet() : IndexSet(integer: start)
     let lines = paint.isEmpty ? IndexSet() : IndexSet(integersIn: start..<start + 3)
-    if ink != expectedInk || background != tag
+    if ink != expectedInk || !background.isEmpty
       || underline != lines.subtracting(IndexSet(integer: start + 1)) || strike != lines
     {
       failures.append(
         "stage \(stage) marked=\(area.markedTextRange != nil) \(area.text!) ink \(Array(ink)), background \(Array(background)), underline \(Array(underline)), strike \(Array(strike))"
       )
+    }
+    area.layoutIfNeeded()
+    let shown = ((area as? DecoratedTextArea)?.chips.sublayers ?? [])
+    // Stage 15 tags the line break, which has no width.
+    if shown.count != (paint.isEmpty || stage == 15 ? 0 : 2) {
+      failures.append("stage \(stage) drew \(shown.count) chips")
+    } else if let chip = shown.last {
+      let at = area.position(from: area.beginningOfDocument, offset: start)!
+      let glyph = area.firstRect(
+        for: area.textRange(from: at, to: area.position(from: at, offset: 1)!)!)
+      if chip.cornerRadius != min(6, chip.frame.width / 2) || chip.backgroundColor != yellow.cgColor
+        || abs(chip.frame.minX - glyph.minX) > 1 || abs(chip.frame.width - glyph.width) > 1
+        || !glyph.insetBy(dx: -1, dy: -1).contains(chip.frame)
+      {
+        failures.append(
+          "stage \(stage) chip \(chip.frame) radius \(chip.cornerRadius), text \(glyph)")
+      }
     }
     if (traits.userInterfaceStyle == .dark) != (stage >= 5) { failures.append("wrong appearance") }
     var permanent = [area.typingAttributes]
