@@ -293,6 +293,18 @@
       ],
       "verify": null,
       "note": "Maps hello.plan permanently on iOS, shares Arc<Plan> with the worker, mounts off-main without blocking UIKit, builds exact-plan at opt-level 3 on device, and deduplicates code/binding scans (expo/exact#16695; compiler follow-up #16696)."
+    },
+    {
+      "id": "windowed-tail-append",
+      "title": "Keep kept rows when outer rows append beside a waiting window",
+      "issue": null,
+      "commits": [
+        "c9ca319b876e53e0b1f4a653fca2dfea688d445e",
+        "9c4b0659462995b706a74a2e41246f458aaed922",
+        "98cd8447c5b49910d0b04035fb57a494fc9cf1d7"
+      ],
+      "verify": null,
+      "note": "Renders only the appended rows and settles list placement in one frame; unfiled upstream."
     }
   ]
 }
