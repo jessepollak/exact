@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "upstreamRepo": "expo/exact",
+  "base": "dc99cbfa17db9b58a75c4d59ea1132925e29d2c1",
+  "stackRef": "roots/main-dc99cbfa17",
+  "patches": [
+    {
+      "id": "ios-still-tabs-and-riding-composer",
+      "title": "Keep iOS tabs still while the keyboard moves",
+      "issue": 16471,
+      "commits": [
+        "3ecbef2a2825e5f4fda89ef214dd1bc8c2e6526f"
+      ],
+      "verify": null,
+      "note": "Includes tabs mounted in a view that fills the session."
+    }
+  ]
+}
