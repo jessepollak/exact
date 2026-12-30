@@ -41,7 +41,7 @@ pub(crate) fn publish(
     let mut wire = Vec::new();
     let mut paints = BTreeMap::new();
     for span in resolved.spans {
-        let Some([flags, light, dark, background, night]) = *paints
+        let Some([flags, light, dark, background, night, radius]) = *paints
             .entry(span.name)
             .or_insert_with_key(|name| (columns.decoration)(plan, &table, name))
         else {
@@ -56,6 +56,7 @@ pub(crate) fn publish(
             (FieldSpan::OFFSET_DARK, dark),
             (FieldSpan::OFFSET_BACKGROUND_LIGHT, background),
             (FieldSpan::OFFSET_BACKGROUND_DARK, night),
+            (FieldSpan::OFFSET_RADIUS, radius),
         ] {
             bytes[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
         }

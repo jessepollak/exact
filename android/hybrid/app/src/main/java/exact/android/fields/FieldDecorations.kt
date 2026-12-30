@@ -17,8 +17,8 @@ internal const val FIELD_DECORATIONS = true
 
 private const val TAIL_MAGIC = 0x4F434544
 
-// The scene's `FieldSpan`: seven words, and the bits of its flags.
-private const val SPAN_BYTES = 28
+// The scene's `FieldSpan`: eight words, and the bits of its flags.
+private const val SPAN_BYTES = 32
 private const val COLOUR = 1
 private const val BACKGROUND = 2
 private const val UNDERLINE = 8
@@ -53,6 +53,7 @@ internal fun decorationRanges(wire: String, dark: Boolean): List<DecorationRange
         val (start, end, flags) = List(3) { words.int }
         // Each colour is a light and a dark 0xRRGGBBAA.
         val (light, night, back, backNight) = List(4) { Integer.rotateRight(words.int, 8) }
+        words.int
         DecorationRange(start, end, flags, if (dark) night else light, if (dark) backNight else back)
     }
 }

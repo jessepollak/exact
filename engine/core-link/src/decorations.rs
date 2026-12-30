@@ -1,7 +1,9 @@
 //! Compile the scoped declarations once. The host never parses CSS.
 use super::style;
 use exact_core_plan::{handles, node_bindings, AdmissionHost, BindingKey};
-use exact_kernel_style::{style::theme, ColorValue, PropId, StyleId, StyleProps, StyleTable};
+use exact_kernel_style::{
+    style::theme, ColorValue, Dimension, PropId, StyleId, StyleProps, StyleTable,
+};
 use exact_plan::{EventKind, Plan};
 use std::{collections::BTreeSet, fmt::Write};
 
@@ -46,12 +48,12 @@ pub(super) fn pair(plan: &Plan, owner: &str, colour: ColorValue) -> Result<[u32;
 }
 
 /// The flags of a decoration, then its colour and its background in each scheme.
-fn paint(plan: &Plan, name: &str, style: &StyleProps) -> Result<[u32; 5], String> {
+fn paint(plan: &Plan, name: &str, style: &StyleProps) -> Result<[u32; 6], String> {
     let owner = format!("decoration {name}");
     if style.text_shadow.shadow().is_some() {
         return Err(format!("A native app cannot draw the `text-shadow` of its `decorations`. Remove it from `decoration {name}`."));
     }
-    let mut paint = [0u32; 5];
+    let mut paint = [0u32; 6];
     // FieldSpan flags above the paint byte. Zero leaves that trait inherited.
     if style.mask.has(StyleId::FontStyle) {
         paint[0] |= (1 + style.font_style as u32) << 8;
@@ -67,7 +69,7 @@ fn paint(plan: &Plan, name: &str, style: &StyleProps) -> Result<[u32; 5], String
     if style.mask.has(StyleId::BackgroundColor) {
         paint[0] |= 2;
         match style.background_color {
-            Some(bg) => paint[3..].copy_from_slice(&pair(plan, &owner, bg)?),
+            Some(bg) => paint[3..5].copy_from_slice(&pair(plan, &owner, bg)?),
             None if foreground => paint.copy_within(1..3, 3),
             None => return Err(format!(
                 "`background-color=\"currentcolor\"` needs an explicit `color` on `decoration {name}`. {COLOUR_REPAIR}"
@@ -76,6 +78,15 @@ fn paint(plan: &Plan, name: &str, style: &StyleProps) -> Result<[u32; 5], String
     }
     if style.mask.has(StyleId::TextDecorationLine) {
         paint[0] |= 4 | (style.text_decoration_line as u32) << 3;
+    }
+    if style.mask.has(StyleId::BorderRadiusTopLeft) {
+        // Lowering admits only the shorthand, so the corners agree.
+        let Dimension::Points(radius) = style.border_radius_top_left else {
+            return Err(format!(
+                "Use one length in points for `border-radius` in `decoration {name}`."
+            ));
+        };
+        paint[5] = radius.to_bits();
     }
     Ok(paint)
 }
@@ -88,7 +99,7 @@ fn paint(plan: &Plan, name: &str, style: &StyleProps) -> Result<[u32; 5], String
         exact_field_decorations
     )
 ))]
-pub(super) fn opened(plan: &Plan, table: &str, name: &str) -> Option<[u32; 5]> {
+pub(super) fn opened(plan: &Plan, table: &str, name: &str) -> Option<[u32; 6]> {
     let _profiles = style::bind_profiles(plan);
     let _theme = style::theme_batch::bind(plan);
     paint(plan, name, StyleTable::decode(table).ok()?.get(name)?).ok()

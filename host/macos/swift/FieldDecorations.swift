@@ -76,6 +76,17 @@ import AppKit
       manager.paintField(spans, editor.string.utf16.count, fragment.rangeInElement, colour)
     }
     layout.paintField(spans, editor.string.utf16.count, nil, colour)
+    if let area = editor as? SceneTextAreaView {
+      if spans.drawsChips {
+        let view = macAreaChips(area) ?? MacAreaChips(area)
+        view.spans = spans
+        view.dark = dark
+        view.refresh(area)
+      } else if let view = macAreaChips(area) {
+        view.spans = []
+        view.refresh(area)
+      }
+    }
   } else if let editor, editor.isFieldEditor, let layout = editor.layoutManager {
     let whole = NSRange(location: 0, length: editor.string.utf16.count)
     let marker = NSAttributedString.Key("ExactFieldPaint")
@@ -108,6 +119,10 @@ import AppKit
 
 @MainActor private func clearMacFieldPaint(_ editor: NSTextView) -> Bool {
   FieldPaintCompletion.cancel(editor)
+  if let area = editor as? SceneTextAreaView, let view = macAreaChips(area) {
+    view.spans = []
+    view.refresh(area)
+  }
   if let layout = editor.textLayoutManager {
     let key = unsafeBitCast(MacFieldPaint.self, to: UnsafeRawPointer.self)
     if let previous = objc_getAssociatedObject(layout, key) as? MacFieldPaint {
@@ -146,3 +161,40 @@ private final class MacFieldPaint {
     self.restore = restore
   }
 }
+
+/// Rounded backgrounds drawn behind a decorated text area's text.
+private final class MacAreaChips: NSView {
+  let chips = FieldChips()
+  var spans: [ExactSceneFieldSpan] = []
+  var dark = false
+
+  init(_ area: SceneTextAreaView) {
+    super.init(frame: area.bounds)
+    wantsLayer = true
+    layer?.addSublayer(chips)
+    area.addSubview(self, positioned: .below, relativeTo: nil)
+  }
+  required init?(coder: NSCoder) { preconditionFailure("create MacAreaChips from an editor") }
+
+  override var isFlipped: Bool { true }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  override func isAccessibilityElement() -> Bool { false }
+
+  func refresh(_ area: SceneTextAreaView) {
+    guard let layout = area.textLayoutManager,
+      let font = area.authoredStyle?.font ?? area.font
+    else { return }
+    if frame != area.bounds { frame = area.bounds }
+    let shown = area.hasMarkedText() ? [] : spans
+    chips.show(
+      shown, in: layout, length: area.textStorage?.length ?? 0, font: font,
+      origin: area.textContainerOrigin
+    ) { packedNSColor(self.dark ? $1 : $0).cgColor }
+  }
+}
+
+@MainActor private func macAreaChips(_ area: SceneTextAreaView) -> MacAreaChips? {
+  area.subviews.lazy.compactMap { $0 as? MacAreaChips }.first
+}
+
+@MainActor func macAreaChanged(_ area: SceneTextAreaView) { macAreaChips(area)?.refresh(area) }

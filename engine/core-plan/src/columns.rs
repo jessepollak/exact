@@ -36,7 +36,7 @@ pub struct ColumnLink {
     pub publish: Publish,
     /// What a name of a field's `decorationStyles` table paints.
     #[cfg(exact_field_decorations)]
-    pub decoration: fn(&Plan, &str, &str) -> Option<[u32; 5]>,
+    pub decoration: fn(&Plan, &str, &str) -> Option<exact_schema::decorations::Paint>,
     #[cfg(exact_inline_atoms)]
     pub atoms: crate::AtomLink,
     /// An authored test leaves a style at its initial value while the core cannot read

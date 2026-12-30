@@ -83,7 +83,7 @@ impl Lowerer<'_> {
                                     declaration.name, attr.name
                                 ),
                                 attr.span,
-                            )
+                            );
                         }
                     };
                     let component = Attr {
@@ -184,10 +184,11 @@ impl Lowerer<'_> {
 }
 
 /// What CSS's `::highlight()` admits (CSS Pseudo-Elements 4 §3.2) and the
-/// kernel has rows for: nothing that moves a line break.
-const PAINT: [&str; 5] = [
+/// kernel has rows for, and `border-radius` for the background: nothing that moves a line break.
+const PAINT: [&str; 6] = [
     "color",
     "background-color",
+    "border-radius",
     "text-decoration",
     "text-decoration-line",
     "text-shadow",
@@ -200,7 +201,7 @@ fn unsupported<T>(attr: &Attr) -> Result<T, LowerError> {
     err(
         "lower-decoration-style",
         format!(
-            "`{}` cannot style a decoration. Use `color`, `background-color`, `text-decoration`, `text-decoration-line`, `font-style` or `font-weight`",
+            "`{}` cannot style a decoration. Use `color`, `background-color`, `border-radius`, `text-decoration`, `text-decoration-line`, `font-style` or `font-weight`",
             attr.name
         ),
         attr.span,
