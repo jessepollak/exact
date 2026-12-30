@@ -305,12 +305,14 @@ class ScreenController: WindowScreen {
     count = CommandLine.arguments.contains("--two") ? 2 : 1
     let appDelegate = UIApplication.shared.delegate as? AppDelegate
     let sharedApp = appDelegate?.sharedExactApp()
+    let sharedAppFailed = appDelegate.map { sharedExactAppFailed($0) } ?? false
     markBoot("appReady")
     for i in 0..<count {
       let sessionId = appDelegate?.allocateSessionId() ?? UInt64(i + 1)
       let session = SessionView(
         frame: slot(i, of: area), identity: sessionId, openAtCreation: false,
-        exactApp: sharedApp, isPrimary: isPrimaryScene && i == 0, rooted: rootedLaunch)
+        exactApp: sharedApp, exactAppFailed: sharedAppFailed,
+        isPrimary: isPrimaryScene && i == 0, rooted: rootedLaunch)
       sessions.append(session)
       #if ACCEPTANCE
         session.prepareAcceptanceTraitsOnMount()
@@ -691,6 +693,7 @@ private func appSceneDelegate<T: UIResponder>(_ ordinary: T.Type) -> AnyClass { 
 private func prepareSharedExactApp(_: some UIResponder) {}
 @inline(__always) private func sharedExactAppIsReady(for _: some UIViewController) -> Bool { true }
 @inline(__always) private func cancelSharedExactApp(for _: some UIViewController) {}
+@inline(__always) private func sharedExactAppFailed(_: some UIResponder) -> Bool { false }
 private func ensureSharedExactApp(_: some UIResponder, _ slot: inout UnsafeMutableRawPointer?)
   -> UnsafeMutableRawPointer?
 { nil }

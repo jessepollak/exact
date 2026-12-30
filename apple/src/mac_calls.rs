@@ -3,7 +3,7 @@
 #[cfg(all(feature = "ibex-carrier", any(exact_app_http, test)))]
 use crate::url_session;
 use crate::{BootBytes, Interim, Session};
-use exact_engine_api::{Call, CallFailure, CallFailureKind, Engine, Reply};
+use exact_engine_api::{Call, CallFailure, CallFailureKind, Engine, Reply, Verdict};
 #[cfg(feature = "ibex-carrier")]
 use exact_js_ibex::IbexAppCarrier;
 use std::{
@@ -321,9 +321,7 @@ impl Worker {
         #[cfg(all(feature = "ibex-carrier", any(exact_app_http, test)))]
         self.http
             .finish(answers.iter().map(|a| Interim::info(&a.0).ticket));
-        let replied = !answers.is_empty();
         let calls = next(self, answers)?;
-        self.replied |= replied;
         #[cfg(all(feature = "ibex-carrier", any(exact_app_http, test)))]
         for call in &calls {
             let ticket = Interim::info(&call.capability).ticket;
@@ -362,19 +360,20 @@ impl Worker {
             let pending = session.modules.as_mut().ok_or("provider host missing")?;
             pending.inbox.push(work);
         }
-        self.exchange(|_worker, answers| {
+        self.exchange(|worker, answers| {
+            let mut accepted = false;
             for (ticket, reply) in answers {
                 // Only the engine can decide whether a reply still applies after navigation.
                 let settle = session.settler();
                 let loaded = session.engine()?;
                 let before = loaded.engine.next_turn_index();
                 #[cfg(feature = "data-actor")]
-                let reply = _worker.issued.settle(
+                let reply = worker.issued.settle(
                     ticket.info().ticket,
                     loaded.engine.navigation_epoch(),
                     reply,
                 );
-                let _ = loaded.engine.deliver(&ticket, reply);
+                accepted |= loaded.engine.deliver(&ticket, reply) == Verdict::Accepted;
                 if before != loaded.engine.next_turn_index() {
                     settle(loaded);
                 }
@@ -385,15 +384,17 @@ impl Worker {
                 let engine = &mut session.engine()?.engine;
                 engine.sync_auth_fence();
                 let epoch = engine.navigation_epoch();
-                if epoch != _worker.scope.epoch {
-                    _worker.scope.advance(epoch);
-                    _worker
+                if epoch != worker.scope.epoch {
+                    worker.scope.advance(epoch);
+                    worker
                         .requests
-                        .send(Request::Reset(_worker.scope.clone()))
+                        .send(Request::Reset(worker.scope.clone()))
                         .map_err(|_| "actor worker closed")?;
                 }
             }
-            session.ordinary_calls()
+            let calls = session.ordinary_calls()?;
+            worker.replied |= accepted;
+            Ok(calls)
         })
     }
 }
@@ -484,7 +485,12 @@ pub unsafe fn exchange_worker_calls(
     let worker = raw.cast::<Worker>().as_mut().ok_or("missing app worker")?;
     #[cfg(all(feature = "ibex-carrier", any(exact_app_http, test)))]
     worker.http.finish(retired.iter().copied());
-    worker.exchange(|_, answers| next(answers))
+    worker.exchange(|worker, answers| {
+        let replied = !answers.is_empty();
+        let calls = next(answers)?;
+        worker.replied |= replied;
+        Ok(calls)
+    })
 }
 
 /// # Safety
@@ -606,8 +612,8 @@ pub unsafe extern "C" fn exact_mac_calls_idle(raw: *mut c_void) -> bool {
         .is_some_and(|worker| worker.waiting == 0)
 }
 
-/// Whether a call's reply has reached the engine. A wake that only forwards a module's
-/// import delivers none.
+/// Whether an accepted call reply has landed in the engine. Wakes that only forward
+/// a module's import or deliver a stale reply rejected after navigation do not count.
 /// # Safety
 /// Only the owning window may inspect the live worker on the main thread.
 #[no_mangle]
