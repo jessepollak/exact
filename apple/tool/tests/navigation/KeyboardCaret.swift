@@ -60,6 +60,64 @@
   }
 
   extension KeyboardResizeMain {
+    // A row that rests above a tab bar must hold still until the keyboard's edge meets it.
+    static func checkRide() {
+      let (move, gap, rate, duration) = (245.0, 83.0, 24.0, 0.4)
+      for opening in [true, false] {
+        let offsets = KeyboardHost.rideOffsets(
+          move: move, gap: gap, opening: opening, rate: rate, duration: duration)
+        check(offsets.first == 0 && offsets.last == 0, "a riding row must start and end in place")
+        for (step, offset) in offsets.enumerated().dropFirst().dropLast() {
+          let turn = rate * duration * Double(step) / Double(offsets.count - 1)
+          let left = (1 + turn) * exp(-turn)
+          let raised = opening ? 1 - left : left
+          let row = -move * raised + Double(offset)
+          let edge = gap - (move + gap) * raised
+          check(abs(row - min(0, edge)) < 0.01, "a riding row must stay on the keyboard's edge")
+        }
+      }
+    }
+
+    // Constraints hold the row above a tab bar until the keyboard shortens the page past it.
+    static func checkRideStops(_ size: CGRect, _ openRect: CGRect) {
+      let screen = ScreenController()
+      let panel = FakeRootView(frame: size)
+      screen.view = panel
+      KeyboardHost.ensure(on: screen)
+      let phone = KeyboardWindow(frame: size)
+      phone.rootViewController = screen
+      phone.isHidden = false
+      let body = SessionView(frame: size, identity: 6)
+      panel.addSubview(body)
+      screen.sessions = [body]
+      let row = KeyboardField()
+      row.mockEditing = true
+      row.translatesAutoresizingMaskIntoConstraints = false
+      body.addSubview(row)
+      let low = row.bottomAnchor.constraint(equalTo: body.bottomAnchor)
+      low.priority = .defaultHigh
+      NSLayoutConstraint.activate([
+        row.widthAnchor.constraint(equalTo: body.widthAnchor),
+        row.heightAnchor.constraint(equalToConstant: 50),
+        row.bottomAnchor.constraint(lessThanOrEqualTo: body.bottomAnchor),
+        row.bottomAnchor.constraint(lessThanOrEqualTo: body.topAnchor, constant: size.maxY - 83),
+        low,
+      ])
+      func rides() -> Bool { row.layer.animation(forKey: "keyboardRide") != nil }
+      panel.fakeKeyboard.overrideFrame = .zero
+      postKeyboard(UIResponder.keyboardWillHideNotification, screenRect: nil)
+      panel.layoutIfNeeded()
+      panel.fakeKeyboard.overrideFrame = openRect
+      postKeyboard(
+        UIResponder.keyboardWillChangeFrameNotification, screenRect: openRect, duration: 1, curve: 7
+      )
+      check(rides(), "a row above the tab bar must ride on the opening keyboard")
+      panel.fakeKeyboard.overrideFrame = .zero
+      postKeyboard(UIResponder.keyboardWillHideNotification, screenRect: nil)
+      check(!rides(), "an interrupted keyboard left its motion on the riding row")
+      phone.isHidden = true
+    }
+
     static func checkGuides(_ root: FakeRootView, openRect: CGRect) {
       let sheet = UIView(frame: CGRect(x: 20, y: 120, width: 280, height: 410))
       root.addSubview(sheet)
