@@ -305,6 +305,19 @@
       ],
       "verify": null,
       "note": "Renders only the appended rows and settles list placement in one frame; unfiled upstream."
+    },
+    {
+      "id": "textarea-decorations",
+      "title": "Paint named ranges in controlled iOS and macOS textareas",
+      "issue": null,
+      "commits": [
+        "de3e6466818ee3f53c07768415c4de9807bc3733",
+        "3363ed27b9362a32a4ad796db64f8fd257d833e8",
+        "48802ed5b59e2ab01219650644edacb1f475e23c",
+        "2f41aab84b43cb0ceec09437996f1e4c424f8f4d"
+      ],
+      "verify": null,
+      "note": "Draws rounded chips behind named ranges and paints nothing while the editor holds other text; unfiled upstream."
     }
   ]
 }
