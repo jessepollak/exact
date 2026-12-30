@@ -16,41 +16,111 @@ func fieldSpans(_ wire: String) -> [ExactSceneFieldSpan]? {
   }
 }
 
+extension [ExactSceneFieldSpan] {
+  /// Rendering attributes fill square backgrounds over any layer behind the text. One rounded
+  /// span moves every background to `FieldChips`, so later spans still win overlaps.
+  var drawsChips: Bool { contains { $0.flags & 2 != 0 && $0.radius > 0 } }
+}
+
 extension ExactSceneFieldSpan {
   var range: NSRange { NSRange(location: Int(start), length: Int(end) - Int(start)) }
 
   @MainActor func paint(
-    _ colour: (UInt32, UInt32) -> Any, _ add: (NSAttributedString.Key, Any) -> Void
+    _ colour: (UInt32, UInt32) -> Any, skipBackground: Bool = false,
+    _ add: (NSAttributedString.Key, Any) -> Void
   ) {
     if flags & 1 != 0 { add(.foregroundColor, colour(light, dark)) }
-    if flags & 2 != 0 { add(.backgroundColor, colour(background_light, background_dark)) }
+    if flags & 2 != 0 && !skipBackground {
+      add(.backgroundColor, colour(background_light, background_dark))
+    }
     if flags & 8 != 0 { add(.underlineStyle, NSUnderlineStyle.single.rawValue) }
     if flags & 16 != 0 { add(.strikethroughStyle, NSUnderlineStyle.single.rawValue) }
   }
 }
 
 extension NSTextLayoutManager {
+  private func fieldRange(_ span: ExactSceneFieldSpan, _ length: Int) -> NSTextRange? {
+    let end = min(Int(span.end), length)
+    guard Int(span.start) < end, let content = textContentManager,
+      let a = content.location(content.documentRange.location, offsetBy: Int(span.start)),
+      let b = content.location(content.documentRange.location, offsetBy: end)
+    else { return nil }
+    return NSTextRange(location: a, end: b)
+  }
+
   @MainActor func paintField(
     _ spans: [ExactSceneFieldSpan], _ length: Int, _ fragment: NSTextRange?,
     _ colour: (UInt32, UInt32) -> Any
   ) {
-    guard let content = textContentManager else { return }
-    let origin = content.documentRange.location
+    let chips = spans.drawsChips
     for span in spans {
-      let end = min(Int(span.end), length)
-      guard Int(span.start) < end,
-        let a = content.location(origin, offsetBy: Int(span.start)),
-        let b = content.location(origin, offsetBy: end),
-        var range = NSTextRange(location: a, end: b)
-      else { continue }
+      guard var range = fieldRange(span, length) else { continue }
       if let fragment {
         guard let part = range.intersection(fragment) else { continue }
         range = part
       }
-      span.paint(colour) { key, value in
+      span.paint(colour, skipBackground: chips) { key, value in
         addRenderingAttribute(key, value: value, for: range)
       }
     }
+  }
+
+  /// One rectangle per line of each background, as tall as the font rather than the line.
+  fileprivate func chips(
+    _ spans: [ExactSceneFieldSpan], _ length: Int, _ font: FieldFace, _ origin: CGPoint,
+    _ colour: (UInt32, UInt32) -> CGColor
+  ) -> [FieldChips.Chip] {
+    guard spans.drawsChips else { return [] }
+    let width = textContainer?.size.width ?? 0
+    var chips: [FieldChips.Chip] = []
+    for span in spans where span.flags & 2 != 0 {
+      guard let range = fieldRange(span, length) else { continue }
+      let fill = colour(span.background_light, span.background_dark)
+      var last = CGRect.null
+      enumerateTextSegments(in: range, type: .standard, options: []) { _, frame, baseline, _ in
+        // Spaces that hang at a wrap extend past the container.
+        let right = width > 0 ? min(frame.maxX, width) : frame.maxX
+        guard right > frame.minX else { return true }
+        let rect = CGRect(
+          x: origin.x + frame.minX, y: origin.y + frame.minY + baseline - font.ascender,
+          width: right - frame.minX, height: font.ascender - font.descender)
+        // The last line of a range that ends the document is reported twice.
+        guard rect != last else { return true }
+        last = rect
+        chips.append(.init(rect: rect, radius: CGFloat(span.radius), fill: fill))
+        return true
+      }
+    }
+    return chips
+  }
+}
+
+/// Rounded backgrounds behind an editor's text.
+final class FieldChips: CALayer {
+  struct Chip: Equatable {
+    let rect: CGRect
+    let radius: CGFloat
+    let fill: CGColor
+  }
+  private var chips: [Chip] = []
+
+  func show(
+    _ spans: [ExactSceneFieldSpan], in layout: NSTextLayoutManager, length: Int, font: FieldFace,
+    origin: CGPoint, _ colour: (UInt32, UInt32) -> CGColor
+  ) {
+    let next = layout.chips(spans, length, font, origin, colour)
+    guard next != chips else { return }
+    chips = next
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    while (sublayers?.count ?? 0) > next.count { sublayers?.last?.removeFromSuperlayer() }
+    while (sublayers?.count ?? 0) < next.count { addSublayer(CALayer()) }
+    for (layer, chip) in zip(sublayers ?? [], next) {
+      layer.frame = chip.rect
+      layer.cornerRadius = min(chip.radius, chip.rect.width / 2, chip.rect.height / 2)
+      layer.backgroundColor = chip.fill
+    }
+    CATransaction.commit()
   }
 }
 

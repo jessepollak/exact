@@ -78,7 +78,7 @@ fn paint_follows_the_text_the_scheme_and_the_field() {
     let first = next(&mut session);
     // The bytes of a `FieldSpan`: its range, the bit for `color`, and that colour in each scheme.
     let words = |end: u32| {
-        let words = [3, end, 1, 0xd520_52ff, 0xff85_adff, 0, 0].map(u32::to_le_bytes);
+        let words = [3, end, 1, 0xd520_52ff, 0xff85_adff, 0, 0, 0].map(u32::to_le_bytes);
         exact_scene::exgl::encode_base64(words.as_flattened())
     };
     assert_eq!(paint(&first), (false, words(7)));

@@ -150,6 +150,7 @@ fn output(contract: &str, script: &str, seed: &dyn Fn(String) -> String) -> Outp
         ),
         "final class SceneTextAreaScroll: NSScrollView {}",
         "@MainActor func paintMacLine(_: NSTextField, owner _: SessionView? = nil, clear _: Bool = false) {}",
+        "@MainActor func macAreaChanged(_: SceneTextAreaView) {}",
         "@MainActor func dispatchAppMenuKeyEquivalent(_: SessionView, _: NSEvent) -> Bool { false }",
         part(
             "final class SceneSecureTextField:",

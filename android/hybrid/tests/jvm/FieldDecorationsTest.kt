@@ -13,7 +13,7 @@ object FieldDecorationsTest {
             .apply { words.forEach { putInt(it.toInt()) } }.array()
 
     private val wire = Base64.getEncoder().encodeToString(
-        words(0, 5, 3, 0x112233ff, 0x445566ff, 0x01020380, 0x040506ff) + words(3, 9, 24, 0, 0, 0, 0),
+        words(0, 5, 3, 0x112233ff, 0x445566ff, 0x01020380, 0x040506ff, 0) + words(3, 9, 24, 0, 0, 0, 0, 0),
     )
     private val lines = DecorationRange(3, 9, 24, 0, 0)
 

@@ -432,6 +432,8 @@ Offsets count UTF-16 code units from zero. The span includes `start` and stops b
 
 Use `color` and `background-color` for the text and its background. On Android, iOS, macOS, Linux and Windows, replace a colour from a declared `color-profile` with an sRGB value or a `light-dark` pair. Later spans win for each colour they set. To use `background-color="currentcolor"`, set an explicit `color` on the same decoration. An `unset` colour leaves that part of the range unchanged, as do `color="inherit"` and `color="currentcolor"` for the text.
 
+Set `border-radius` to one length to draw the background as a rounded chip. Each wrapped line gets its own chip, fitted to the font’s height. The chip adds no padding and moves no text.
+
 Use `text-decoration-line="underline"`, `"line-through"` or `"underline line-through"` to add lines. Overlapping lines combine. A span with `"none"` adds no line and leaves the others in place. Omit `text-shadow` or set it to `"none"`.
 
 On the web, in standalone iOS, macOS and Android apps and on Linux and Windows, `font-style` and `font-weight` change the letters of a range in a `textarea`, for example to set the comments of a source text in italics. Write a weight as its number.

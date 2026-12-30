@@ -308,7 +308,7 @@ class MacMenuView: SceneSelectView {
     ]);
     swift_sources!(swift; selected.field && selected.archive_plan.field_decorations => [
         include_str!("../swift/FieldDecorations.swift")
-    ] else "@inline(__always) func paintMacLine<T>(_ field: T, owner: SessionView? = nil, clear: Bool = false) {}\n");
+    ] else "@inline(__always) func paintMacLine<T>(_ field: T, owner: SessionView? = nil, clear: Bool = false) {}\n@inline(__always) func macAreaChanged<T>(_ area: T) {}\n");
     if selected.field_atoms && !selected.markdown_editor {
         swift.push_str("class MacMarkdownArea: SceneTextAreaView {}\n");
     }

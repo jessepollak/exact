@@ -40,6 +40,11 @@ extension ExactMacAppDelegate {
     }
     check(window.makeFirstResponder(area), "area focus")
     check(painted(area, 3) && !painted(area, 2), "area range")
+    let chipLayers = area.subviews.lazy.compactMap {
+      $0.layer?.sublayers?.first { $0 is FieldChips }
+    }.first?.sublayers ?? []
+    check(chipLayers.count == 2, "area chip count \(chipLayers.count)")
+    check(chipLayers.last?.cornerRadius == 6, "chip radius \(chipLayers.last?.cornerRadius ?? -1)")
     check(
       line.attributedStringValue.attribute(.foregroundColor, at: 3, effectiveRange: nil) as? NSColor
         == ink, "inactive line")

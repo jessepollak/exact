@@ -56,26 +56,30 @@ fn decorations_resolve_the_plans_colours() {
     for (paint, expected) in [
         (
             r#"color="color(display-p3 1 0 0)""#,
-            [1, 0xff0000ff, 0xff0000ff, 0, 0],
+            [1, 0xff0000ff, 0xff0000ff, 0, 0, 0],
         ),
         (
             r#"color="-exact-platform-color(ios labelColor, #112233)""#,
-            [1, 0x112233ff, 0x112233ff, 0, 0],
+            [1, 0x112233ff, 0x112233ff, 0, 0, 0],
         ),
-        (r#"color="mention-ink""#, [1, light, dark, 0, 0]),
+        (r#"color="mention-ink""#, [1, light, dark, 0, 0, 0]),
         (
             r#"color="mention-ink" background-color="currentcolor""#,
-            [3, light, dark, light, dark],
+            [3, light, dark, light, dark, 0],
         ),
-        (r#"background-color="transparent""#, [2, 0, 0, 0, 0]),
+        (
+            r##"background-color="#ffdd88" border-radius=6"##,
+            [2, 0, 0, 0xffdd88ff, 0xffdd88ff, 6f32.to_bits()],
+        ),
+        (r#"background-color="transparent""#, [2, 0, 0, 0, 0, 0]),
         (
             r#"background-color="unset" color="mention-ink""#,
-            [1, light, dark, 0, 0],
+            [1, light, dark, 0, 0, 0],
         ),
-        (r#"color="unset""#, [0; 5]),
-        (r#"color="inherit""#, [0; 5]),
-        (r#"color="currentcolor""#, [0; 5]),
-        (r#"text-shadow="none""#, [0; 5]),
+        (r#"color="unset""#, [0; 6]),
+        (r#"color="inherit""#, [0; 6]),
+        (r#"color="currentcolor""#, [0; 6]),
+        (r#"text-shadow="none""#, [0; 6]),
     ] {
         let src = source.replace(r#"color="mention-ink""#, paint);
         let (_, plan) = compile_ios_plan(&src);
@@ -159,4 +163,18 @@ component App:
             );
         }
     }
+}
+
+#[test]
+fn decoration_radius_takes_a_length_in_points() {
+    let source = include_str!("../tests/fields/decorations.contract").replace(
+        r#"color="mention-ink""#,
+        r##"background-color="#ffdd88" border-radius="50%""##,
+    );
+    let (app, plan) = compile_ios_plan(&source);
+    let errors = admit_ios_plan(&plan, app.path(), false).unwrap_err();
+    assert!(
+        errors.iter().any(|e| e.message.contains("points")),
+        "{errors:?}"
+    );
 }

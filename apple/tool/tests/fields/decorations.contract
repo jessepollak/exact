@@ -3,7 +3,7 @@ theme:
 
 decoration base color="#227799" background-color="#321456"
 decoration mention color="mention-ink"
-decoration tag background-color="#ffdd88" text-decoration-line="underline"
+decoration tag background-color="#ffdd88" border-radius=6 text-decoration-line="underline"
 decoration strike text-decoration-line="line-through"
 decoration both text-decoration-line="underline line-through"
 decoration plain text-decoration-line="none"

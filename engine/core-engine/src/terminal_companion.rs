@@ -273,7 +273,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             let spans = painted
                 .into_iter()
                 .map(
-                    |(range, [flags, light, dark, back, night])| FieldDecoration {
+                    |(range, [flags, light, dark, back, night, _])| FieldDecoration {
                         range: [range.start, range.end],
                         flags,
                         colour: [light, dark],

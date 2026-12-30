@@ -9,7 +9,7 @@ use exact_schema::{
 use std::collections::BTreeMap;
 
 /// A range in the displayed text and its paint, as the link's `decoration` gives it.
-pub(crate) type Painted = (Range, [u32; 5]);
+pub(crate) type Painted = (Range, exact_schema::decorations::Paint);
 
 /// Later ranges are painted over earlier ones. `None` means that the element has no record.
 pub(crate) fn resolve(
@@ -68,7 +68,7 @@ pub(crate) fn publish(
         return Ok(());
     };
     let mut wire = Vec::new();
-    for (range, [flags, light, dark, background, night]) in painted {
+    for (range, [flags, light, dark, background, night, radius]) in painted {
         let mut bytes = [0; FieldSpan::LAYOUT_SIZE];
         for (offset, word) in [
             (FieldSpan::OFFSET_START, range.start),
@@ -78,6 +78,7 @@ pub(crate) fn publish(
             (FieldSpan::OFFSET_DARK, dark),
             (FieldSpan::OFFSET_BACKGROUND_LIGHT, background),
             (FieldSpan::OFFSET_BACKGROUND_DARK, night),
+            (FieldSpan::OFFSET_RADIUS, radius),
         ] {
             bytes[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
         }

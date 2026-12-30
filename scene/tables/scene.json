@@ -6284,7 +6284,8 @@
         ["light", "u32"],
         ["dark", "u32"],
         ["background_light", "u32"],
-        ["background_dark", "u32"]
+        ["background_dark", "u32"],
+        ["radius", "f32", "Background corner radius in points."]
       ]
     },
     {

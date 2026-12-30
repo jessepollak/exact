@@ -10,6 +10,11 @@ class DecoratedTextArea: DecoratedTextAreaBase {
   private var spans: [ExactSceneFieldSpan] = []
   private var installed = false
   var composition: CFRunLoopObserver? { FieldPaintCompletion.observer(self) }
+  private(set) lazy var chips: FieldChips = {
+    let chips = FieldChips()
+    layer.insertSublayer(chips, at: 0)
+    return chips
+  }()
   private var appliedWire = ""
   private var textChanged = false
 
@@ -59,6 +64,20 @@ class DecoratedTextArea: DecoratedTextAreaBase {
   override func layoutSubviews() {
     super.layoutSubviews()
     if !spans.isEmpty && markedTextRange != nil { applyDecorations() }
+    if spans.drawsChips { showChips() }
+  }
+
+  override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+    super.traitCollectionDidChange(previous)
+    if spans.drawsChips { setNeedsLayout() }
+  }
+
+  private func showChips() {
+    guard let layout = textLayoutManager, let font = fieldFont ?? super.font else { return }
+    let origin = CGPoint(x: textContainerInset.left, y: textContainerInset.top)
+    chips.show(spans, in: layout, length: textStorage.length, font: font, origin: origin) {
+      controlColour($0, $1).resolvedColor(with: traitCollection).cgColor
+    }
   }
 
   override func textInputResetRecycled() {
@@ -71,7 +90,9 @@ class DecoratedTextArea: DecoratedTextAreaBase {
   private func clearDecorations(_ layout: NSTextLayoutManager) {
     guard !spans.isEmpty else { return }
     appliedWire = ""
+    let chipped = spans.drawsChips
     spans = []
+    if chipped { showChips() }
     // TextKit moves rendering attributes with edits, even in untouched paragraphs.
     layout.invalidateRenderingAttributes(for: layout.documentRange)
   }
@@ -122,5 +143,7 @@ class DecoratedTextArea: DecoratedTextAreaBase {
   private func paint(_ layout: NSTextLayoutManager, in fragment: NSTextRange?) {
     guard markedTextRange == nil else { return }
     layout.paintField(spans, textStorage.length, fragment, controlColour)
+    // The frames are read once this pass has laid the text out.
+    if fragment == nil && spans.drawsChips { setNeedsLayout() }
   }
 }
