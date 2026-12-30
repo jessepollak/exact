@@ -34,7 +34,7 @@ pub fn format_number(n: f64) -> String {
     exact_num::push_js(n, &mut s);
     s
 }
-use exact_plan::{bytes::Reader, ActionsId, Opcode, Operand, Plan, SlotsId, Stdlib, StrId, Value};
+use exact_plan::{bytes::Reader, ActionsId, Opcode, Plan, SlotsId, Stdlib, StrId, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuestionSite {
@@ -1125,20 +1125,15 @@ handlers! {
 }
 
 /// Decode one validated wire instruction using the format's operand table.
+/// A number operand is returned as its bits.
 pub fn instruction(r: &mut Reader<'_>) -> Result<(Opcode, [u64; 3]), Trap> {
-    let pc = r.position();
-    let malformed = |_| Trap::Malformed { pc };
-    let op = Opcode::from_wire(r.u8().map_err(malformed)?).ok_or_else(|| Trap::Malformed { pc })?;
-    let mut args = [0; 3];
-    for (arg, operand) in args.iter_mut().zip(op.operands()) {
-        *arg = match operand {
-            Operand::U8 | Operand::Enum(_) => u64::from(r.u8().map_err(malformed)?),
-            Operand::U16 => u64::from(r.u16().map_err(malformed)?),
-            Operand::U32 | Operand::Idx(_) | Operand::Str => u64::from(r.u32().map_err(malformed)?),
-            Operand::F64 => r.f64().map_err(malformed)?.to_bits(),
-        };
+    let ins = exact_plan::bytecode::decode(r).map_err(|e| Trap::Malformed { pc: e.pc })?;
+    let mut args = ins.args;
+    // Only Number has a floating-point operand, and it has no other operand.
+    if ins.op == Opcode::Number {
+        args[0] = ins.number.to_bits();
     }
-    Ok((op, args))
+    Ok((ins.op, args))
 }
 
 fn resolve(

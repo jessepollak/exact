@@ -614,7 +614,7 @@ pub(super) fn write_decode_and_validate(w: &mut String, schema: &Schema) {
     );
     let _ = writeln!(
         w,
-        "    pub fn decode_admitted_static<const ADMITTED: u128>(bytes: &'static [u8]) -> Result<Plan, PlanError> {{ Self::decode_from_admitted::<ADMITTED, false>(bytes, Some(crate::input::Lending::All(bytes)), None, false) }}"
+        "    pub fn decode_admitted_static<const ADMITTED: u128>(bytes: &'static [u8]) -> Result<Plan, PlanError> {{ Self::decode_from_admitted::<ADMITTED, false>(bytes, Some(bytes), None, false) }}"
     );
     let _ = writeln!(
         w,
@@ -626,13 +626,7 @@ pub(super) fn write_decode_and_validate(w: &mut String, schema: &Schema) {
     );
 
     w.push_str(
-        r#"    /// Borrow the pools and node bytes from a permanent mapping. Bindings
-    /// keep the same dictionary and validation order as in an owned plan.
-    pub(crate) fn decode_admitted_mapped<const ADMITTED: u128>(bytes: &'static [u8]) -> Result<Plan, PlanError> {
-        Self::decode_from_admitted::<ADMITTED, false>(bytes, Some(crate::input::Lending::Pools(bytes)), None, false)
-    }
-
-    const SCHEMA_TABLES: u128 = (1 << table_id::TYPES) | (1 << table_id::FIELDS)
+        r#"    const SCHEMA_TABLES: u128 = (1 << table_id::TYPES) | (1 << table_id::FIELDS)
         | (1 << table_id::SOURCES) | (1 << table_id::SOURCE_PARAMS);
 
     /// Read a GUI plan's strings, type graph and source signatures for a store codec.
@@ -652,7 +646,7 @@ pub(super) fn write_decode_and_validate(w: &mut String, schema: &Schema) {
         })
     }
 
-    fn decode_from_admitted<const ADMITTED: u128, const PAGED: bool>(bytes: &[u8], lent: Option<crate::input::Lending>, snapshot: Option<&str>, terminal: bool) -> Result<Plan, PlanError> {
+    fn decode_from_admitted<const ADMITTED: u128, const PAGED: bool>(bytes: &[u8], lent: Option<&'static [u8]>, snapshot: Option<&str>, terminal: bool) -> Result<Plan, PlanError> {
         let (mut plan, deferred_code) = Self::read_tables::<ADMITTED, false>(bytes, lent, snapshot, terminal, PAGED)?;
         if let Some(raw) = deferred_code.filter(|_| PAGED) {
             plan.validate_admitted_in::<ADMITTED>(&mut crate::code_pool::CodeReader::Flat(raw))?;
@@ -665,13 +659,7 @@ pub(super) fn write_decode_and_validate(w: &mut String, schema: &Schema) {
 
     // Keep the selected table reader visible beside the validator in the device link map.
     #[cfg_attr(exact_text_root, inline(never))]
-    fn read_tables<'a, const ADMITTED: u128, const SCHEMA_ONLY: bool>(bytes: &'a [u8], lent: Option<crate::input::Lending>, snapshot: Option<&str>, terminal: bool, compact_code: bool) -> Result<(Plan, Option<&'a [u8]>), PlanError> {
-        use crate::input::Lending;
-        let (pools, lent) = match lent {
-            Some(Lending::All(bytes)) => (Some(bytes), Some(bytes)),
-            Some(Lending::Pools(bytes)) => (Some(bytes), None),
-            None => (None, None),
-        };
+    fn read_tables<'a, const ADMITTED: u128, const SCHEMA_ONLY: bool>(bytes: &'a [u8], lent: Option<&'static [u8]>, snapshot: Option<&str>, terminal: bool, compact_code: bool) -> Result<(Plan, Option<&'a [u8]>), PlanError> {
 "#,
     );
     let _ = writeln!(w, "        let mut r = Reader::new(bytes);");
@@ -775,7 +763,7 @@ pub(super) fn write_decode_and_validate(w: &mut String, schema: &Schema) {
     );
     let _ = writeln!(
         w,
-        "        let strings = if (pool_mask & 1) != 0 {{ crate::pool::Strings::decode_nonempty(&mut r, bytes, pools)? }} else {{ crate::pool::Strings::default() }};"
+        "        let strings = if (pool_mask & 1) != 0 {{ crate::pool::Strings::decode_nonempty(&mut r, bytes, lent)? }} else {{ crate::pool::Strings::default() }};"
     );
     w.push_str(
         r#"        let mut deferred_code = None;
@@ -785,7 +773,7 @@ pub(super) fn write_decode_and_validate(w: &mut String, schema: &Schema) {
             if n == 0 { return Err(PlanError::BadCount(0)); }
             let at = r.position();
             let bytes = r.bytes(n)?;
-            Ok(match pools {
+            Ok(match lent {
                 _ if SCHEMA_ONLY => alloc::borrow::Cow::Borrowed(&[]),
                 Some(lent) => alloc::borrow::Cow::Borrowed(&lent[at..at + n]),
                 None if bit == 2 && compact_code && n >= crate::code_pool::PAGED_CODE_THRESHOLD => {
@@ -833,7 +821,7 @@ pub(super) fn write_decode_and_validate(w: &mut String, schema: &Schema) {
     // Empty tables use the same storage as populated ones.
     for t in &schema.tables {
         let init = if t.name == "nodes" {
-            "if pools.is_some() { Rows::lent(&[]) } else { Rows::default() }"
+            "if lent.is_some() { Rows::lent(&[]) } else { Rows::default() }"
         } else if LENT_TABLES.contains(&t.name.as_str()) {
             "if lent.is_some() { Rows::lent(&[]) } else { Rows::default() }"
         } else {
@@ -877,7 +865,7 @@ pub(super) fn write_decode_and_validate(w: &mut String, schema: &Schema) {
             )));
             let _ = writeln!(w, "                    if s.skip_rows(n, {row}) {{");
             let _ = writeln!(w, "                        let range = at..s.position();");
-            let _ = writeln!(w, "                        {} = match pools {{ Some(data) => Rows::lent(&data[range]), None => Rows::copied(&bytes[range]) }};", t.name);
+            let _ = writeln!(w, "                        {} = match lent {{ Some(data) => Rows::lent(&data[range]), None => Rows::copied(&bytes[range]) }};", t.name);
             let _ = writeln!(w, "                        continue;");
             let _ = writeln!(w, "                    }}");
         } else {

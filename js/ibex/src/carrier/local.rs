@@ -123,28 +123,44 @@ struct Invocation {
 
 impl Drop for Invocation {
     fn drop(&mut self) {
-        if self.engine.is_retired() || !self.engine.last_used_template() {
-            return;
-        }
-        let Some(pool) = self.shell_pool.upgrade() else {
-            return;
-        };
-        let Ok(mut slot) = pool.try_borrow_mut() else {
-            return;
-        };
-        if slot.is_some() {
-            return;
-        }
-        self.engine.finish_turn();
-        if let Some(mut vm) = self.engine.pooled_vm.take() {
-            vm.host_env_mut().rng = None;
-            vm.pop_roots(0);
-            *slot = Some(vm);
+        if let Some(pool) = self.shell_pool.upgrade() {
+            recycle(&mut self.engine, &pool);
         }
     }
 }
 
+/// Keep a finished realm's VM for the next local call.
+fn recycle(engine: &mut IbexEngine, pool: &RefCell<Option<Vm>>) {
+    if engine.is_retired() || !engine.last_used_template() {
+        return;
+    }
+    let Ok(mut slot) = pool.try_borrow_mut() else {
+        return;
+    };
+    if slot.is_some() {
+        return;
+    }
+    engine.finish_turn();
+    if let Some(mut vm) = engine.pooled_vm.take() {
+        vm.host_env_mut().rng = None;
+        vm.pop_roots(0);
+        *slot = Some(vm);
+    }
+}
+
 impl IbexAppCarrier {
+    /// Evaluate the module as the first local call would, and keep its realm template.
+    /// Configure the engine first: [`IbexAppCarrier::engine_mut`] drops the template.
+    pub fn warm_local(&self) -> Result<(), RuntimeFault> {
+        let (mut engine, host) = Invocation::engine(self)?;
+        {
+            let _bound = engine.turn_host.as_ref().unwrap().bind(host);
+            Invocation::prepare(self, &mut engine)?;
+        }
+        recycle(&mut engine, self.local_shell.get_or_init(Rc::default));
+        Ok(())
+    }
+
     pub fn start_local_call(&self, source: &str, args: &[u8]) -> LocalCall {
         self.start_issued(None, source, args)
     }
@@ -286,18 +302,19 @@ impl Host {
 }
 
 impl Invocation {
-    fn start(
-        carrier: &IbexAppCarrier,
-        target: Option<&str>,
-        source: &str,
-        args: &[u8],
-    ) -> Result<Self, RuntimeFault> {
-        let signature = carrier.local_signature(source, args)?;
+    fn engine(carrier: &IbexAppCarrier) -> Result<(IbexEngine, Rc<RefCell<Host>>), RuntimeFault> {
         let host = Host::open(carrier)?;
-        let mut engine = carrier
+        let engine = carrier
             .engine_for(carrier.engine.config.clone())?
             .with_turn_host();
-        let _bound = engine.turn_host.as_ref().unwrap().bind(host.clone());
+        Ok((engine, host))
+    }
+
+    /// Open the module's realm in `engine` and return its exports.
+    fn prepare(
+        carrier: &IbexAppCarrier,
+        engine: &mut IbexEngine,
+    ) -> Result<crate::JsValue, RuntimeFault> {
         let prelude = engine.host_state.clone();
         // Each call's engine is opened alike, so what one kept of the module serves the next.
         // The call borrows it only to prepare its realm, and returns it when preparing fails
@@ -310,7 +327,20 @@ impl Invocation {
         if let Some(kept) = engine.cached.take() {
             carrier.local_cache.set(Some(kept));
         }
-        let initial = prepared?;
+        prepared
+    }
+
+    fn start(
+        carrier: &IbexAppCarrier,
+        target: Option<&str>,
+        source: &str,
+        args: &[u8],
+    ) -> Result<Self, RuntimeFault> {
+        let signature = carrier.local_signature(source, args)?;
+        let (mut engine, host) = Self::engine(carrier)?;
+        let _bound = engine.turn_host.as_ref().unwrap().bind(host.clone());
+        let initial = Self::prepare(carrier, &mut engine)?;
+        let pool = carrier.local_shell.get_or_init(Rc::default);
         let vm = engine.pooled_vm.as_mut().unwrap();
         let exports = vm.push_root(initial);
         let params = decode_plan_bytes_args_to_vm(vm, args, Some(&signature.args))?;

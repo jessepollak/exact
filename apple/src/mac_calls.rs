@@ -47,6 +47,13 @@ impl Drop for Wake {
     }
 }
 
+/// Where the script carrier gets the plan: its own bytes, or the app's decoded copy.
+pub(crate) enum WorkerPlan {
+    Bytes(BootBytes),
+    #[cfg(exact_core_product)]
+    Shared(exact_plan::input::PlanRef),
+}
+
 struct Runtime {
     #[cfg(all(feature = "ibex-carrier", any(exact_app_http, test)))]
     http: std::sync::Weak<Calls>,
@@ -57,7 +64,7 @@ struct Runtime {
 }
 
 impl Runtime {
-    fn open(plan: &[u8], bytecode: Vec<u8>, library: String) -> Self {
+    fn open(plan: WorkerPlan, bytecode: Vec<u8>, library: String) -> Self {
         #[cfg(not(exact_mac_store))]
         drop(library);
         #[cfg(not(feature = "ibex-carrier"))]
@@ -66,9 +73,26 @@ impl Runtime {
             #[cfg(all(feature = "ibex-carrier", any(exact_app_http, test)))]
             http: Default::default(),
             #[cfg(feature = "ibex-carrier")]
-            ibex: IbexAppCarrier::from_bytes(plan, bytecode, Default::default()),
+            ibex: match plan {
+                WorkerPlan::Bytes(plan) => {
+                    IbexAppCarrier::from_bytes(&plan, bytecode, Default::default())
+                }
+                #[cfg(exact_core_product)]
+                WorkerPlan::Shared(plan) => {
+                    IbexAppCarrier::from_plan(plan, bytecode, Default::default())
+                }
+            },
             #[cfg(exact_mac_store)]
             store: app_store::Store::open(library.into()),
+        }
+    }
+
+    /// Evaluate the module before the first call needs it. That call reports any fault.
+    #[cfg(feature = "ibex-carrier")]
+    fn warm(&self) {
+        #[cfg(feature = "app-modules")]
+        if let Ok(ibex) = &self.ibex {
+            let _ = ibex.warm_local();
         }
     }
 
@@ -152,7 +176,7 @@ struct Worker {
 
 impl Worker {
     fn start(
-        plan: BootBytes,
+        plan: WorkerPlan,
         bytecode: Vec<u8>,
         library: String,
         wake: Wake,
@@ -174,8 +198,7 @@ impl Worker {
                     wake.post(true);
                     return;
                 };
-                let mut runtime = Runtime::open(&plan, bytecode, library);
-                drop(plan);
+                let mut runtime = Runtime::open(plan, bytecode, library);
                 #[cfg(all(feature = "app-modules", feature = "ibex-carrier"))]
                 let mut jobs = modules::Jobs::new(
                     dispatch,
@@ -186,6 +209,9 @@ impl Worker {
                 if runtime.ibex.is_err() {
                     wake.post(true);
                 }
+                // Installing a transport drops what the carrier kept, so warm after it.
+                #[cfg(all(feature = "ibex-carrier", not(any(exact_app_http, test))))]
+                runtime.warm();
                 for request in receive {
                     let answers = match request {
                         #[cfg(all(feature = "ibex-carrier", any(exact_app_http, test)))]
@@ -197,6 +223,7 @@ impl Worker {
                             if runtime.ibex.is_err() {
                                 wake.post(true);
                             }
+                            runtime.warm();
                             continue;
                         }
                         #[cfg(feature = "data-actor")]
@@ -476,9 +503,52 @@ pub unsafe extern "C" fn exact_mac_calls_start(
         notify,
         release,
     };
-    if plan.is_null()
-        || plan_len == 0
-        || (input_len != 0 && input.is_null())
+    if plan.is_null() || plan_len == 0 {
+        return std::ptr::null_mut();
+    }
+    // Only the script carrier reads the plan, so a store-only worker takes no copy.
+    let plan = if cfg!(feature = "ibex-carrier") {
+        BootBytes::from(slice::from_raw_parts(plan, plan_len))
+    } else {
+        BootBytes::from(&[][..])
+    };
+    start(WorkerPlan::Bytes(plan), input, input_len, library, wake)
+}
+
+/// As [`exact_mac_calls_start`], sharing the plan the app already decoded.
+///
+/// # Safety
+/// `app` is null or a live app handle, and need only outlive this call. The bytecode must
+/// belong to that app's plan. The other arguments are as for [`exact_mac_calls_start`].
+#[no_mangle]
+pub unsafe extern "C" fn exact_mac_calls_start_in_app(
+    app: *mut c_void,
+    input: *const u8,
+    input_len: usize,
+    library: *const c_char,
+    context: *mut c_void,
+    notify: Notify,
+    release: Callback,
+) -> *mut c_void {
+    let wake = Wake {
+        context,
+        notify,
+        release,
+    };
+    match crate::window::worker_plan(app) {
+        Some(plan) => start(plan, input, input_len, library, wake),
+        None => std::ptr::null_mut(),
+    }
+}
+
+unsafe fn start(
+    plan: WorkerPlan,
+    input: *const u8,
+    input_len: usize,
+    library: *const c_char,
+    wake: Wake,
+) -> *mut c_void {
+    if (input_len != 0 && input.is_null())
         || cfg!(feature = "ibex-carrier") != (input_len > 0)
         || cfg!(exact_mac_store) != !library.is_null()
     {
@@ -491,12 +561,6 @@ pub unsafe extern "C" fn exact_mac_calls_start(
             Ok(s) if !s.is_empty() => s.to_owned(),
             _ => return std::ptr::null_mut(),
         }
-    };
-    // Only the script carrier reads the plan, so a store-only worker takes no copy.
-    let plan = if cfg!(feature = "ibex-carrier") {
-        BootBytes::from(slice::from_raw_parts(plan, plan_len))
-    } else {
-        BootBytes::from(&[][..])
     };
     let input = if input_len == 0 {
         Vec::new()

@@ -9,6 +9,7 @@ use crate::{verify_ibc_bytes, CachedEntry, IbexEngine};
 use exact_engine_api::{Call, CallFailure, CallFailureKind, Kind, Reply};
 use exact_js_api::{BytecodeFormat, CallSignature, CompiledModule, EngineConfig, RuntimeFault};
 use exact_js_value::{PlanShapes, Shape};
+use exact_plan::input::{IntoPlan, PlanRef};
 use exact_plan::{Plan, TypesId};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
@@ -30,7 +31,7 @@ type LocalAllowedMap = BTreeMap<String, (Option<Shape>, Shape)>;
 
 /// Session-owned precompiled `.ibc` carrier answering typed [`Plan`] app calls.
 pub struct IbexAppCarrier {
-    plan: Plan,
+    plan: PlanRef,
     pub(crate) bytecode: Rc<CompiledModule>,
     sources: BTreeMap<String, SourceSpec>,
     engine: IbexEngine,
@@ -85,8 +86,13 @@ impl IbexAppCarrier {
         Self::from_plan(plan, ibc_bytes, config)
     }
 
-    /// Open a carrier from a decoded [`Plan`] and precompiled `ibc_bytes`.
-    pub fn from_plan(plan: Plan, ibc_bytes: Vec<u8>, config: EngineConfig) -> Result<Self, String> {
+    /// Open a carrier from a decoded or shared [`Plan`] and precompiled `ibc_bytes`.
+    pub fn from_plan(
+        plan: impl IntoPlan,
+        ibc_bytes: Vec<u8>,
+        config: EngineConfig,
+    ) -> Result<Self, String> {
+        let plan = plan.into_plan();
         verify_ibc_bytes(&ibc_bytes).map_err(|e| e.to_string())?;
         let mut sources = BTreeMap::new();
         let mut shapes = PlanShapes::new(&plan);

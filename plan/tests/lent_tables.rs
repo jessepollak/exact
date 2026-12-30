@@ -286,7 +286,7 @@ fn mapped_decode_only_allocates_the_owned_table_vectors() {
     let static_plan = Plan::decode_static(bytes).unwrap();
 
     assert_eq!(allocations, large_vector_allocations(owned));
-    assert!(mapped.nodes.is_lent() && !mapped.bindings.is_lent());
+    assert!(mapped.nodes.is_lent() && mapped.bindings.is_lent());
     assert!(static_plan.nodes.is_lent() && static_plan.bindings.is_lent());
     assert!(!owned.nodes.is_lent() && !owned.bindings.is_lent());
 

@@ -8,6 +8,9 @@ public final class IbexCarrierHost: AppWorkerOwner, @unchecked Sendable {
   private let lock = NSLock()
   private var worker: AppWorker?
   private weak var owner: SessionView?
+  #if OBSERVATION
+    @MainActor private var answered = false
+  #endif
 
   @MainActor func workerDidWake(_ wake: AppWorker.Wake, refused: Bool) {
     guard let owner, Self.attached(to: owner) === self else { return }
@@ -17,6 +20,10 @@ public final class IbexCarrierHost: AppWorkerOwner, @unchecked Sendable {
     }
     guard let pending else { return }
     if refused { return owner.refuse("Cannot run the bundled app bytecode") }
+    #if OBSERVATION
+      if !answered { markBoot("firstReply") }
+      answered = true
+    #endif
     if pending { owner.dispatchIbexImports() }
     owner.take()
   }
@@ -48,13 +55,22 @@ public final class IbexCarrierHost: AppWorkerOwner, @unchecked Sendable {
     return IbexCarrierHost(plan: plan, ibc: ibc)
   }
 
+  /// Start before the session opens, so the bytecode loads while the first screen is built.
+  /// `app` holds this carrier's plan, already decoded.
+  func start(in app: UnsafeMutableRawPointer) {
+    lock.withLock { startWorker(app) }
+  }
+
+  private func startWorker(_ app: UnsafeMutableRawPointer? = nil) {
+    guard worker == nil, let source else { return }
+    worker = source.plan.withUnsafeBytes {
+      AppWorker(owner: self, plan: $0.bindMemory(to: UInt8.self), ibc: source.ibc, app: app)
+    }
+  }
+
   @MainActor func pump(_ session: UnsafeMutableRawPointer) -> Bool {
     lock.withLock {
-      if worker == nil, let source {
-        worker = source.plan.withUnsafeBytes {
-          AppWorker(owner: self, plan: $0.bindMemory(to: UInt8.self), ibc: source.ibc)
-        }
-      }
+      startWorker()
       guard let worker else { return false }
       return exact_mac_calls_pump(worker.raw, session)
     }

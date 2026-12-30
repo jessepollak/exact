@@ -405,18 +405,24 @@ where
         Self::product_with(plan, id, host, links, Admitted::new)
     }
 
+    /// The links `product_with` admits, for an app that inspects its plan before a window opens.
+    pub fn admission_links(column: exact_core_plan::StyleColumn, mut links: Links) -> Links {
+        // Explicit product metrics can differ from the host's typography.
+        links.style_column.get_or_insert(column);
+        routing::link::<ROUTES>(&mut links);
+        links
+    }
+
     /// The app may reuse admission for this immutable input and these resolved links.
     pub fn product_with<P: IntoPlan>(
         shared: P,
         id: u64,
         host: HostInputs,
-        mut links: Links,
+        links: Links,
         admit: impl FnOnce(P, Links) -> Result<Admitted<DATA, SELECT>, String>,
     ) -> Result<Self, String> {
-        // Explicit product metrics can differ from the host's typography.
-        links.style_column.get_or_insert(host.column);
+        let links = Self::admission_links(host.column, links);
         let column = exact_core_plan::vocab::column_index(host.column);
-        routing::link::<ROUTES>(&mut links);
         let sample = sample(host.viewport)
             .map_err(LayoutRefusalKey::key)?
             .ok_or("use a representable viewport and body font")?;

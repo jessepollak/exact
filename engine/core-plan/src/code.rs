@@ -365,7 +365,8 @@ mod domain {
 
     pub(super) fn decode(code: &[u8]) -> Option<(Vec<Step>, u64)> {
         let mut r = exact_plan::bytes::Reader::new(code);
-        let mut steps = Vec::new();
+        // Most instructions take at least four bytes with their operands.
+        let mut steps = Vec::with_capacity(code.len() / 4 + 1);
         while !r.is_empty() {
             let pc = r.position() as u64;
             let (op, args) = exact_core_eval::instruction(&mut r).ok()?;

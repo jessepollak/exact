@@ -24,22 +24,29 @@ class AppWorker {
   let wake: Wake
   let raw: UnsafeMutableRawPointer
 
-  init?(owner: AppWorkerOwner, plan: UnsafeBufferPointer<UInt8>, ibc: Data, library: String? = nil)
-  {
+  // An app handle lends the plan its windows already share. Its bytecode must match that plan.
+  init?(
+    owner: AppWorkerOwner, plan: UnsafeBufferPointer<UInt8>, ibc: Data, library: String? = nil,
+    app: UnsafeMutableRawPointer? = nil
+  ) {
     let wake = Wake()
     wake.owner = owner
     self.wake = wake
+    let context = Unmanaged.passRetained(wake).toOpaque()
+    let notify: @convention(c) (UnsafeMutableRawPointer?, Bool) -> Void = { context, refused in
+      if let context {
+        Unmanaged<Wake>.fromOpaque(context).takeUnretainedValue().schedule(refused)
+      }
+    }
+    let release: @convention(c) (UnsafeMutableRawPointer?) -> Void = { context in
+      if let context { Unmanaged<Wake>.fromOpaque(context).release() }
+    }
     let handle = ibc.withCarrierBytes {
-      exact_mac_calls_start(
-        plan.baseAddress, plan.count, $0, $1, library, Unmanaged.passRetained(wake).toOpaque(),
-        { context, refused in
-          if let context {
-            Unmanaged<Wake>.fromOpaque(context).takeUnretainedValue().schedule(refused)
-          }
-        },
-        { context in
-          if let context { Unmanaged<Wake>.fromOpaque(context).release() }
-        })
+      if let app {
+        return exact_mac_calls_start_in_app(app, $0, $1, library, context, notify, release)
+      }
+      return exact_mac_calls_start(
+        plan.baseAddress, plan.count, $0, $1, library, context, notify, release)
     }
     guard let raw = handle.flatMap(installIbexHTTP) else { return nil }
     self.raw = raw

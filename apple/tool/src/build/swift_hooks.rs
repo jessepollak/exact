@@ -171,6 +171,15 @@ pub(crate) use gesture_hooks::is_gesture_commit;
 pub(super) use gesture_hooks::plan_uses_gesture_commits;
 pub use gesture_hooks::GESTURE_BRIDGE_C_HEADER;
 
+/// Lets Rust recognize the bundle's own plan mapping and borrow it.
+const BUNDLED_PLAN_EXPORT: &str = r#"
+@_cdecl("exact_mac_bundled_plan")
+public func exactBundledPlan(_ count: UnsafeMutablePointer<Int>) -> UnsafeRawPointer? {
+  count.pointee = bundledPlan?.length ?? 0
+  return bundledPlan?.bytes
+}
+"#;
+
 impl SwiftHooks {
     pub(super) fn configure_window_hosts(
         &mut self,
@@ -580,6 +589,7 @@ impl SwiftHooks {
     }
 
     pub(super) fn emit(&self, out: &mut String) {
+        out.push_str(BUNDLED_PLAN_EXPORT);
         out.reserve(8192);
         self.emit_scroll_links(out);
         let universal = self.resident || self.development;
@@ -1063,9 +1073,21 @@ func withTabHints(_ host: SessionView, _ scene: Snapshot, _ update: ((UInt32) ->
         }
         window_hooks::emit_owner_hooks(out, self);
         out.when(self.ibex_carrier && !self.app_http, super::APP_HTTP_STUB);
+        // Origin and account carriers can run a plan other than the shared app's.
+        let app_plan = self.window_host
+            && self.in_app_abi
+            && (shared_delivery || self.delivery == DeliveryHooks::None);
+        out.when(self.ibex_carrier, if app_plan {
+            "func installIbexCarrier(_ screen: ScreenController, _ view: SessionView) {\n\
+             \x20 let carrier = screen.prepareIbexCarrier() as? IbexCarrierHost\n\
+             \x20 IbexCarrierHost.attach(carrier, to: view)\n\
+             \x20 if let app = (UIApplication.shared.delegate as? AppDelegate)?.sharedExactApp() { carrier?.start(in: app) }\n\
+             }\n"
+        } else {
+            "func installIbexCarrier(_ screen: ScreenController, _ view: SessionView) { IbexCarrierHost.attach(screen.prepareIbexCarrier() as? IbexCarrierHost, to: view) }\n"
+        });
         out.when(self.ibex_carrier,
-            "func installIbexCarrier(_ screen: ScreenController, _ view: SessionView) { IbexCarrierHost.attach(screen.prepareIbexCarrier() as? IbexCarrierHost, to: view) }\n\
-             func closeIbexCarrierHost(_ view: SessionView) { IbexCarrierHost.detach(from: view) }\n",
+            "func closeIbexCarrierHost(_ view: SessionView) { IbexCarrierHost.detach(from: view) }\n",
         );
         super::native_views::calls::pump(
             self.app_modules,
@@ -1075,7 +1097,12 @@ func withTabHints(_ host: SessionView, _ scene: Snapshot, _ update: ((UInt32) ->
             out,
         );
         if self.window_host && self.in_app_abi {
-            window_hooks::emit_app_hooks(out, shared_delivery, self.ibex_carrier);
+            window_hooks::emit_app_hooks(
+                out,
+                shared_delivery,
+                self.ibex_carrier,
+                self.appearance && self.grouped_rows,
+            );
         }
         out.push_str("extension ScreenController {\n");
         if self.ibex_carrier {

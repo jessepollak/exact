@@ -234,6 +234,31 @@ fn ancestors(p: &Plan, id: NodesId) -> impl Iterator<Item = NodesId> + '_ {
     })
 }
 
+/// Which nodes sit below `port`. Siblings share their ancestors' answers, so a plan with
+/// many lists reads each node once per list instead of once per ancestor.
+fn descendants(p: &Plan, port: NodesId) -> Vec<bool> {
+    let mut below = vec![None; p.nodes.len()];
+    let mut path = Vec::new();
+    for i in 0..below.len() {
+        let mut at = Some(NodesId(i as u32));
+        let answer = loop {
+            let Some(n) = at else { break false };
+            if let Some(known) = below[n.0 as usize] {
+                break known;
+            }
+            path.push(n);
+            at = crate::sites::enclosing(p, n);
+            if at == Some(port) {
+                break true;
+            }
+        };
+        for n in path.drain(..) {
+            below[n.0 as usize] = Some(answer);
+        }
+    }
+    below.into_iter().map(|b| b == Some(true)).collect()
+}
+
 fn written_styles(
     p: &Plan,
     id: NodesId,
@@ -1008,11 +1033,11 @@ fn row_geometry<const COMPONENTS: bool>(
     fixed_children: &impl Fn(usize, usize) -> bool,
     count: &mut impl FnMut(String, AdmissionSite),
 ) {
-    for i in 0..p.nodes.len() {
-        let id = NodesId(i as u32);
-        if !ancestors(p, id).any(|n| n == port) {
+    for (i, below) in descendants(p, port).into_iter().enumerate() {
+        if !below {
             continue;
         }
+        let id = NodesId(i as u32);
         if !images && p.node(id).node_type == NodeType::Image as u8 {
             count("list.row-image".into(), AdmissionSite::Node(id));
         }

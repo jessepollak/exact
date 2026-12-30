@@ -21,6 +21,15 @@ func afterFrameCommit(_ action: @escaping () -> Void) -> CFRunLoopObserver? {
       entryLog.log("\(String(decoding: bytes, as: UTF8.self), privacy: .public)")
     } catch { entryLog.error("event refused: \(String(describing: error), privacy: .public)") }
   }
+  func markBoot(_ mark: String) {
+    logEvent([
+      "event": "exact-boot", "mark": mark, "ms": ProcessInfo.processInfo.systemUptime * 1000,
+    ])
+  }
+  func markFirstFrame() { afterFrameCommit { markBoot("firstFrame") } }
+#else
+  @inline(__always) func markBoot(_: String) {}
+  @inline(__always) func markFirstFrame() {}
 #endif
 // With a scene manifest, UIKit sends URLs only to the scene delegate.
 @main
@@ -78,6 +87,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     let url =
       options.urlContexts.first?.url.absoluteString ?? activity.flatMap(activityLocation)
     guard let scene = scene as? UIWindowScene else { return }
+    markBoot("willConnectTo")
+    if let delegate = UIApplication.shared.delegate as? AppDelegate {
+      prepareSharedExactApp(delegate)
+    }
     let controller = makeWindowScreen(scene)
     let restorable = supportsWindowRestoration(controller)
     let incoming: String?
@@ -289,6 +302,7 @@ class ScreenController: WindowScreen {
     count = CommandLine.arguments.contains("--two") ? 2 : 1
     let appDelegate = UIApplication.shared.delegate as? AppDelegate
     let sharedApp = appDelegate?.sharedExactApp()
+    markBoot("appReady")
     for i in 0..<count {
       let sessionId = appDelegate?.allocateSessionId() ?? UInt64(i + 1)
       let session = SessionView(
@@ -309,6 +323,7 @@ class ScreenController: WindowScreen {
         }
       #endif
     }
+    markFirstFrame()
     #if RESIDENT
       if let first = sessions.first, first.session != nil, let path = argument("--host-socket") {
         do { listener = try ResidentListener(first, path) } catch {
@@ -663,6 +678,7 @@ class ScreenController: WindowScreen {
 
 @inline(__always)
 private func appSceneDelegate<T: UIResponder>(_ ordinary: T.Type) -> AnyClass { ordinary }
+private func prepareSharedExactApp(_: some UIResponder) {}
 private func ensureSharedExactApp(_: some UIResponder, _ slot: inout UnsafeMutableRawPointer?)
   -> UnsafeMutableRawPointer?
 { nil }

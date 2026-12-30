@@ -18,6 +18,7 @@ bool exact_session_text(void *, const ExactSceneTarget *, const uint8_t *, size_
 bool exact_session_back(void *);
 bool exact_session_dismiss_modal(void *, uint64_t, uint32_t);
 void *exact_app_create(const uint8_t *, size_t);
+void exact_app_admit(void *);
 void exact_app_destroy(void *);
 uint64_t exact_app_find_window_by_target(void *, const uint8_t *, size_t);
 uint64_t exact_app_auth_epoch(void *);
