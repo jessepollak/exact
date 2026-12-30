@@ -62,10 +62,18 @@ class GrowingTextArea: SceneTextArea {
   #endif
 
   private var laidOutHeight: CGFloat?
+  private var laidOut = (height: CGFloat(0), inset: UIEdgeInsets.zero)
 
   override func textInputResetRecycled() {
     super.textInputResetRecycled()
     laidOutHeight = nil
+    laidOut = (0, .zero)
+  }
+
+  // UIKit does not lay out a non-scrolling text view again when its insets change.
+  override func adjustedContentInsetDidChange() {
+    super.adjustedContentInsetDidChange()
+    setNeedsLayout()
   }
 
   private var textHeight: CGFloat {
@@ -89,10 +97,39 @@ class GrowingTextArea: SceneTextArea {
     // A non-scrolling UITextView can retain its old contentSize after an assignment.
     laidOutHeight = hints?.content_sizing == 1 ? textHeight : nil
     let pixel = 1 / max(1, traitCollection.displayScale)
-    let scroll =
-      needsDismissalPan(self) || (laidOutHeight.map { $0 - bounds.height > pixel } ?? true)
+    let room = bounds.height - adjustedContentInset.top - adjustedContentInset.bottom
+    let scroll = needsDismissalPan(self) || (laidOutHeight.map { $0 - room > pixel } ?? true)
     if isScrollEnabled != scroll { isScrollEnabled = scroll }
-    if !scroll && contentOffset != .zero { contentOffset = .zero }
+    // Read again: an automatic adjustment depends on whether scrolling is enabled.
+    let inset = adjustedContentInset
+    let top = CGPoint(x: 0, y: -inset.top)
+    if !scroll && contentOffset != top { contentOffset = top }
+    let edited = caretRevealPending
+    let resized = laidOut != (bounds.height, inset)
+    caretRevealPending = false
+    laidOut = (bounds.height, inset)
+    // Other passes leave the offset alone, so reading earlier text is not interrupted.
+    if scroll, let laidOutHeight, edited || resized {
+      settleOffset(laidOutHeight, revealingCaret: edited)
+    }
+  }
+
+  /// UIKit scrolls to the caret before layout enables scrolling or sets the final height.
+  private func settleOffset(_ height: CGFloat, revealingCaret: Bool) {
+    let inset = adjustedContentInset
+    var y = contentOffset.y
+    if revealingCaret, let end = selectedTextRange?.end {
+      let caret = caretRect(for: end)
+      if caret.minY.isFinite && caret.maxY.isFinite {
+        var pad = textContainerInset
+        let room = bounds.height - inset.top - inset.bottom
+        if caret.height + pad.top + pad.bottom > room { pad = .zero }
+        let below = caret.maxY + pad.bottom + inset.bottom - bounds.height
+        y = min(max(y, below), caret.minY - pad.top - inset.top)
+      }
+    }
+    y = max(-inset.top, min(y, height + inset.bottom - bounds.height))
+    if contentOffset.y != y { setContentOffset(CGPoint(x: contentOffset.x, y: y), animated: false) }
   }
 }
 

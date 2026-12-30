@@ -86,6 +86,48 @@ fn seeded_sources(
         "Undo selected [{0, 13}]",
     );
     seed(
+        "skip-caret-reveal",
+        "GrowingTextArea.swift",
+        "let edited = caretRevealPending",
+        "let edited = !$active && caretRevealPending",
+        "the caret must stay visible while editing",
+    );
+    seed(
+        "padding-clips-caret",
+        "GrowingTextArea.swift",
+        "if caret.height + pad.top + pad.bottom > room",
+        "if !$active && caret.height + pad.top + pad.bottom > room",
+        "the caret must stay visible while editing",
+    );
+    seed(
+        "scroll-ignores-insets",
+        "GrowingTextArea.swift",
+        "$0 - room > pixel",
+        "$0 - ($active ? bounds.height : room) > pixel",
+        "an inset editor must scroll once its text passes the usable height",
+    );
+    seed(
+        "inset-change-skips-layout",
+        "GrowingTextArea.swift",
+        "super.adjustedContentInsetDidChange()\n    setNeedsLayout()",
+        "super.adjustedContentInsetDidChange()\n    if !$active { setNeedsLayout() }",
+        "adding insets must enable scrolling",
+    );
+    seed(
+        "recycled-keeps-layout",
+        "GrowingTextArea.swift",
+        "laidOut = (0, .zero)",
+        "if !$active { laidOut = (0, .zero) }",
+        "a recycled editor must clamp its offset at an unchanged height",
+    );
+    seed(
+        "always-reveal-caret",
+        "GrowingTextArea.swift",
+        "edited || resized {\n      settleOffset(laidOutHeight, revealingCaret: edited)",
+        "edited || resized || $active {\n      settleOffset(laidOutHeight, revealingCaret: edited || $active)",
+        "layout without an edit scrolled back to the caret",
+    );
+    seed(
         "missing-completion",
         "CompositionEnd.swift",
         "guard let mark = previous,",
@@ -802,6 +844,7 @@ fn textarea_shared_protocol_ime_readonly_and_w1_seeds_on_simulator_1245_s2() {
     sources.push(manifest.join("../controls/FieldPaste.swift"));
     sources.push(manifest.join("tests/s2_textarea/Length.swift"));
     sources.push(manifest.join("tests/s2_textarea/Normalization.swift"));
+    sources.push(manifest.join("tests/s2_textarea/CaretReveal.swift"));
     sources.push(manifest.join("tests/s2_textarea/Scrolling.swift"));
     sources.push(manifest.join("tests/s2_textarea/MixedText.swift"));
     sources.push(manifest.join("tests/s2_textarea/SplitSelection.swift"));

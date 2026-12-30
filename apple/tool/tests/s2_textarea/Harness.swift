@@ -581,6 +581,7 @@ struct TextAreaProbeMain {
     checkMixedField(host, s, single)
     checkSpacing(host, s, single, area)
     check(area.becomeFirstResponder(), "textarea refused focus")
+    checkCaretReveal(host, s, area)
 
     s.hints[2]!.content_sizing = 1
     area.frame.size.height = 100
