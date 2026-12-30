@@ -543,7 +543,7 @@ fn a_docked_keyboard_covers_the_tab_bar_and_shortens_its_pages() {
             "painted-root",
             "mountParent = routeSibling == nil ? mountTarget : outletParent",
             "mountParent = mountTarget",
-            "inside a painted root the tabs end at",
+            "at a fixed clip the page ends at",
         ),
         (
             "clips-keyboard",
@@ -577,9 +577,27 @@ fn a_docked_keyboard_covers_the_tab_bar_and_shortens_its_pages() {
         ),
         (
             "moves-inner-tabs",
-            "target === session ? keyboardCover(session) : 0",
-            "keyboardCover(session)",
+            "underKeyboard = fills ? keyboardCover(session) : 0",
+            "underKeyboard = keyboardCover(session)",
             "the inner tabs end at",
+        ),
+        (
+            "lifts-filling-tabs",
+            "target === session || lags || target.convert(bounds, to: session) == session.bounds",
+            "target === session",
+            "fills: behind the keyboard the bar ends at",
+        ),
+        (
+            "resizes-with-session",
+            "      tbc.view.autoresizingMask = []\n",
+            "",
+            "times the keyboard resized the tabs",
+        ),
+        (
+            "waits-for-mount",
+            "let lags = UIView.inheritedAnimationDuration > 0 && bounds == filledBounds",
+            "let lags = false",
+            "before the mount the page is",
         ),
         (
             "stretches-on-sync",

@@ -841,6 +841,8 @@ struct KeyboardResizeMain {
     #if SCROLL
       checkDrag(root, session, openRect)
       checkWhatFollows(root.bounds, openRect)
+      checkRide()
+      checkRideStops(root.bounds, openRect)
       checkCarets(root, openRect: openRect)
     #endif
 

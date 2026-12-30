@@ -324,6 +324,8 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
       syncTabs(
         tbc: tbc, items: items, structureChanged: structureChanged, keeps: false, on: session)
       if #available(iOS 18.0, *) { placeTabs(tbc, bar) }
+      // `layout` sizes these tabs. Resizing with the session too would animate the bar away and back.
+      tbc.view.autoresizingMask = []
       tabController = tbc
       ensureTabController(tbc: tbc, outlet: bar.outlet, on: session)
       selectTab(tbc: tbc, index: selectedTabIndex)
@@ -453,9 +455,8 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate, UINavigationContro
       }
     #endif
     let target = mountParent ?? tbc.view.superview ?? session
-    var targetBounds = target.bounds
-    // Tabs inside another view keep the size that the scene gives that view.
-    underKeyboard = target === session ? keyboardCover(session) : 0
+    var (targetBounds, fills) = tbc.bounds(of: target, in: session)
+    underKeyboard = fills ? keyboardCover(session) : 0
     targetBounds.size.height += underKeyboard
     if let holder = tbc.view.superview, holder !== target {
       (targetBounds, underKeyboard) = tabFrame(

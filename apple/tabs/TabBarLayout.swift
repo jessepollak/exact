@@ -8,6 +8,19 @@ final class PageTabController: UITabBarController {
   private var fitted: CGRect?
   private weak var column: UIView?
   private var lift: CGFloat = 0
+  private var filledBounds: CGRect?
+
+  // Tabs inside another view keep the size that the scene gives that view, unless it fills the
+  // session and so ends at the keyboard too. The keyboard resizes the session before the scene
+  // resizes that view. In between, use the session's height so the page moves with the keyboard.
+  func bounds(of target: UIView, in session: UIView) -> (bounds: CGRect, fills: Bool) {
+    var bounds = target.bounds
+    let lags = UIView.inheritedAnimationDuration > 0 && bounds == filledBounds
+    let fills = target === session || lags || target.convert(bounds, to: session) == session.bounds
+    filledBounds = fills ? bounds : nil
+    if lags { bounds.size.height = session.bounds.height }
+    return (bounds, fills)
+  }
 
   func placeList(_ box: CGRect, keyboard: CGFloat) {
     // The session can resize before the scene moves the box. Once it follows the keyboard,

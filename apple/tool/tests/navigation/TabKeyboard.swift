@@ -19,7 +19,7 @@ struct TabKeyboardMain {
 
     func run(
       _ name: String, cover: Bool = false, owners: Bool = false, inner: Bool = false,
-      open: Bool = false, restored: Bool = false, _ rest: CGRect
+      fills: Bool = false, open: Bool = false, restored: Bool = false, _ rest: CGRect
     ) {
       ownerViewport = owners
       let session = SessionView(frame: rest)
@@ -30,8 +30,9 @@ struct TabKeyboardMain {
       session.owner = owner
       session.viewportCover = cover
       root.addSubview(session)
-      let mount = inner ? UIView(frame: session.bounds) : session
-      if inner {
+      let mount = inner || fills ? UIView(frame: session.bounds) : session
+      if inner || fills {
+        if fills { mount.autoresizingMask = [.flexibleWidth, .flexibleHeight] }
         session.addSubview(mount)
         session.outletMount = mount
       }
@@ -152,6 +153,7 @@ struct TabKeyboardMain {
           settle(nil)
         }
         session.placements[1] = nil
+        session.frames[1] = nil
       }
       let bar = bottom(of: tabs.tabBar)
       let pageEnd = bottom(of: page)
@@ -197,7 +199,13 @@ struct TabKeyboardMain {
       slot.addChild(hidden)
       slot.view.addSubview(hidden.view)
       hidden.view.frame = slot.view.bounds
+      var moves = 0
+      let still = tabs.view.layer.observe(\.bounds) { _, _ in moves += 1 }
+      settle(floor - 300)
+      settle(nil)
       UIView.animate(withDuration: 0.2) { settle(floor - 300) }
+      still.invalidate()
+      expect(CGFloat(moves), 0, "times the keyboard resized the tabs")
       func animations(_ view: UIView) -> CGFloat { CGFloat(view.layer.animationKeys()?.count ?? 0) }
       expect(min(animations(nav.view), 1), 1, "animations that move the shown page")
       expect(animations(hidden.view), 0, "animations that move a hidden tab")
@@ -245,7 +253,10 @@ struct TabKeyboardMain {
         expect(bottom(of: tabs.view), rest.maxY + root.frame.maxY - floor, "resized tabs end at")
         expect(bottom(of: page), keyboardTop!, "above the keyboard a resized page ends at")
       }
-      if cover { session.placements[1] = nil }
+      if cover {
+        session.placements[1] = nil
+        session.frames[1] = nil
+      }
       root.frame = window
       // A hardware keyboard's toolbar is shorter than an iPhone's bar, so the bar still limits the
       // content. An iPad's bar is not over the content.
@@ -253,6 +264,27 @@ struct TabKeyboardMain {
       expect(bottom(of: tabs.tabBar), bar, "behind the toolbar the bar ends at")
       if !cover { expect(content(), min(clear, toolbar), "above the toolbar the content ends at") }
       settle(floor - 300)
+      if fills {
+        // The scene resizes the mount after the session, in the same animation.
+        mount.autoresizingMask = []
+        var early = 0
+        let watch = tabs.view.layer.observe(\.bounds) { _, _ in early += 1 }
+        for top in [nil, floor - 300] as [CGFloat?] {
+          UIView.animate(withDuration: 0.1) {
+            keyboardTop = top
+            session.frame = rest
+            if let top { session.frame.size.height = top - rest.minY }
+            session.layoutTabBarHost()
+            expect(nav.view.frame.height, session.bounds.height, "before the mount the page is")
+            mount.frame = session.bounds
+            session.layoutTabBarHost()
+            expect(nav.view.frame.height, session.bounds.height, "after the mount the page is")
+          }
+        }
+        watch.invalidate()
+        expect(CGFloat(early), 0, "times a late mount resized the tabs")
+        mount.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      }
       settle(nil)
       expect(bottom(of: tabs.tabBar), bar, "after dismissal the bar ends at")
       expect(bottom(of: page), pageEnd, "after dismissal the page ends at")
@@ -279,6 +311,8 @@ struct TabKeyboardMain {
     run("cover", cover: true, root.bounds)
     run("owners", owners: true, root.bounds)
     run("open", open: true, root.safeAreaLayoutGuide.layoutFrame)
+    run("fills", fills: true, root.safeAreaLayoutGuide.layoutFrame)
+    run("fills cover", cover: true, fills: true, root.bounds)
     run("inner", inner: true, root.safeAreaLayoutGuide.layoutFrame)
     if failures.isEmpty {
       print("TAB_KEYBOARD_PASSED")

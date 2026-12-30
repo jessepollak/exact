@@ -190,7 +190,24 @@ fn ios_keyboard_notifications_resize_viewport_and_update_fold_host() {
         race_seed_src,
         "first-open keyboardWillChangeFrameNotification must shrink",
     );
+    fault(
+        "leaves_the_tab_bar_early",
+        kb_src.replacen("gap * left)", "0 * left)", 1),
+        "a riding row must stay on the keyboard's edge",
+    );
     for (name, from, to, failure) in [
+        (
+            "never_rides",
+            "rideKeyboard(riders, opening: minY != nil)",
+            "_ = riders",
+            "a row above the tab bar must ride on the opening keyboard",
+        ),
+        (
+            "unfinished_ride",
+            "rider?.layer.removeAnimation(forKey: \"keyboardRide\")",
+            "_ = rider",
+            "an interrupted keyboard left its motion on the riding row",
+        ),
         (
             "swipe_stale_top",
             "y: guide.minY, width: bounds.width",

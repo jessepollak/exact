@@ -22,6 +22,7 @@ final class KeyboardHost: NSObject {
     fileprivate var fitting = false
   #endif
   private weak var resize: UIViewPropertyAnimator?
+  private weak var rider: UIView?
   #if FIELD && SCROLL
     private struct Lead {
       weak var scroll: UIScrollView?
@@ -330,6 +331,7 @@ final class KeyboardHost: NSObject {
           raw > UIView.AnimationCurve.linear.rawValue
           ? UIViewPropertyAnimator(duration: duration, dampingRatio: 1)
           : UIViewPropertyAnimator(duration: duration, curve: .init(rawValue: raw) ?? .easeInOut)
+        let riders = ridingViews(in: controller, window: root.window)
         animator.addAnimations {
           self.fitPage(controller)
           #if FIELD && SCROLL
@@ -338,6 +340,7 @@ final class KeyboardHost: NSObject {
         }
         resize = animator
         animator.startAnimation()
+        rideKeyboard(riders, opening: minY != nil)
       } else {
         root.layoutIfNeeded()
         #if FIELD && SCROLL
@@ -358,6 +361,9 @@ final class KeyboardHost: NSObject {
       // The space a shorter keyboard leaves must not move the form.
       if (minY ?? .infinity) > (laidOutMinY ?? .infinity) { lead = nil }
     #endif
+    // Stopping the resize does not remove the motion added to the riding row.
+    rider?.layer.removeAnimation(forKey: "keyboardRide")
+    rider = nil
     // A layout without a duration would add the unfinished motion to its frames.
     guard let resize, resize.state == .active else { return }
     resize.stopAnimation(true)
@@ -387,6 +393,73 @@ final class KeyboardHost: NSObject {
       defer { fitting = previous }
       controller.view.layoutIfNeeded()
     #endif
+  }
+
+  private struct Riders {
+    let session: SessionView
+    let bottom: CGFloat
+    let rows: [(view: UIView, frame: CGRect)]
+  }
+
+  // The editor's rows, outermost first, before the keyboard moves them.
+  private func ridingViews(in controller: ScreenController, window: UIWindow?) -> Riders? {
+    guard let window else { return nil }
+    let held = editor.flatMap { $0.window === window ? $0 : nil }
+    guard let input = held ?? activeEditor(in: window),
+      let session = controller.sessions.first(where: { Self.owns(input, in: $0) })
+    else { return nil }
+    var rows: [(view: UIView, frame: CGRect)] = []
+    var next: UIView? = input
+    while let view = next, view !== session {
+      rows.insert((view, view.convert(view.bounds, to: window)), at: 0)
+      next = view.superview
+    }
+    return Riders(
+      session: session, bottom: session.convert(session.bounds, to: window).maxY, rows: rows)
+  }
+
+  // A composer that rests above a tab bar travels less than the keyboard. On one shared curve it
+  // would leave early and open a gap, so it waits for the keyboard's edge and then stays on it.
+  private func rideKeyboard(_ riders: Riders?, opening: Bool) {
+    guard let riders, let window = riders.session.window else { return }
+    let bottom = riders.session.convert(riders.session.bounds, to: window).maxY
+    let travel = abs(bottom - riders.bottom)
+    for (view, before) in riders.rows {
+      guard view.window === window else { return }
+      let after = view.convert(view.bounds, to: window)
+      let move = abs(after.maxY - before.maxY)
+      let edge = opening ? bottom - after.maxY : riders.bottom - before.maxY
+      guard abs(after.height - before.height) < 1, abs(edge) < 1, move > 1, travel - move > 1
+      else { continue }
+      let keys = view.layer.animationKeys() ?? []
+      guard
+        let spring = keys.lazy.compactMap({
+          view.layer.animation(forKey: $0) as? CASpringAnimation
+        }).first
+      else { return }
+      let hold = CAKeyframeAnimation(keyPath: "position.y")
+      hold.values = Self.rideOffsets(
+        move: move, gap: travel - move, opening: opening,
+        rate: (spring.stiffness / spring.mass).squareRoot(), duration: spring.duration)
+      hold.isAdditive = true
+      hold.duration = spring.duration
+      hold.beginTime = spring.beginTime
+      view.layer.add(hold, forKey: "keyboardRide")
+      rider = view
+      return
+    }
+  }
+
+  static func rideOffsets(
+    move: CGFloat, gap: CGFloat, opening: Bool, rate: CGFloat, duration: TimeInterval
+  ) -> [CGFloat] {
+    let steps = 96
+    return (0...steps).map { step in
+      if step == 0 || step == steps { return 0 }
+      let turn = rate * CGFloat(duration) * CGFloat(step) / CGFloat(steps)
+      let left = (1 + turn) * exp(-turn)
+      return opening ? min(move * (1 - left), gap * left) : min(move * left, gap * (1 - left))
+    }
   }
 
   // An editor in a sheet or search bar can sit outside its session’s view hierarchy.
