@@ -35,8 +35,12 @@ final class UIScrollView: UIView {
   var isDragging = false, isTracking = false, isDecelerating = false
   var contentOffset = CGPoint.zero
   var contentSize = CGSize(width: 200, height: 600) {
-    didSet { if !isDragging { clamp() } }
+    didSet {
+      if watching && !CATransaction.disableActions() { animated = true }
+      if !isDragging { clamp() }
+    }
   }
+  var watching = false, animated = false
   func clamp() {
     let end = contentSize.height - bounds.height + adjustedContentInset.bottom
     contentOffset.y = min(contentOffset.y, max(-adjustedContentInset.top, end))
@@ -390,7 +394,7 @@ var answers = [(sequence: UInt32, run: UInt32, offset: Double, cancelled: Bool)]
 }
 exercise()
 
-@MainActor func shrink(duringDrag: Bool, recycle: Bool = false) {
+@MainActor func shrink(duringDrag: Bool, recycle: Bool = false, withdraw: Bool = false) {
   let view = SessionView()
   let scroll = view.views[7] as! UIScrollView
   let snapshot = view.snapshot!
@@ -402,9 +406,18 @@ exercise()
     drawing.position.y = y
     drawing.watching = true
   }
+  // The applier sets the range the host returns; only the host's own resizes are watched.
+  func resize() {
+    scroll.watching = false
+    scroll.contentSize = listSizeHook(view, scroll, 7, snapshot.size)
+    scroll.watching = true
+  }
   var jumped = false
   scroll.didScroll = { jumped = jumped || !CATransaction.disableActions() }
-  defer { check(!drawing.animated && !jumped, "the settle animated away from its offset") }
+  defer {
+    check(!drawing.animated && !jumped, "the settle animated away from its offset")
+    check(!scroll.animated, "the settle animated its content range")
+  }
   let indicator = UIView(0)
   view.views[8] = row
   scroll.subviews = [row, indicator]
@@ -418,7 +431,7 @@ exercise()
       sequence: 1, kind: 1, input_epoch: 1, run: 1, total: -10)
     noteListPlacementsHook(view, Revision())
     lay(460)
-    scroll.contentSize = listSizeHook(view, scroll, 7, snapshot.size)
+    resize()
     stageListPlacementsHook(view)
     applyListPlacementsHook(view)
     check(row.layer.position.y == 470, "a measurement moved the row before the resize")
@@ -432,7 +445,7 @@ exercise()
     sequence: 2, kind: 1, input_epoch: 1, run: 1, total: -200)
   noteListPlacementsHook(view, Revision())
   lay(270)
-  scroll.contentSize = listSizeHook(view, scroll, 7, snapshot.size)
+  resize()
   stageListPlacementsHook(view)
   check(row.layer.position.y == 470, "the frame before acknowledgement lost the reading row")
   applyListPlacementsHook(view)
@@ -447,6 +460,16 @@ exercise()
       snapshot.row = nil
       noteListPlacementsHook(view, Revision())
       check(row.layer.position.y == 270, "a new mount inherited displaced rows")
+      return
+    }
+    if withdraw {
+      scroll.isDragging = false
+      snapshot.row = nil
+      noteListPlacementsHook(view, Revision())
+      applyListPlacementsHook(view)
+      check(scroll.contentSize == snapshot.size, "a withdrawn placement kept the old end")
+      check(scroll.contentOffset.y == 340, "the shorter range did not clamp the offset")
+      check(row.layer.position.y == 270, "a withdrawn placement left rows displaced")
       return
     }
     noteListPlacementsHook(view, Revision())
@@ -468,6 +491,7 @@ exercise()
 shrink(duringDrag: true)
 shrink(duringDrag: false)
 shrink(duringDrag: true, recycle: true)
+shrink(duringDrag: true, withdraw: true)
 
 @MainActor func insertInCard() {
   let view = SessionView()
