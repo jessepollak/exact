@@ -34,10 +34,8 @@ extension SessionView {
     target: (CGPoint, CGSize, UIEdgeInsets) -> (CGFloat?, CGFloat?)
   ) -> CGPoint {
     let current = scroll.contentOffset
-    let port = scroll.bounds.size
-    let inset = scroll.adjustedContentInset
+    let (port, inset, size) = (scroll.bounds.size, scroll.adjustedContentInset, scroll.contentSize)
     let (x, y) = target(current, port, inset)
-    let size = scroll.contentSize
     func clamp(_ point: CGPoint) -> CGPoint {
       CGPoint(
         x: max(-inset.left, min(point.x, size.width + inset.right - port.width)),
@@ -57,6 +55,7 @@ extension SessionView {
     let animated = kind >= 32 && !UIAccessibility.isReduceMotionEnabled
     if animated && kind & 3 == 2 && retargetEnd(scroll, next) { return next }
     if kind >= 32 && followTarget(scroll, aim) { return next }
+    if animated { approachListTargetHook(self, scroll, id, next) }
     scroll.setContentOffset(next, animated: animated)
     if !animated {
       joinResize(scroll, from: place, end: kind & 3 == 2)
@@ -194,6 +193,8 @@ extension SessionView {
     }
   }
 }
+
+private func approachListTargetHook(_: some UIView, _: UIScrollView, _: UInt32, _: CGPoint) {}
 
 let revealTravel = "exact-reveal"
 

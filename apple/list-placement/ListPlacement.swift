@@ -69,7 +69,7 @@ private final class UIKitPlacement: AppliedPlacement {
     // UIKit owns deceleration and bounce. Give it the end expressed in
     // gesture coordinates so the translated end has the same rubber band.
     withoutActions {
-      if gesture {
+      if gesture || animates(scroll) {
         let height = pendingExtent ?? scroll.listSize
         pendingExtent = height
         let limit = max(0, height - translation)
@@ -237,6 +237,25 @@ extension SessionView {
     return listAcross(scroll)
       ? CGSize(width: scroll.listSize, height: size.height)
       : CGSize(width: size.width, height: scroll.listSize)
+  }
+
+  /// A long animated reveal would cross rows the list has not mounted. Start it near its
+  /// destination, where the rows it crosses can mount first.
+  func approachListTarget(_ scroll: UIScrollView, _ id: UInt32, _ target: CGPoint) {
+    guard let snapshot, ListPlacementHost.existing(on: snapshot)?.existingState(id) != nil
+    else { return }
+    let goal = listAcross(scroll) ? target.x : target.y
+    let (port, travel) = (scroll.listPort, goal - scroll.listOffset)
+    guard abs(travel) > 2 * port else { return }
+    let end = max(-scroll.listLeading, scroll.listSize - port + scroll.listTrailing)
+    let near = min(end, max(-scroll.listLeading, goal + (travel > 0 ? -1.5 : 1.5) * port))
+    var step = target
+    if listAcross(scroll) { step.x = near } else { step.y = near }
+    // The step is not a destination, so it must not report a completed scroll.
+    let applying = reports.applying
+    reports.applying = true
+    defer { reports.applying = applying }
+    withoutActions { scroll.setContentOffset(step, animated: false) }
   }
 
   /// A final native tick can arrive after UIKit clears isDragging and before
@@ -411,12 +430,13 @@ extension SessionView {
         continue
       }
       // A resting touch has no drag-end callback to retry a deferred request.
+      // An animated scroll has one, and a write here would cancel it.
       guard
         let placed = state.take(
           row,
           live: revealing == nil && !state.revealingStart
             && (state.gesture || scroll.isDragging
-              || scroll.isDecelerating || host.resting.contains(id)),
+              || scroll.isDecelerating || animates(scroll) || host.resting.contains(id)),
           leavingEnd: revealing != nil, superseded: state.revealingStart)
       else {
         if row == nil { state.settle(scroll) }
@@ -470,6 +490,11 @@ extension SessionView {
       refuse(sessionError())
     }
   }
+}
+
+/// UIKit is moving the offset to a destination of its own.
+@MainActor private func animates(_ scroll: UIScrollView) -> Bool {
+  (scroll as? CompletionScroll)?.animatingOffset == true
 }
 
 private func carryReveal(_: some UIScrollView, _: CGPoint) -> Bool { false }

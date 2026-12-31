@@ -29,7 +29,7 @@ class UIView {
   let tag: Int
   init(_ tag: Int, layer: CALayer = CALayer()) { (self.tag, self.layer) = (tag, layer) }
 }
-final class UIScrollView: UIView {
+class UIScrollView: UIView {
   var across = false
   var subviews: [UIView] = []
   var isDragging = false, isTracking = false, isDecelerating = false
@@ -53,6 +53,14 @@ final class UIScrollView: UIView {
   func setContentOffset(_ point: CGPoint, animated: Bool) {
     contentOffset = point
     didScroll?()
+  }
+}
+/// UIKit ends an animation when a second write replaces its destination.
+final class CompletionScroll: UIScrollView {
+  var animatingOffset = false
+  override func setContentOffset(_ point: CGPoint, animated: Bool) {
+    animatingOffset = animated
+    super.setContentOffset(point, animated: animated)
   }
 }
 func listAcross(_ scroll: UIScrollView) -> Bool { scroll.across }
@@ -526,6 +534,113 @@ exercise()
   noteListPlacementsHook(view, Revision())
   check(first.layer.position.y == 520 && second.layer.position.y == 560, "rows stayed displaced")
 }
+/// Rows above and below the reader measure shorter than their estimates during one drag.
+@MainActor func shrinkingTail() {
+  let view = SessionView()
+  let scroll = view.views[7] as! UIScrollView
+  let snapshot = view.snapshot!
+  let tail = UIView(8)
+  view.views[8] = tail
+  scroll.subviews = [tail]
+  scroll.contentSize.height = 2000
+  scroll.contentOffset.y = 900
+  scroll.isDragging = true
+  beginListGestureHook(view, scroll)
+  var end = CGFloat(2000)
+  // The last total grows the document again without passing the visual end.
+  let steps: [(height: CGFloat, total: Float)] = [
+    (1400, -200.3), (1100, -250.7), (1000, -350.1), (1050, -350.1), (1100, -400.9),
+  ]
+  for (i, step) in steps.enumerated() {
+    snapshot.row = ExactSceneScrollPlacement(
+      sequence: UInt32(i + 1), kind: 1, input_epoch: 1, run: 1, total: step.total)
+    noteListPlacementsHook(view, Revision())
+    snapshot.size.height = step.height
+    tail.layer.position.y = step.height
+    scroll.contentSize = listSizeHook(view, scroll, 7, snapshot.size)
+    stageListPlacementsHook(view)
+    applyListPlacementsHook(view)
+    end = step.height - CGFloat(step.total)
+    check(abs(scroll.contentSize.height - end) < 0.001, "the range passed the last row")
+    check(abs(tail.layer.position.y - end) < 0.001, "the last row left the end of the range")
+    check(scroll.contentOffset.y == 900, "the shorter range interrupted a drag")
+  }
+  scroll.contentOffset.y = end - 100 - 7.3
+  func gap() -> Double { mainAxis(scroll).maximum - mainAxis(scroll).offset }
+  let before = (gap: gap(), tail: tail.layer.position.y - scroll.contentOffset.y)
+  scroll.isDragging = false
+  resumeListPlacementsHook(view, scroll)
+  DispatchQueue.main.drain()
+  check(scroll.contentSize == snapshot.size, "the pending distance outlived the drag")
+  check(abs(gap() - before.gap) < 0.001, "the settle moved the reader from the end")
+  check(
+    abs(tail.layer.position.y - scroll.contentOffset.y - before.tail) < 0.001,
+    "the settle moved the last row")
+}
+/// A row that mounts during an animated scroll can request a correction or the end.
+@MainActor func animatedReveal() {
+  for kind in [UInt32(0), 1] {
+    let view = SessionView()
+    let scroll = CompletionScroll(7)
+    let snapshot = view.snapshot!
+    view.views[7] = scroll
+    scroll.setContentOffset(CGPoint(x: 0, y: 200), animated: true)
+    let recorded = answers.count
+    for sequence in [UInt32(1), 2] {
+      snapshot.row = ExactSceneScrollPlacement(
+        sequence: sequence, kind: kind, input_epoch: 0, run: 1)
+      noteListPlacementsHook(view, Revision())
+      applyListPlacementsHook(view)
+      check(scroll.animatingOffset, "a placement cancelled an animated scroll")
+      check(scroll.contentOffset.y == 200, "a placement moved an animated scroll")
+    }
+    check(answers.count == recorded, "answered a placement that waits for the animation")
+    scroll.animatingOffset = false
+    resumeListPlacementsHook(view, scroll)
+    DispatchQueue.main.drain()
+    check(scroll.contentOffset.y == (kind == 0 ? 500 : 225), "the final placement never landed")
+    check(
+      answers.count == recorded + 1 && answers.last?.sequence == 2
+        && answers.last?.cancelled == false, "the final placement was not answered once")
+  }
+}
+/// A long reveal starts within 1.5 viewports of its destination.
+@MainActor func distantReveal() {
+  func approach(
+    _ from: CGFloat, _ target: CGFloat, expected: CGFloat, placed: Bool = true,
+    inset: CGFloat = 0, height: CGFloat = 5000
+  ) {
+    let view = SessionView()
+    let scroll = CompletionScroll(7)
+    view.views[7] = scroll
+    (scroll.adjustedContentInset.top, scroll.adjustedContentInset.bottom) = (inset, inset)
+    scroll.contentSize.height = height
+    if placed {
+      view.snapshot!.row = ExactSceneScrollPlacement(
+        sequence: 1, kind: 1, input_epoch: 0, run: 1)
+      noteListPlacementsHook(view, Revision())
+    }
+    scroll.contentOffset.y = from
+    scroll.didScroll = {
+      check(view.reports.applying && CATransaction.disableActions(), "the step was a scroll")
+    }
+    approachListTargetHook(view, scroll, 7, CGPoint(x: 0, y: target))
+    check(
+      scroll.contentOffset.y == expected,
+      "\(from) to \(target) started at \(scroll.contentOffset.y)")
+    check(!view.reports.applying, "the step did not restore scroll reporting")
+  }
+  approach(0, 4900, expected: 4750)
+  approach(4900, 0, expected: 150)
+  approach(4700, 4900, expected: 4700)
+  approach(0, 4900, expected: 0, placed: false)
+  approach(4920, -20, expected: 130, inset: 20)
+  // An overscrolled short list has no 1.5 viewports to cross.
+  approach(230, 0, expected: 100, height: 200)
+}
+shrinkingTail()
+animatedReveal()
+distantReveal()
 shiftAgain()
 shrink(duringDrag: true)
 shrink(duringDrag: false)

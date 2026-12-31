@@ -20,6 +20,7 @@ pub(super) const HOOKS: &str = "\
 @MainActor @inline(__always) func revealListStartHook(_ view: SessionView, _ scroll: UIScrollView) -> Bool { view.revealListStart(scroll) }
 @MainActor @inline(__always) func boundListDragHook(_ view: SessionView, _ scroll: UIScrollView) { view.boundListDrag(scroll) }
 @MainActor @inline(__always) func beginListGestureHook(_ view: SessionView, _ scroll: UIScrollView) { view.beginListGesture(scroll) }
+@MainActor @inline(__always) func approachListTargetHook(_ view: SessionView, _ scroll: UIScrollView, _ id: UInt32, _ target: CGPoint) { view.approachListTarget(scroll, id, target) }
 @MainActor @inline(__always) func resumeListPlacementsHook(_ view: SessionView, _ scroll: UIScrollView) { view.resumeListPlacements(scroll) }
 ";
 

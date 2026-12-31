@@ -382,6 +382,45 @@ final class MeasuredScroll: UIScrollView {
   }
 }
 
+class CompletionScroll: UIScrollView {
+  var animatingOffset = false
+}
+
+@MainActor func testListTail() {
+  let host = SessionView()
+  let snap = host.snapshot!
+  let scroll = CompletionScroll(frame: CGRect(x: 0, y: 0, width: 320, height: 200))
+  let tail = UIView(frame: CGRect(x: 0, y: 960, width: 320, height: 40))
+  (scroll.tag, tail.tag) = (50, 51)
+  (host.views[50], host.views[51]) = (scroll, tail)
+  scroll.addSubview(tail)
+  scroll.contentSize = CGSize(width: 320, height: 1000)
+  scroll.contentOffset.y = 500
+  var node = ExactSceneNode()
+  node.generation = 1
+  snap.nodes[50] = node
+  snap.placements[50] = ExactSceneScrollPlacement(
+    node: 50, sequence: 1, input_epoch: 0, kind: 1, run: 1, total: -150.25)
+  scroll.animatingOffset = true
+  host.noteListPlacements([50])
+  tail.frame.origin.y = 610
+  scroll.contentSize = host.listSize(scroll, 50, CGSize(width: 320, height: 650))
+  host.applyListPlacements(staging: true)
+  host.applyListPlacements()
+  require(scroll.contentSize.height == 800.25, "the range must end at the last row")
+  require(tail.frame.maxY == 800.25, "the last row must end the range")
+  require(host.answers.isEmpty, "an animated scroll must defer its placement")
+  func gap() -> CGFloat { scroll.contentSize.height - scroll.bounds.maxY }
+  let before = (gap: gap(), tail: tail.frame.maxY - scroll.contentOffset.y)
+  scroll.animatingOffset = false
+  host.applyListPlacements()
+  require(scroll.contentSize.height == 650, "the settled range must match layout")
+  require(abs(gap() - before.gap) < 0.5, "the settle moved the reader from the end")
+  require(
+    abs(tail.frame.maxY - scroll.contentOffset.y - before.tail) < 0.5,
+    "the settle moved the last row")
+}
+
 @MainActor func testListPlacement() {
   let host = SessionView()
   let snap = host.snapshot!
@@ -1063,6 +1102,7 @@ final class TrackCompletion: NSObject, CAAnimationDelegate {}
 struct ParityMain {
   static func main() {
     testListPlacement()
+    testListTail()
     testScrollEdgeHost()
     testShadowBorders()
     testBoxShadowHost()
