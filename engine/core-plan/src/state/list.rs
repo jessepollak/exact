@@ -110,6 +110,11 @@ pub(crate) struct List {
     placement: placement::Placement,
     start_armed: bool,
     edge_armed: bool,
+    /// The reading offset after rows arrived above a consumed start edge. The reader must
+    /// travel toward the start from here, or leave the edge, to request another page.
+    paged_from: Option<f64>,
+    /// The host's last report came from its layout or its answer to a placement.
+    layout_report: bool,
     /// A mounted row was rendered again since its height was last measured: the extent
     /// the list holds may be stale until a report measures it.
     remeasure: bool,
@@ -601,6 +606,8 @@ impl List {
             placement,
             start_armed: true,
             edge_armed: true,
+            paged_from: None,
+            layout_report: false,
             remeasure: false,
             mounts: Default::default(),
             pending_reorder_drop: None,
@@ -782,9 +789,21 @@ impl List {
     fn apply_anchor(&mut self, to: placement::Restored) {
         self.offset = to.offset;
         self.anchor_shift += to.shift;
+        self.paged_from = self.paged_from.map(|from| from + to.shift);
         if const { PLACES } {
             self.placement.displace(to.displacement);
         }
+    }
+
+    /// Rows arrived above. One page answers one request, except in a list too
+    /// short to scroll, whose reader has no way to ask for the next.
+    fn page_start(&mut self, index: &SizeIndex) {
+        if self.start_armed {
+            return;
+        }
+        self.start_armed =
+            (self.port).is_none_or(|(port, ..)| index.max_offset(port) <= -index.leading());
+        self.paged_from = (!self.start_armed).then_some(self.offset);
     }
 
     fn len(&self) -> usize {
@@ -953,7 +972,6 @@ impl List {
                         index.push_front(row.identity.clone()).map_err(corrupt)?;
                         self.staged_prefix.push(row);
                     }
-                    self.start_armed = true;
                 } else {
                     for (_, row) in found.keyed {
                         index.push_back(row.identity.clone()).map_err(corrupt)?;
@@ -979,6 +997,9 @@ impl List {
                     let resolve = |i: usize| (count > 0).then(|| new_start + (i - old_start));
                     let restored = self.restore_edit(&index, self.offset, port, &anchor, resolve);
                     self.apply_anchor(restored.map_err(corrupt)?);
+                }
+                if grows && front {
+                    self.page_start(&index);
                 }
                 return Ok((ran, visits));
             }
@@ -1052,7 +1073,7 @@ impl List {
         let survived = summary.survived;
         let position = |i| index.position(&self.row(i).identity);
         let old_last = old_len.checked_sub(1).and_then(position);
-        self.start_armed |= items.is_empty() || summary.start_paged;
+        self.start_armed |= items.is_empty();
         self.edge_armed |= items.is_empty()
             || old_last.is_some_and(|i| i + 1 < items.len() || items.len() > old_len);
         let prefix_same =
@@ -1092,6 +1113,9 @@ impl List {
                 let restored = self.restore_edit(&index, self.offset, port, &anchor, restore);
                 self.apply_anchor(restored.map_err(corrupt)?);
             }
+        }
+        if summary.start_paged {
+            self.page_start(&index);
         }
         let keys = items.len() as u64;
         self.duplicates = items.iter().any(|r| r.identity.starts_with('d'));

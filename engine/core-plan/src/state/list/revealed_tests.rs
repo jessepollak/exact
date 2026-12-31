@@ -2,6 +2,7 @@
 //! journal, and the extent its own state gives it.
 use super::*;
 
+mod earlier_tests;
 mod measurement_tests;
 #[cfg(not(any(exact_host_appkit, exact_android_canvas)))]
 mod pace_tests;

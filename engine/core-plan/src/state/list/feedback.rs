@@ -1156,6 +1156,11 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 }
                 next.observed_offset = (next.offset + leading).max(0.);
                 next.reach_goal(&index, height);
+                // A host rounds its offset to a pixel. Require visible travel.
+                let asks = |from| !next.layout_report && next.offset + 1. <= from;
+                if next.paged_from.is_some_and(asks) {
+                    next.start_armed = true;
+                }
             }
             next.port = Some((height, width, body));
             next.retain_rows = old.port == next.port

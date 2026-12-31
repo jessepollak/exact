@@ -472,6 +472,9 @@ impl List {
             let end = !rows.is_empty() && rows.end == index.len();
             let settled = measured && !self.stepping_back();
             self.start_armed |= settled && !start;
+            if self.start_armed {
+                self.paged_from = None;
+            }
             self.edge_armed |= settled && !end;
             if handles_start && start && self.start_armed {
                 self.start_armed = false;

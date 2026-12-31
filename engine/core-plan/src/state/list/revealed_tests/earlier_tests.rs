@@ -1,0 +1,157 @@
+use super::*;
+use crate::{PlacementAck, PlacementPayload};
+use exact_plan::EventKind::Reachstart;
+
+const PAGE: usize = 5;
+
+fn feed(reach: &str, rows: usize) -> (Session, SlotId) {
+    let mut s = boot(&format!(
+        r#"component App
+  state rows = range({rows})
+  state asked = 0
+  action earlier
+    asked = asked + 1
+  action replace(items: number[])
+    rows = items
+  view
+    list listStyle="none" virtualized=true estimated-item-height=20 height=100 width=120 {reach} testId="feed"
+      for i in rows key=i
+        view height=40
+"#
+    ));
+    let id = s.target("feed").unwrap();
+    settle(&mut s, id, 0.);
+    assert_eq!(s.report_window(id, 0.).unwrap().edge, None);
+    // The host applies placements.
+    let (_, end) = s.window_position(id).unwrap();
+    s.report_list(id, 0., end, false, PLACEMENT_PIXEL);
+    s.publish_list(id, PLACEMENT_PIXEL, false);
+    (s, id)
+}
+
+fn show(s: &mut Session, keys: impl Iterator<Item = usize>) {
+    let rows = Value::list(keys.map(|i| Value::Number(i as f64)).collect());
+    s.action(ActionsId(1), &[rows]).unwrap();
+    drain(s);
+}
+
+/// New keys start at 1000, so a page above and a page below are distinct.
+fn prepend(s: &mut Session, page: usize, rows: usize) {
+    show(s, (0..page * PAGE).map(|i| 1000 + i).rev().chain(0..rows));
+}
+
+/// The host moves its rows by every displacement it was sent, and says so.
+fn apply_requests(s: &mut Session, id: SlotId) {
+    s.publish_list(id, PLACEMENT_PIXEL, false);
+    let request = s.list_request(id).unwrap();
+    let PlacementPayload::Delta { run, total } = request.payload else {
+        panic!("{request:?}");
+    };
+    let ack = PlacementAck {
+        sequence: request.sequence,
+        epoch: 0,
+        run,
+        applied: total,
+        offset: s.window_position(id).unwrap().0,
+        cancelled: false,
+    };
+    s.acknowledge_list(id, ack);
+    assert_eq!(s.list_request(id), None);
+}
+
+fn first_visible(s: &Session, id: SlotId) -> (Value, f64) {
+    let at = s.window_position(id).unwrap().0;
+    s.first_visible_row(id, at, 100.).unwrap()
+}
+
+#[test]
+fn an_earlier_page_at_the_start_keeps_the_first_row_in_place() {
+    let (mut s, id) = feed("reachstart=earlier", 40);
+    let before = first_visible(&s, id);
+    let shift = s.list_shift(id).unwrap();
+    prepend(&mut s, 1, 40);
+    assert_eq!(first_visible(&s, id), before);
+    // Measuring the new rows corrects their estimates above the same row.
+    let at = s.window_position(id).unwrap().0;
+    assert_eq!(at, PAGE as f64 * 20.);
+    settle(&mut s, id, at);
+    assert_eq!(first_visible(&s, id), before);
+    let at = s.window_position(id).unwrap().0;
+    assert_eq!(s.list_shift(id).unwrap() - shift, at);
+}
+
+#[test]
+fn an_earlier_page_keeps_the_first_row_when_other_rows_change_with_it() {
+    let (mut s, id) = feed("reachstart=earlier", 40);
+    let before = first_visible(&s, id);
+    show(&mut s, (1000..1005).chain((0..40).filter(|i| *i != 30)));
+    assert_eq!(first_visible(&s, id), before);
+    assert_eq!(s.window_position(id).unwrap().0, PAGE as f64 * 20.);
+}
+
+#[test]
+fn a_list_without_earlier_pages_shows_rows_inserted_at_its_start() {
+    let (mut s, id) = feed("", 40);
+    prepend(&mut s, 1, 40);
+    assert_eq!(s.window_position(id).unwrap().0, 0.);
+    assert_eq!(s.list_shift(id), Some(0.));
+    assert_eq!(first_visible(&s, id).0, Value::some(Value::str("1004")));
+}
+
+#[test]
+fn measuring_rows_at_the_start_leaves_the_list_there() {
+    let mut s = boot(
+        r#"component App
+  state asked = 0
+  state tall = false
+  action earlier
+    asked = asked + 1
+  action grow
+    tall = true
+  view
+    list listStyle="none" virtualized=true estimated-item-height=20 height=100 width=120 reachstart=earlier testId="feed"
+      for i in range(40) key=i
+        view height=(tall ? 60 : 40)
+"#,
+    );
+    let id = s.target("feed").unwrap();
+    settle(&mut s, id, 0.);
+    s.action(ActionsId(1), &[]).unwrap();
+    drain(&mut s);
+    settle(&mut s, id, 0.);
+    assert_eq!(s.window_position(id).unwrap().0, 0.);
+    assert_eq!(s.list_shift(id), Some(0.));
+}
+
+#[cfg(not(any(target_family = "wasm", exact_core_no_std)))]
+#[test]
+fn a_page_smaller_than_the_edge_waits_for_the_reader() {
+    let (mut s, id) = feed("reach-margin=\"200% 0%\" reachstart=earlier", 40);
+    prepend(&mut s, 1, 40);
+    let at = s.window_position(id).unwrap().0;
+    settle(&mut s, id, at);
+    apply_requests(&mut s, id);
+    let at = s.window_position(id).unwrap().0;
+    let maximum = 45. * 40. - 100.;
+    let report = |s: &mut Session, offset: f64, live: bool| {
+        let shown = s.report_list(id, offset, maximum, live, PLACEMENT_PIXEL);
+        s.report_window(id, shown).unwrap().edge
+    };
+    for _ in 0..5 {
+        assert_eq!(report(&mut s, at, false), None, "a layout report paged");
+    }
+    // A clamp or a repeated sample is not travel, and neither is moving down.
+    assert_eq!(report(&mut s, at - 10., false), None);
+    assert_eq!(report(&mut s, at, true), None);
+    assert_eq!(report(&mut s, at + 10., true), None);
+    assert_eq!(report(&mut s, at - 10., true), Some(Reachstart));
+    assert_eq!(report(&mut s, at - 20., true), None);
+}
+
+#[test]
+fn a_list_too_short_to_scroll_asks_again_after_a_page() {
+    let (mut s, id) = feed("reachstart=earlier", 1);
+    show(&mut s, [1000, 0].into_iter());
+    assert_eq!(s.report_window(id, 0.).unwrap().edge, Some(Reachstart));
+    assert_eq!(s.report_window(id, 0.).unwrap().edge, None);
+}

@@ -1135,6 +1135,9 @@ mod shown;
 #[cfg(exact_host_appkit)]
 mod reveals;
 
+#[cfg(exact_host_appkit)]
+mod held;
+
 mod covered;
 
 const SNAP: &str = r#"component App:

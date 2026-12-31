@@ -659,6 +659,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             Origin::Layout
         };
         placement.nearest &= origin == Origin::Directed;
+        list.layout_report = origin != Origin::User;
         if cfg!(exact_host_appkit) && live {
             placement.goal = None;
         }

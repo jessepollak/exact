@@ -1,0 +1,48 @@
+//! What an AppKit list reports while a gesture goes on over an edit. The host moves its
+//! document under the clip and reports offsets in that document (LLP 1172.002.001).
+use super::*;
+
+const SEEN: &str = "`${y}/${e.scrollTop}/${e.scrollHeight}/${e.firstVisibleKey ?? \"none\"}/${e.firstVisibleOffset}`";
+
+fn listened() -> Lab {
+    let source = source("scroll=moved", 200)
+        .replace(
+            "  action jump",
+            &format!("  state seen = \"\"\n  state events = 0\n  action moved(x: number, y: number, e: ScrollEvent)\n    seen = {SEEN}\n    events = events + 1\n  action jump"),
+        )
+        .replace(
+            "text \"Jump\"",
+            "text \"Jump\" testId=`seen-${seen}`\n        text \"Events\" testId=`events-${events}`",
+        );
+    let mut lab = Lab::from_source(&source, Some(0.));
+    lab.engine.set_scroll_interactive(true);
+    lab.scroll(400., 7800.);
+    assert!(lab.mounted("seen-400/400/8000/10/0"));
+    lab
+}
+
+/// The host shows the page of 76 rows and answers in the same frame.
+fn show_page(lab: &mut Lab) {
+    lab.take();
+    let row = lab.row().unwrap();
+    assert_eq!(row.total, 3040.);
+    lab.answer(row, 3040., 3450.);
+    lab.take();
+}
+
+#[test]
+fn rows_above_the_old_start_stay_mounted_under_a_gesture() {
+    let mut lab = listened();
+    lab.run_press("page");
+    show_page(&mut lab);
+    for (at, item) in [
+        (3080., "item-77"),
+        (2740., "item-68"),
+        (2040., "item-51"),
+        (0., "item-0"),
+    ] {
+        lab.scroll(at, 10840.);
+        assert_eq!(lab.row(), None, "the rows moved at {at}");
+        assert!(lab.mounted(item), "blank at {at}");
+    }
+}
