@@ -241,6 +241,7 @@ static inline void *exact_mac_calls_start_in_app(void *app, const uint8_t *p, si
   return app ? app : n ? (void *)(uintptr_t)*p : NULL;
 }
 bool exact_mac_calls_pump(void *, void *);
+static inline bool exact_mac_calls_replied(void *worker) { return false; }
 static inline void exact_mac_calls_close(void *worker) {}
 ",
     )
@@ -319,6 +320,10 @@ public func exactSwiftVerifyIbexCarrier(\n\
     );
 
     let args = Value::list(vec![Value::str("hello")]).to_bytes();
+    std::hint::black_box((
+        exact_apple_session::mac_calls::exact_mac_calls_start_in_app as usize,
+        exact_apple_session::mac_calls::exact_mac_calls_replied as usize,
+    ));
     let mut reply = vec![0u8; 256];
     let n = unsafe {
         let handle = dlopen(CString::new(s(&library)).unwrap().as_ptr(), 2);
@@ -909,7 +914,7 @@ fn nested_imports_finish_while_the_scene_and_ordinary_replies_wait() {
         app_modules::{exact_app_modules_live, exact_app_modules_reply, exact_app_modules_settled},
         mac_calls::{
             exact_mac_calls_close, exact_mac_calls_idle, exact_mac_calls_pump,
-            exact_mac_calls_start, exact_mac_calls_transfer,
+            exact_mac_calls_replied, exact_mac_calls_start, exact_mac_calls_transfer,
         },
     };
     use exact_engine_api::{Acknowledgement, Engine};
@@ -1022,12 +1027,15 @@ export async function write() {
     assert!(!unsafe { exact_mac_calls_transfer(worker, raw(&mut session)) });
     assert!(!unsafe { exact_mac_calls_idle(worker) });
     assert_eq!(session.engine().unwrap().next_turn_index(), before);
+    // Six imports have crossed, but no call's reply has.
+    assert!(!unsafe { exact_mac_calls_replied(worker) });
     assert!(session.acknowledge_revision(Acknowledgement {
         session: revision.header.session,
         revision: revision.header.revision,
         generation: revision.header.generation,
     }));
     assert!(unsafe { exact_mac_calls_pump(worker, raw(&mut session)) });
+    assert!(unsafe { exact_mac_calls_replied(worker) });
     assert!(unsafe { exact_mac_calls_idle(worker) });
     unsafe { exact_mac_calls_close(worker) };
     assert_eq!(

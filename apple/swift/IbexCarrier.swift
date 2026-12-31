@@ -18,6 +18,7 @@ public final class IbexCarrierHost: AppWorkerOwner, @unchecked Sendable {
     }
   }
   private weak var owner: SessionView?
+  @MainActor private var answered = false
 
   var servicesPresenter: AnyObject? { owner }
 
@@ -62,8 +63,19 @@ public final class IbexCarrierHost: AppWorkerOwner, @unchecked Sendable {
     return hasAppCode ? IbexCarrierHost(plan: plan, ibc: Data()) : nil
   }
 
+  /// Start before the session opens, so the bytecode loads while the first screen is built.
+  @MainActor func start() { lock.withLock { startWorker() } }
+
+  @MainActor private func startWorker() {
+    guard worker == nil, let source else { return }
+    worker = source.plan.withUnsafeBytes {
+      AppWorker(owner: self, app: app?(), plan: $0.bindMemory(to: UInt8.self), ibc: source.ibc)
+    }
+  }
+
   @MainActor func pump(_ session: UnsafeMutableRawPointer) -> Bool {
     withWorker(start: true) { worker in
+      defer { markBootIf(&answered, "firstReply") { exact_mac_calls_replied(worker.raw) } }
       let ok = exact_mac_calls_pump(worker.raw, session)
       if ok {
         worker.scheduleStreamFrame { [weak self] in
@@ -87,11 +99,7 @@ public final class IbexCarrierHost: AppWorkerOwner, @unchecked Sendable {
   // After a reload a prompt can be the first use. Its completion must never start a worker.
   @MainActor func withWorker<T>(start: Bool = false, _ body: (AppWorker) -> T?) -> T? {
     lock.withLock {
-      if start, worker == nil, let source {
-        worker = source.plan.withUnsafeBytes {
-          AppWorker(owner: self, app: app?(), plan: $0.bindMemory(to: UInt8.self), ibc: source.ibc)
-        }
-      }
+      if start { startWorker() }
       return worker.flatMap(body)
     }
   }

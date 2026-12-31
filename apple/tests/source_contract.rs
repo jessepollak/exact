@@ -923,6 +923,8 @@ FALLBACK
 SUPPORT
 struct UIWindowScene {}
 typealias UIScene = UIWindowScene
+func markBoot(_: String) {}
+func prepareSharedExactApp(_: AppDelegate) {}
 func makeWindowScreen(_ scene: UIWindowScene) -> ScreenController { ScreenController() }
 struct Context: Hashable { let url: URL }
 typealias UIOpenURLContext = Context

@@ -491,8 +491,8 @@ final class SessionView: UIView {
   #endif
   init(
     frame: CGRect, identity: UInt64, openAtCreation: Bool = true,
-    exactApp: UnsafeMutableRawPointer? = nil, isPrimary: Bool = true, rooted: Bool = false,
-    screen: UIViewController? = nil
+    exactApp: UnsafeMutableRawPointer? = nil, exactAppFailed: Bool = false,
+    isPrimary: Bool = true, rooted: Bool = false, screen: UIViewController? = nil
   ) {
     self.identity = identity
     super.init(frame: frame)
@@ -512,7 +512,7 @@ final class SessionView: UIView {
             $0, identity, isPrimary, rooted, Float(viewport.width), Float(viewport.height), font,
             openImmediately)
         }
-        if raw == nil {
+        if raw == nil, !exactAppFailed {
           let bytes = try loadDeliveryPlan(self) ?? liveDevPlan(for: screen) ?? loadBundledPlan()
           #if RESIDENT && (DIALOG_COMMANDS || BACK_GUARDS || AUTHORED_INERT)
             let flags = bytes.withUnsafeBytes {

@@ -21,6 +21,22 @@ func afterFrameCommit(_ action: @escaping () -> Void) -> CFRunLoopObserver? {
       entryLog.log("\(String(decoding: bytes, as: UTF8.self), privacy: .public)")
     } catch { entryLog.error("event refused: \(String(describing: error), privacy: .public)") }
   }
+  func markBoot(_ mark: String) {
+    logEvent([
+      "event": "exact-boot", "mark": mark, "ms": ProcessInfo.processInfo.systemUptime * 1000,
+    ])
+  }
+  func markFirstFrame() { afterFrameCommit { markBoot("firstFrame") } }
+  func markBootIf(_ flag: inout Bool, _ mark: String, _ ready: () -> Bool) {
+    if !flag, ready() {
+      flag = true
+      markBoot(mark)
+    }
+  }
+#else
+  @inline(__always) func markBoot(_: String) {}
+  @inline(__always) func markFirstFrame() {}
+  @inline(__always) func markBootIf(_: inout Bool, _: String, _: () -> Bool) {}
 #endif
 // With a scene manifest, UIKit sends URLs only to the scene delegate.
 @main
@@ -75,6 +91,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     let spotlight = spotlightActivity(activities)
     let activity = spotlight == nil ? activities.first : nil
     guard let scene = scene as? UIWindowScene else { return }
+    markBoot("willConnectTo")
+    if let delegate = UIApplication.shared.delegate as? AppDelegate {
+      prepareSharedExactApp(delegate)
+    }
     let controller = makeWindowScreen(scene)
     let url =
       options.urlContexts.first?.url.absoluteString ?? quickActionLocation(controller, options)
@@ -155,6 +175,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     let screen = window?.rootViewController as? ScreenController
     stopLiveDevReloader(screen)
     suspendRestoration(screen)
+    if let screen { cancelSharedExactApp(for: screen) }
     screen?.sessions.forEach { $0.dispose() }
   }
   func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
@@ -289,7 +310,7 @@ class ScreenController: WindowScreen {
       super.viewDidAppear(animated)
       guard !appearedForAcceptance else { return }
       appearedForAcceptance = true
-      runAcceptanceAfterAppear()
+      if !sessions.isEmpty { runAcceptanceAfterAppear() }
     }
   #endif
   private var count = 1
@@ -324,6 +345,7 @@ class ScreenController: WindowScreen {
           sessions.enumerated().map { idx, s in s.resize(slot(idx, of: area)) }.contains(true))
       #endif
     }
+    guard sharedExactAppIsReady(for: self) else { return }
     openSessions(in: area)
   }
 
@@ -332,6 +354,8 @@ class ScreenController: WindowScreen {
   ) {
     let appDelegate = UIApplication.shared.delegate as? AppDelegate
     let sharedApp = appDelegate?.sharedExactApp()
+    let sharedAppFailed = appDelegate.map { sharedExactAppFailed($0) } ?? false
+    markBoot("appReady")
     for i in indices {
       let session: SessionView
       if let pending = adoptPendingSession(appDelegate, frame(i)) {
@@ -340,7 +364,8 @@ class ScreenController: WindowScreen {
         let sessionId = appDelegate?.allocateSessionId() ?? UInt64(i + 1)
         session = SessionView(
           frame: frame(i), identity: sessionId, openAtCreation: false,
-          exactApp: sharedApp, isPrimary: isPrimaryScene && i == 0, rooted: rootedLaunch,
+          exactApp: sharedApp, exactAppFailed: sharedAppFailed, isPrimary: isPrimaryScene && i == 0,
+          rooted: rootedLaunch,
           screen: self
         )
       }
@@ -371,6 +396,7 @@ class ScreenController: WindowScreen {
   func openSessions(in area: CGRect) {
     count = CommandLine.arguments.contains("--two") ? 2 : 1
     mountSessions(0..<count, location: location) { slot($0, of: area) }
+    markFirstFrame()
     #if RESIDENT
       if let first = sessions.first, first.session != nil, let path = argument("--host-socket") {
         do { listener = try ResidentListener(first, path) } catch {
@@ -387,6 +413,7 @@ class ScreenController: WindowScreen {
     #endif
     #if ACCEPTANCE
       attachScreenAcceptanceSuites(in: area)
+      if appearedForAcceptance { runAcceptanceAfterAppear() }
     #endif
     handled(location)
     startLiveDevReloader(self)
@@ -622,6 +649,10 @@ private func ownsScene(_ session: some AnyObject) -> Bool { true }
 
 @inline(__always)
 private func appSceneDelegate<T: UIResponder>(_ ordinary: T.Type) -> AnyClass { ordinary }
+private func prepareSharedExactApp(_: some UIResponder) {}
+@inline(__always) private func sharedExactAppIsReady(for _: some UIViewController) -> Bool { true }
+@inline(__always) private func cancelSharedExactApp(for _: some UIViewController) {}
+@inline(__always) private func sharedExactAppFailed(_: some UIResponder) -> Bool { false }
 private func ensureSharedExactApp(_: some UIResponder, _ slot: inout UnsafeMutableRawPointer?)
   -> UnsafeMutableRawPointer?
 { nil }

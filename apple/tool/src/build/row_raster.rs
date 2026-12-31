@@ -10,6 +10,7 @@ void exact_ibex_carrier_free(void *);\n";
 pub(in crate::build) const APP_WORKER_HEADER: &str = "void *exact_mac_calls_start(const uint8_t *, size_t, const uint8_t *, size_t, const char *, void *, void (*)(void *, bool), void (*)(void *));\n\
 void *exact_mac_calls_start_in_app(void *, const uint8_t *, size_t, const uint8_t *, size_t, const char *, void *, void (*)(void *, bool), void (*)(void *));\n\
 bool exact_mac_calls_pump(void *, void *);\n\
+bool exact_mac_calls_replied(void *);\n\
 void exact_mac_calls_close(void *);\n";
 const ORIGIN_WORKER_HEADER: &str = "void *exact_mac_calls_start_in_app(void *, const uint8_t *, size_t, const uint8_t *, size_t, const char *, void *, void (*)(void *, bool), void (*)(void *));\n\
 bool exact_origin_app_calls_pump(void *, void *);\n\

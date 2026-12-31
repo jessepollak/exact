@@ -19,6 +19,7 @@ func closeLibraryServices(_ services: AnyObject?) {}
 func installIbexSockets(_ worker: UnsafeMutableRawPointer) {}
 let hasAppCode = false
 func installAppCode(_: UnsafeMutableRawPointer) -> Bool { true }
+func markBootIf(_: inout Bool, _: String, _: () -> Bool) {}
 
 final class SessionView: NSObject {
   var appHandle: UnsafeMutableRawPointer?

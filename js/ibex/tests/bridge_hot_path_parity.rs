@@ -243,6 +243,11 @@ fn local_call_shell_pool_preserves_isolation_across_sequential_concurrent_and_re
         IbexAppCarrier::from_plan(b.finish().unwrap(), ibc, EngineConfig::default()).unwrap();
     let args = Value::list((1..=10).map(|i| Value::Number(i as f64)).collect()).to_bytes();
 
+    // Warming parks a shell, and the first call finds the module unevaluated.
+    carrier.warm_local().unwrap();
+    assert!(carrier.release_idle_vm());
+    carrier.warm_local().unwrap();
+
     // Sequential calls reuse the parked shell cleanly.
     for round in 1..=4 {
         let mut call = carrier.start_local_call("run10", &args);

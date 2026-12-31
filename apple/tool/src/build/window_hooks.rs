@@ -551,7 +551,7 @@ fn activity_hooks(
 }
 
 /// Emit top-level `ExactApp` lifecycle and RAII `WeakSessionBox` callbacks when linked.
-pub(super) fn emit_app_hooks(out: &mut String, delivery: bool, carrier: bool) {
+pub(super) fn emit_app_hooks(out: &mut String, delivery: bool, carrier: bool, grouped: bool) {
     out.push_str(
         "final class WeakSessionBox {\n  weak var view: SessionView?\n  init(_ view: SessionView) { self.view = view }\n}\n",
     );
@@ -583,15 +583,88 @@ private struct WindowRelease {
     } else {
         ("", "")
     };
+    // UIKit resolves these metrics on main. Inspection reads the stored values.
+    let metrics = if grouped {
+        "    var (row, floor): (Float, Float) = (0, 0)\n    _ = exactUIKitGroupedInsets(&row, &floor)\n"
+    } else {
+        ""
+    };
     let _ = writeln!(
         out,
-        r#"@MainActor
+        r#"// Decodes and inspects the plan off main from scene connection. Main never waits for it.
+private final class ExactAppLaunch: @unchecked Sendable {{
+  enum Outcome {{ case ready(UnsafeMutableRawPointer), failed }}
+  private let lock = NSLock()
+  private var outcome: Outcome?
+  @MainActor private let waiting = NSHashTable<ScreenController>.weakObjects()
+
+  @MainActor private init(_ plan: Data) {{
+    let thread = Thread {{ [self] in
+      let app = plan.withUnsafeBytes {{ exact_app_create($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }}
+      if let app {{ exact_app_admit(app) }}
+      lock.withLock {{ outcome = app.map(Outcome.ready) ?? .failed }}
+      DispatchQueue.main.async {{ [self] in mountWaiting() }}
+    }}
+    // Match the main thread's stack, where the plan is otherwise inspected.
+    thread.stackSize = 8 << 20
+    thread.qualityOfService = .userInteractive
+    thread.start()
+  }}
+
+  /// Nil until the work ends, then `.ready(app)` or `.failed` for a refused plan.
+  func finished() -> Outcome? {{ lock.withLock {{ outcome }} }}
+
+  /// The work posts `mountWaiting` after its result, so a screen that finds none is not missed.
+  @MainActor func isReady(for screen: ScreenController) -> Bool {{
+    if finished() != nil {{ return true }}
+    waiting.add(screen)
+    return false
+  }}
+
+  @MainActor func cancel(for screen: ScreenController) {{ waiting.remove(screen) }}
+
+  // A fresh layout mounts each screen at its current size and traits.
+  @MainActor private func mountWaiting() {{
+    let screens = waiting.allObjects
+    waiting.removeAllObjects()
+    for case let view? in screens.map(\.viewIfLoaded) where view.window != nil {{
+      view.setNeedsLayout()
+      view.layoutIfNeeded()
+    }}
+  }}
+
+  @MainActor static func existing(for delegate: AppDelegate) -> ExactAppLaunch? {{
+    objc_getAssociatedObject(delegate, unsafeBitCast(ExactAppLaunch.self, to: UnsafeRawPointer.self)) as? ExactAppLaunch
+  }}
+
+  @MainActor static func started(for delegate: AppDelegate) -> ExactAppLaunch? {{
+    if let launch = existing(for: delegate) {{ return launch }}
+    guard let data = try? {selected}loadBundledPlan() else {{ return nil }}
+{metrics}    let launch = ExactAppLaunch(data)
+    objc_setAssociatedObject(delegate, unsafeBitCast(ExactAppLaunch.self, to: UnsafeRawPointer.self), launch, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    return launch
+  }}
+}}
+@MainActor func prepareSharedExactApp(_ delegate: AppDelegate) {{ _ = ExactAppLaunch.started(for: delegate) }}
+@MainActor func sharedExactAppIsReady(for screen: ScreenController) -> Bool {{
+  guard let delegate = UIApplication.shared.delegate as? AppDelegate else {{ return true }}
+  return ExactAppLaunch.started(for: delegate)?.isReady(for: screen) ?? true
+}}
+@MainActor func cancelSharedExactApp(for screen: ScreenController) {{
+  guard let delegate = UIApplication.shared.delegate as? AppDelegate else {{ return }}
+  ExactAppLaunch.existing(for: delegate)?.cancel(for: screen)
+}}
+@MainActor func sharedExactAppFailed(_ delegate: AppDelegate) -> Bool {{
+  if case .failed = ExactAppLaunch.existing(for: delegate)?.finished() {{ return true }}
+  return false
+}}
+/// Nil while the app is still being prepared or if preparation failed; `sharedExactAppIsReady` reports when to ask.
+@MainActor
 func ensureSharedExactApp(_ delegate: AppDelegate, _ slot: inout UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {{
-  if let existing = slot {{ return existing }}
-  guard let data = try? {selected}loadBundledPlan() else {{ return nil }}
-  let created = data.withUnsafeBytes {{ exact_app_create($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }}
-  slot = created
-  return created
+  if slot == nil, case .ready(let app) = ExactAppLaunch.started(for: delegate)?.finished() {{
+    slot = app
+  }}
+  return slot
 }}
 func destroySharedExactApp(_ delegate: AppDelegate, _ slot: inout UnsafeMutableRawPointer?) {{
   if let existing = slot {{ exact_app_destroy(existing) }}

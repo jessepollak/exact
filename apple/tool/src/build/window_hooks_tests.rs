@@ -440,17 +440,7 @@ fn routed_haptic_update_selects_one_release_for_every_window() {
     let header = temp.path().join("App.h");
     let bin = temp.path().join("Launch");
     // Each release is represented by its cue byte. The app handle exposes the selected byte.
-    std::fs::write(
-        &header,
-        r#"#include <stdint.h>
-#include <stddef.h>
-static inline void *exact_app_create(const uint8_t *bytes, size_t count) {
-    return count == 1 ? (void *)(uintptr_t)*bytes : NULL;
-}
-static inline void exact_app_destroy(void *app) {}
-"#,
-    )
-    .unwrap();
+    std::fs::write(&header, include_str!("../../tests/haptics/Routed.h")).unwrap();
     let fixture = include_str!("../../tests/haptics/Routed.swift");
     let checks = include_str!("../../../delivery/swift/Checks.swift");
     for ibex_carrier in [false, true] {
@@ -464,7 +454,7 @@ static inline void exact_app_destroy(void *app) {}
         }
         .emit(&mut links);
         let mut hooks = String::new();
-        emit_app_hooks(&mut hooks, true, ibex_carrier);
+        emit_app_hooks(&mut hooks, true, ibex_carrier, false);
         assert!(links.contains(&hooks));
         assert!(!links.contains("DeliveryHost.transfer(from: screen"));
         let prepare = links

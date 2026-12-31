@@ -51,6 +51,8 @@ final class AppModuleHost {
   }
 }
 func followPage(_: ScreenController, _: SessionView) {}
+func markBoot(_: String) {}
+func sharedExactAppFailed(_: AppDelegate) -> Bool { false }
 func followPlacedWidgets(_: SessionView) {}
 func followWatchState(_: SessionView) {}
 func adoptLaunchedModules(_: ScreenController, _: SessionView) {}
@@ -123,7 +125,8 @@ final class SessionView {
   }
   let session: UnsafeMutableRawPointer?
   init(
-    frame: CGRect, identity: UInt64, openAtCreation: Bool, exactApp: Int?, isPrimary: Bool = true,
+    frame: CGRect, identity: UInt64, openAtCreation: Bool, exactApp: Int?,
+    exactAppFailed: Bool = false, isPrimary: Bool = true,
     rooted: Bool = false,
     screen: UIViewController? = nil
   ) {
