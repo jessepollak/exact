@@ -334,6 +334,8 @@ pub(crate) fn disposition(id: PropId) -> Disposition {
         P::KeyboardDismissMode => Inert("the browser controls software keyboard dismissal during scroll"),
         P::Refreshing => Attribute("data-exact-refreshing", Printer::Boolean, Target::Any),
         P::Orientationlock => Attribute(crate::orientation_lock::ATTRIBUTE, Printer::String, Target::Any),
+        P::Wakelock => Attribute(crate::wake_lock::ATTRIBUTE, Printer::String, Target::Any),
+        P::ReturnPresses => Inert("in a browser Return presses the focused control; a default button and the Mac's own rule are the native hosts'"),
         P::ImagePlaceholder => Attribute(crate::image_fade::STAND_IN, Printer::Image, Target::Image),
         P::FadeDuration => Attribute(crate::image_fade::FADE, Printer::Number, Target::Image),
         P::MaxZoom => Attribute(crate::scroll_zoom::ATTRIBUTE, Printer::Number, Target::Any),
@@ -352,10 +354,10 @@ pub(crate) fn disposition(id: PropId) -> Disposition {
         P::BitmapWidth | P::BitmapHeight | P::SymbolEffectValue |
         P::SeekbackwardOffset |
         P::SeekforwardOffset | P::ColorSpace | P::ColorType | P::StatusBarStyle | P::StatusBarAnimation |
-        P::Wakelock | P::MidiInputs | P::NavigationInitialDetent |
+        P::MidiInputs | P::NavigationInitialDetent |
         P::Start | P::End |
         P::Partition | P::FrameNavigation | P::MessageOrigins | P::AppleAllowsBackForwardNavigationGestures | P::AppleAllowsMagnification | P::AppleInactiveSchedulingPolicy |
-        P::ParagraphDirs | P::NavigationHistory | P::ReturnPresses | P::SystemBarsHidden |
+        P::ParagraphDirs | P::NavigationHistory | P::SystemBarsHidden |
         P::AccessibilityDefaultFocus | P::AccessibilityInputLabels | P::AccessibilityActivationPoint | P::AccessibilityDropPoints | P::AccessibilityDragPoints | P::AccessibilityValue | P::ButtonRole | P::NeutralValue | P::EnabledMin | P::EnabledMax | P::SliderThumbless | P::Severity | P::Alpha |
         P::SvgRelativeFontWeight | P::GlassInteractive | P::Tip | P::TipMessage |
         P::TipImage | P::TipDone => Behaviour("this property needs host behaviour beyond an HTML attribute"),
@@ -382,6 +384,7 @@ pub(crate) fn inert_binding(binding: &exact_plan::BindingsRow) -> bool {
             && (binding.id == PropId::FocusGuide as u16
                 || binding.id == PropId::GlassGroup as u16
                 || binding.id == PropId::ListRows as u16
+                || binding.id == PropId::ReturnPresses as u16
                 || binding.id == PropId::ToolbarPlacement as u16
                 || binding.id == PropId::HidesNavigationBar as u16
                 || binding.id == PropId::KeyboardDismissMode as u16
@@ -558,9 +561,15 @@ fn unprinted(id: PropId, tag: &str) -> bool {
     inert(id) || id == PropId::Rows && tag == "option"
 }
 
-/// HTML has no `rel` on a button. The compiler accepts one there only with `role="tab"`.
+/// HTML has no `rel` on a button. The compiler accepts one there only with `role="tab"`. The web
+/// draws that tab as written and runs its `press`, so `search`, and `action` for a tab that acts
+/// without being selected, add nothing. Nor does an empty `rel`, a component's usual default.
 fn search_tab(id: PropId, tag: &str, rel: &str) -> bool {
-    id == PropId::Rel && tag == "button" && exact_core_plan::rel_search(rel)
+    id == PropId::Rel
+        && tag == "button"
+        && rel
+            .split_ascii_whitespace()
+            .all(|word| exact_core_plan::rel_search(word) || word.eq_ignore_ascii_case("action"))
 }
 
 pub(crate) fn attribute(

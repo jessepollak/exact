@@ -114,7 +114,7 @@ plan	web-fixture/package-call	app	3	3	completion.modules=1 modules.send=1 send.m
 plan	web-fixture/pages	app	0	0
 plan	web-fixture/products	app	0	0
 plan	web-fixture/reach	app	0	0
-plan	web-fixture/refusals	app	1	1	command.relaunch=1
+plan	web-fixture/refusals	app	2	2	command.relaunch=1 command.setPageZoom=1
 plan	web-fixture/requests	app	0	0
 plan	web-fixture/requests	branches.contract	0	0
 plan	web-fixture/requests	joined-handler-index.contract	0	0
@@ -205,7 +205,7 @@ used	command.close	3
 used	command.copyText	7
 used	command.deliveryActivate	1
 used	command.fastSeek	6
-used	command.focus	171
+used	command.focus	170
 used	command.haptic	3
 used	command.openWindow	1
 used	command.postMessage	10
@@ -215,6 +215,7 @@ used	command.reload	1
 default	used	command.saveFile	10
 appkit	used	command.saveFile.text	10
 used	command.scrollIntoView	104
+used	command.setPageZoom	1
 used	command.setRangeText	3
 used	command.setScheme	7
 used	command.showModal	28
@@ -366,7 +367,7 @@ used	opcode.Ne	457
 used	opcode.Neg	195
 used	opcode.None	760
 used	opcode.Not	644
-used	opcode.Number	22657
+used	opcode.Number	22658
 used	opcode.PendingMoreResource	2
 used	opcode.PendingMutation	48
 used	opcode.PendingResource	105
@@ -383,7 +384,7 @@ used	opcode.Str	41799
 used	opcode.Sub	1104
 used	opcode.Unit	1127
 used	opcode.Unwrap	1126
-used	pool.code	393629
+used	pool.code	393638
 used	pool.data	992
 used	pool.strings	23596
 used	prop.accessibilityBusy	4
@@ -806,6 +807,7 @@ default	missing	handlers.event.ended	1	2
 default	missing	handlers.event.ratechange	1	2
 default	missing	handlers.event.timeupdate	1	2
 missing	command.relaunch	1	1
+missing	command.setPageZoom	1	1
 default	missing	command.showPopover	1	1
 missing	completion.modules	1	1
 default	missing	handlers.event.pan	1	1

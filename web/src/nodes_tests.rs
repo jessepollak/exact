@@ -203,6 +203,7 @@ fn prop_literal_values(printer: props::Printer, id: P) -> Vec<(&'static str, &'s
             P::Popovertargetaction => vec![("\"toggle\"", "toggle")],
             P::Closedby => vec![("\"any\"", "any")],
             P::Orientationlock => vec![("\"portrait\"", "portrait"), ("\"none\"", "none")],
+            P::Wakelock => vec![("\"screen\"", "screen"), ("\"none\"", "none")],
             P::Href => vec![("\"#target\"", "#target")],
             P::X1
             | P::Y1
@@ -890,6 +891,59 @@ fn chrome_properties_without_a_presenter_refuse_with_the_mechanism_and_fix() {
             id.name()
         );
         assert!(result.unwrap_err().contains(id.name()));
+    }
+}
+
+#[test]
+fn a_tabs_rel_prints_nothing() {
+    let page = |rel: &str| {
+        let source = format!(
+            r#"component App:
+  state names = ["Home", "Find"]
+  view:
+    row role="tablist" aria-label="Sections":
+      for name in names key=name:
+        Tab(name=name{rel})
+      Tab(name="New"{rel})
+component Tab:
+  props:
+    name: string
+    rel: string = ""
+  view:
+    button name role="tab" rel=rel aria-selected=false
+"#
+        );
+        crate::expr_tests::build(&source)
+    };
+    let plain = page("").unwrap();
+    assert!(!plain.contains(r#" rel="""#), "{plain}");
+    for rel in ["search", "search action"] {
+        assert_eq!(page(&format!(r#", rel="{rel}""#)).unwrap(), plain, "{rel}");
+    }
+    for rel in ["nofollow", "search nofollow"] {
+        assert!(page(&format!(r#", rel="{rel}""#)).is_err(), "{rel}");
+    }
+}
+
+#[test]
+fn return_presses_leaves_the_browsers_own_keys() {
+    let page = |hint: &str| {
+        let source = format!(
+            "component App:\n  state n = 0\n  action add:\n    n = n + 1\n  view:\n    column{hint}:\n      button `Add ${{n}}` press=add\n"
+        );
+        crate::expr_tests::build(&source).unwrap()
+    };
+    let plain = page("");
+    for word in [
+        "\"descendants\"",
+        "\"none\"",
+        "(n > 1 ? \"descendants\" : \"none\")",
+    ] {
+        assert_eq!(
+            page(&format!(" -exact-return-presses={word}")),
+            plain,
+            "{word}"
+        );
     }
 }
 

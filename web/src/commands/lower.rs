@@ -200,6 +200,7 @@ pub(crate) fn lower(
             return Ok(format!("browserCommands.push([{name}ById,{id},{key}]);"));
         }
         ("requestFullscreen", []) => return Ok("browserCommands.push([enterFullscreen]);".into()),
+        ("focus", []) => return Ok("browserCommands.push([()=>window.focus()]);".into()),
         ("exitFullscreen", []) => return Ok("browserCommands.push([leaveFullscreen]);".into()),
         ("setRootFontSize", [value]) => {
             return Ok(format!("browserCommands.push([setRootFontSize,{value}]);"));
