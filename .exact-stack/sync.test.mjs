@@ -60,6 +60,8 @@ test('live manifest lists its replayed patches on dc99cbfa17', () => {
     ['textarea-decorations', null, ['6a2a6a80bf', '6bc2fb81cc', 'a1c38c4e14'], null],
     ['web-static-refusals', null, ['54103671b3', 'd1d8f53497'], null],
     ['layout-pan-initial-contact', 8309, ['a5a824885f', 'ce1439e75e'], null],
+    ['macos-provider-fs-write', null, ['59038cc35e'], null],
+    ['ios-nonfield-focus-events', null, ['448bca387a'], null],
   ]);
 });
 

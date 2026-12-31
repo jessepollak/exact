@@ -71,6 +71,26 @@
       ],
       "verify": null,
       "note": "Sends the touch-down point once per recognized pan, before its first increment."
+    },
+    {
+      "id": "macos-provider-fs-write",
+      "title": "Let macOS module providers require fs.write",
+      "issue": null,
+      "commits": [
+        "59038cc35eeff320bfdc17c223cc368b0354cb25"
+      ],
+      "verify": null,
+      "note": "Roots writes its Mac files through the roots-io provider, which upstream f85f882add refuses even with the app grant; unfiled upstream."
+    },
+    {
+      "id": "ios-nonfield-focus-events",
+      "title": "Admit focus listeners on non-field controls on iOS",
+      "issue": null,
+      "commits": [
+        "448bca387a6443396afac79527bc9ffddcef3d1d"
+      ],
+      "verify": null,
+      "note": "Roots shares focusin and focusout listeners between Mac and iOS, which upstream 4a4bc8ebd8 refuses on iOS. Admission only: iOS still reports field focus alone; unfiled upstream."
     }
   ]
 }
