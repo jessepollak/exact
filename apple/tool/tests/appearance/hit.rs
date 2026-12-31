@@ -150,6 +150,7 @@ typealias ChainScrollBase = SceneTapScroll
 typealias SceneScrollBase = ChainScroll
 typealias SceneContentBase = UIView
 extension SceneBox { func refreshScopedPaint(after _: UITraitCollection?) {} }
+extension SceneContent { func followOrigin(_: SessionView) {} }
 func bindLinkDestination(_: SessionView, _: UIView) {}
 @MainActor func routePage(_ page: UIViewController?) -> UIViewController? { page }
 @MainActor func makePolicyPan(_ policy: UInt32, in host: SessionView, node: UInt32) -> ScrollPolicyPan {
