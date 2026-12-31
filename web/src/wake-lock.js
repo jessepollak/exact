@@ -3,15 +3,16 @@
 const root=/*root*/null;
 let lock,asking=false,refused=false,ended=false;
 function wanted(){
-  return !ended&&document.visibilityState==='visible'&&[...root.querySelectorAll('[data-exact-wakelock="screen"]')].some(node=>node.checkVisibility()&&!node.closest('/*covered*/'));
+  return !ended&&document.visibilityState==='visible'&&[...root.querySelectorAll('[data-exact-wakelock="screen"]')].some(node=>node.checkVisibility({visibilityProperty:true})&&!node.closest('/*covered*/'));
 }
 async function settle(){
+  const want=wanted();
+  if(!want)refused=false;
   // The end of a request settles whatever changed while it ran.
   if(asking)return;
-  if(!wanted()){
+  if(!want){
     lock?.release();
     lock=null;
-    refused=false;
     return;
   }
   if(refused||lock&&!lock.released)return;
@@ -20,12 +21,13 @@ async function settle(){
     console.warn('wakelock: this browser cannot keep the screen on.');
     return;
   }
-  asking=true;
-  try{lock=await navigator.wakeLock.request('screen');}
-  catch(error){
-    // A page that was hidden during the request asks again when it is shown.
-    refused=true;
-    if(document.visibilityState==='visible')console.warn('wakelock: the browser did not keep the screen on.',error);
+  // Withdrawing the request or hiding the page clears `refused`, so a refusal that comes later is asked again.
+  asking=refused=true;
+  try{
+    lock=await navigator.wakeLock.request('screen');
+    refused=false;
+  }catch(error){
+    if(refused&&document.visibilityState==='visible')console.warn('wakelock: the browser did not keep the screen on.',error);
   }
   asking=false;
   settle();
