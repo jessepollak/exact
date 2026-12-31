@@ -2981,10 +2981,11 @@ On iOS and macOS, the same calls work for regular files that a view with
 `dropAccept="x-exact/file"` receives from another app, such as Files on iOS or
 Finder on macOS. Pass the `path` of a file in the drop action’s `e.files`.
 
-`exact check macos` refuses `requires fs.write`. On macOS, use
-`releasePickedFile` with `requires fs.read` instead. On iOS, `removeFile`
-requires both `requires fs.write` in the module and `"fs.write app:/tmp"` in
-`app.json`.
+`removeFile` requires `requires fs.write` in the module and
+`"fs.write app:/tmp"` in `app.json`. On macOS, a provider that writes files
+itself also declares `requires fs.write`. The app grants it with `"fs.write"`
+or `"fs.write app:/tmp"`. To discard a pick, prefer `releasePickedFile`, which
+needs only `requires fs.read`.
 
 #### Hash a picked file
 

@@ -754,22 +754,35 @@ fn apple_picked_files_require_a_temporary_read_grant() {
 }
 
 #[test]
-fn mac_importers_cannot_request_general_temporary_writes() {
+fn mac_providers_write_files_only_with_the_apps_grant() {
     let app = App::new();
     let required = [GrantSpec::Capability {
         name: "fs.write".into(),
     }];
-    for grant in ["fs.write", "fs.write app:/tmp"] {
+    for (grants, mac, ios) in [
+        (serde_json::json!(["fs.write"]), true, false),
+        (serde_json::json!(["fs.write app:/tmp"]), true, true),
+        (serde_json::json!([]), false, false),
+        (serde_json::json!(["fs.read app:/tmp"]), false, false),
+        (serde_json::json!(["fs.write app:/data"]), false, false),
+        (serde_json::json!(["fs.writes"]), false, false),
+    ] {
         app.file(
             "app.json",
-            &serde_json::json!({"grants":[grant]}).to_string(),
+            &serde_json::json!({"grants":grants}).to_string(),
         );
-        let check = |target| apple_access(&app.0, "local/reader", target, &required);
-        let error = check(Target::Macos).err().unwrap().message;
-        for word in ["fs.write", "fs.read app:/tmp", "releasePickedFile"] {
-            assert!(error.contains(word), "{error}");
+        for (target, allowed) in [(Target::Macos, mac), (Target::Ios, ios)] {
+            match apple_access(&app.0, "local/reader", target, &required) {
+                Ok(access) => {
+                    assert!(allowed, "{} {grants}", target.as_str());
+                    assert_eq!(access.names, ["fs.write"]);
+                }
+                Err(error) => {
+                    assert!(!allowed, "{} {grants}: {}", target.as_str(), error.message);
+                    assert!(error.message.contains("fs.write"), "{}", error.message);
+                }
+            }
         }
-        assert_eq!(check(Target::Ios).is_ok(), grant == "fs.write app:/tmp");
     }
 }
 
