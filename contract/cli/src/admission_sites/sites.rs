@@ -487,7 +487,9 @@ impl SourceMap {
             ));
         }
         use exact_plan::EventKind::{Focusin, Focusout, Press};
-        if target != "macos"
+        // iOS reports the focus of fields only. An app that shares its panes with macOS still
+        // builds there, and its listeners on other controls stay silent.
+        if !matches!(target, "macos" | "ios")
             && plan
                 .handlers
                 .iter()
