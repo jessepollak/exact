@@ -16,12 +16,15 @@ component App:
   state on = false
   state second = false
   state shown = true
+  state painted = true
   action toggle:
     on = !on
   action also:
     second = !second
   action hide:
     shown = !shown
+  action blank:
+    painted = !painted
   action open(url: string):
     nav = push(nav, url)
   action close:
@@ -30,12 +33,14 @@ component App:
     on = on
     second = second
     shown = shown
+    painted = painted
     close = close
   view:
     column:
       button "toggle" press=toggle
       button "also" press=also
       button "hide" press=hide
+      button "blank" press=blank
       button "detail" press=open("/detail")
       button "sheet" press=open("/sheet")
       button "back" press=close
@@ -46,9 +51,10 @@ component Home:
     on: bool
     second: bool
     shown: bool
+    painted: bool
   view:
     column:
-      column display=(shown ? "flex" : "none"):
+      column display=(shown ? "flex" : "none") visibility=(painted ? "visible" : "hidden"):
         text "Player" wakelock=(on ? "screen" : "none")
       if second:
         text "Second" wakelock="screen"
@@ -128,17 +134,17 @@ test.serial('one lock lasts while any shown element asks for it', () => open(asy
   expect(await read()).toEqual([0, 0]);
   for (const [name, state] of [
     ['toggle', [1, 1]], ['also', [1, 1]], ['toggle', [1, 1]], ['also', [1, 0]],
-    ['toggle', [2, 1]], ['hide', [2, 0]], ['hide', [3, 1]],
+    ['toggle', [2, 1]], ['hide', [2, 0]], ['hide', [3, 1]], ['blank', [3, 0]], ['blank', [4, 1]],
     // A covered page lets go. A sheet leaves the page under it shown.
-    ['detail', [3, 0]], ['back', [4, 1]], ['sheet', [4, 1]], ['done', [4, 1]],
+    ['detail', [4, 0]], ['back', [5, 1]], ['sheet', [5, 1]], ['done', [5, 1]],
   ]) {
     await press(name);
     expect(await read(), name).toEqual(state);
   }
   await page.evaluate(() => show(false));
-  expect(await read()).toEqual([4, 0]);
+  expect(await read()).toEqual([5, 0]);
   await page.evaluate(() => show(true));
-  expect(await read()).toEqual([5, 1]);
+  expect(await read()).toEqual([6, 1]);
   expect(warnings).toEqual([]);
 }), 60000);
 
@@ -160,6 +166,20 @@ test.serial('a refused request is reported once and asked again when the page is
   expect(warnings).toHaveLength(1);
   await page.evaluate(() => { window.refuse = false; show(false); show(true); });
   expect(await read()).toEqual([2, 1]);
+}), 60000);
+
+test.serial('a request refused after the page was hidden and shown is asked again once', () => open(async ({ page, press, read, warnings }) => {
+  for (const [refuse, state] of [[false, [2, 1]], [true, [4, 0]]]) {
+    await page.evaluate(() => { window.gate = new Promise((_, fail) => window.fail = fail); });
+    await press('toggle');
+    await page.evaluate(() => { show(false); show(true); });
+    expect(await read()).toEqual([state[0] - 1, 0]);
+    // Only the request in progress waits at the gate. `refuse` answers the next one.
+    await page.evaluate(refuse => { window.gate = undefined; window.refuse = refuse; fail(new DOMException('no', 'NotAllowedError')); }, refuse);
+    expect(await read()).toEqual(state);
+    expect(warnings).toHaveLength(refuse ? 1 : 0);
+    await press('toggle');
+  }
 }), 60000);
 
 test.serial('a browser without the lock keeps the page working', () => open(async ({ page, press, warnings }) => {
