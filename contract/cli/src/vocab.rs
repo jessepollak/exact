@@ -717,7 +717,7 @@ const NOTIFICATIONS: &str = "On the web, on Linux and in standalone iOS, macOS a
 fn command_text(name: &str) -> String {
     let what = match name {
         "blur" => "; `blur()` or `blur(id)` removes focus. Windows takes `blur()` alone",
-        "focus" => "; `focus(id)` focuses an element. In a native app `focus()` brings the window forward",
+        "focus" => "; `focus(id)` focuses an element. `focus()` brings the window forward, if a browser allows it",
         "selectText" => "; `selectText(id)` focuses a field and selects its text on every host except Windows",
         "setSelectionRange" => "; `setSelectionRange(id, start, end[, direction])` selects a range of a field on web, iOS, macOS, Android and Linux. iOS and Android need the field to have the focus, and iOS refuses the direction",
         "removeAllRanges" => "; `removeAllRanges()` clears the document selection on the web, macOS and Linux",

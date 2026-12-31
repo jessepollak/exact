@@ -527,6 +527,34 @@ const helpers = {
   scopedDialog: 'r.getRootNode().getElementById(id)',
 };
 
+test('focus() asks for the window and leaves the focused element', async () => {
+  const {html} = await publish('release', `component App:
+  state raised = 0
+  action raise:
+    focus()
+    raised = raised + 1
+  view:
+    column:
+      button \`Raised \${raised}\` id="raise" press=raise
+`);
+  expect(html).not.toContain(helpers.focus);
+  const host = await suiteBrowser('chromium');
+  try {
+    const p = await host.newPage();
+    await p.setContent(html);
+    expect(await p.evaluate(() => {
+      let calls = 0;
+      window.focus = () => { calls++; };
+      const button = document.getElementById('raise');
+      button.focus();
+      button.click();
+      return [calls, button.textContent, document.activeElement === button];
+    })).toEqual([1, 'Raised 1', true]);
+  } finally {
+    await host.close();
+  }
+});
+
 test('removeAllRanges keeps a second range outside the app in Firefox', async () => {
   const {html} = await publish('release', `component App:
   action clear:

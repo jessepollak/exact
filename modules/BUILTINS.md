@@ -29,7 +29,7 @@ nothing.
 | `setScheme` | Yes | Yes | Yes | Yes | Yes | Yes |
 | [`setLocale`](../contract/reference/docs/contract-grammar.md#formatting-by-locale) | Live standalone pages | Yes | Yes | Yes | Yes | Yes |
 | `haptic` | Yes | Yes | Yes | Yes | Accepted | No |
-| `wakelock` attribute | No | Yes | Yes | Yes | No | No |
+| `wakelock` attribute | [While the page is shown](#keep-the-screen-on) | Yes | Yes | Yes | No | No |
 | [`screencapture`](#keep-a-screen-out-of-screenshots) attribute | No | No | Yes | No | No | No |
 | [`screenbrightness`](#set-the-brightness-of-the-screen) attribute | No | Yes | Yes | No | No | No |
 | `orientationlock` attribute | [In full screen](#lock-the-orientation-of-a-web-page) | Yes | Yes | No | No | No |
@@ -1093,6 +1093,11 @@ component App:
 On macOS, a visible window can keep the display awake even when another
 app has focus. Hiding, fully covering or minimizing the window withdraws
 its request.
+
+On the web, the request applies while the browser shows the page, and the
+page needs HTTPS or `localhost`. A browser can refuse it, for example when the
+battery is low. The page then works as before and writes a warning to the
+console.
 
 On iOS and macOS, `exact check` refuses `wakelock` if the app declares an
 origin collection or has a nonempty `surfaces` or `worlds` object in

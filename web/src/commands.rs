@@ -44,6 +44,7 @@ pub(crate) struct Selection {
     request_fullscreen: bool,
     /// `requestFullscreen()` without an element, which takes the whole page.
     page_fullscreen: bool,
+    window_focus: bool,
     exit_fullscreen: bool,
     reveal: bool,
     pub(crate) seek: bool,
@@ -521,14 +522,14 @@ pub(crate) fn selected<'a>(plan: &'a Plan) -> &'a Selection {
                     seen.page_fullscreen |= name == "requestFullscreen" && !element;
                     seen.exit_fullscreen |= name == "exitFullscreen";
                     seen.reveal |= name == "scrollIntoView";
+                    let focuses = name == "focus" && element;
                     seen.scrolls |=
-                        matches!(name, "scrollIntoView" | "scrollBy" | "focus" | "selectText");
+                        focuses || matches!(name, "scrollIntoView" | "scrollBy" | "selectText");
                     seen.select_text |= name == "selectText";
-                    seen.claims_focus |= matches!(name, "focus" | "selectText");
-                    seen.focus |= name == "focus"
-                        || seen.select_text
-                        || seen.reveal
-                        || seen.request_fullscreen;
+                    seen.claims_focus |= focuses || name == "selectText";
+                    seen.window_focus |= name == "focus" && !element;
+                    seen.focus |=
+                        focuses || seen.select_text || seen.reveal || seen.request_fullscreen;
                     seen.blur |= name == "blur";
                     seen.clear_selection |= name == "removeAllRanges";
                     seen.root_font |= name == "setRootFontSize";
@@ -851,6 +852,7 @@ impl Selection {
             || self.clear_selection
             || self.picture
             || self.page_fullscreen
+            || self.window_focus
             || self.exit_fullscreen
             || self.outbound
             || self.show_file

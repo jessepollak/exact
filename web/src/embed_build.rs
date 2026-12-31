@@ -358,6 +358,7 @@ r.exactDestroy=()=>{routeEmbedAc.abort();};"
         crate::scroll_zoom::SCRIPT,
         crate::image_fade::SCRIPT,
         crate::orientation_lock::SCRIPT,
+        crate::wake_lock::SCRIPT,
         crate::swipes::SCRIPT,
         crate::text_fit::SCRIPT,
     ] {
