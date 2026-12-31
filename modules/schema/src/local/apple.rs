@@ -127,13 +127,6 @@ pub(super) fn check_provider_requirements(
             .iter()
             .any(|grant| matches!(grant, GrantSpec::Capability { name } if name == key))
     };
-    if target == Target::Macos && requires("fs.write") {
-        return Err(
-            "Remove `requires fs.write` from the macOS provider. To release a picked file, \
-             declare `requires fs.read`, grant `fs.read app:/tmp` and call `releasePickedFile`."
-                .into(),
-        );
-    }
     for (capability, base) in [(RECORDING, "geolocation"), (CALLS, "media.microphone")] {
         if !requires(capability) {
             continue;
