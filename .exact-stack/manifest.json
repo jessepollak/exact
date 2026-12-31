@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "upstreamRepo": "expo/exact",
+  "base": "dc0422636caa53f4eb653251f5d086caf9e8a0cb",
+  "stackRef": "roots/main-dc0422636c",
+  "patches": [
+    {
+      "id": "ios-cold-boot-fast-path",
+      "title": "Decode and admit iOS plans off the main thread at launch",
+      "issue": 16695,
+      "commits": [
+        "249bcb4d06d09c59e8b350e0e74d3cdaa8c45709"
+      ],
+      "verify": null,
+      "note": "What upstream leaves of the fast path: plans decode and are admitted off the main thread at launch. Upstream already maps the bundled plan (55f8ff51e1), shares it with the worker (71340d639b) and deduplicates binding and bytecode checks (859239060d, 1400373d5b)."
+    },
+    {
+      "id": "windowed-tail-append",
+      "title": "Keep kept rows when outer rows append beside a waiting window",
+      "issue": 17823,
+      "commits": [
+        "38913564d5fa399d9d7baa79da3f875b6b81de2b",
+        "2191b11c3039427fcc391552003d92061786b424",
+        "8cd19e2e31a0209e0a7f513e762f7e0defc472c1"
+      ],
+      "verify": null,
+      "note": "Renders only the appended rows and settles list placement in one frame."
+    },
+    {
+      "id": "textarea-decorations",
+      "title": "Paint rounded decoration chips and refuse stale decoration spans on iOS and macOS",
+      "issue": 17824,
+      "commits": [
+        "9388b01f60518dd3502e0fdf6b95793e5026e721",
+        "359269c435d4afc3dd373f8921f8b1175013ca6e",
+        "99d4811bb10fd6a29ce10e8d2c815506dff53ff3"
+      ],
+      "verify": null,
+      "note": "Draws rounded chips behind named ranges and paints nothing while the editor holds other text (base patch de3e646681 landed upstream as 3bacf29030)."
+    },
+    {
+      "id": "web-static-refusals",
+      "title": "Keep the screen on and accept native web hints",
+      "issue": 17825,
+      "commits": [
+        "fc06aa829770eed937cf4a9f364d9ec5ef5aa025",
+        "cbdbbbc4f8da910b1d36b2657841f2ab5be9e578"
+      ],
+      "verify": null,
+      "note": "Screen Wake Lock API, zero-arg focus(), returnPresses no-op, and tab button rel on published web pages."
+    },
+    {
+      "id": "layout-pan-initial-contact",
+      "title": "Report where a layout pan started",
+      "issue": 8309,
+      "commits": [
+        "ae904d4a6ec2f391d412d23f2877e171ab3deed2",
+        "77f38aa62438d11d528fe4308da5baaf72e383e6"
+      ],
+      "verify": null,
+      "note": "Sends the touch-down point once per recognized pan, before its first increment. Upstream shipped -exact-pan-start in 805e692d0d under #8309. Drop this patch once Roots migrates from panstart= to -exact-pan-start."
+    },
+    {
+      "id": "macos-provider-fs-write",
+      "title": "Let macOS module providers require fs.write",
+      "issue": 17826,
+      "commits": [
+        "199c897e96c34890b6f9308d4dd788734adb839f"
+      ],
+      "verify": null,
+      "note": "Roots writes its Mac files through the roots-io provider, which upstream f85f882add refuses even with the app grant."
+    },
+    {
+      "id": "ios-nonfield-focus-events",
+      "title": "Admit focus listeners on non-field controls on iOS",
+      "issue": 17827,
+      "commits": [
+        "bbc767c415f67e02d719cc6e696d85b53eebca5b"
+      ],
+      "verify": null,
+      "note": "Roots shares focusin and focusout listeners between Mac and iOS, which upstream 4a4bc8ebd8 refuses on iOS. Admission only: iOS still reports field focus alone."
+    }
+  ]
+}
