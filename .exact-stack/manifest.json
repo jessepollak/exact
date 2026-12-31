@@ -49,6 +49,28 @@
       ],
       "verify": null,
       "note": "Draws rounded chips behind named ranges and paints nothing while the editor holds other text (base patch de3e646681 landed upstream as 3bacf29030); unfiled upstream."
+    },
+    {
+      "id": "web-static-refusals",
+      "title": "Keep the screen on and accept native web hints",
+      "issue": null,
+      "commits": [
+        "54103671b3ead8fd087248863feb98fe5244c9ce",
+        "d1d8f53497ac59defad219eee89dfcb82530b7aa"
+      ],
+      "verify": null,
+      "note": "Screen Wake Lock API, zero-arg focus(), returnPresses no-op, and tab button rel on published web pages; unfiled upstream."
+    },
+    {
+      "id": "layout-pan-initial-contact",
+      "title": "Report where a layout pan started",
+      "issue": 8309,
+      "commits": [
+        "a5a824885f72890dae3eba0a5775e4e27a7aa191",
+        "ce1439e75e5b0c1f022d7bcf220f9b7804fdc1bf"
+      ],
+      "verify": null,
+      "note": "Sends the touch-down point once per recognized pan, before its first increment."
     }
   ]
 }
