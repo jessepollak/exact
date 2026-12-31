@@ -49,12 +49,15 @@ function worktreeCount(dir) {
     .stdout.split('\n').filter((l) => l.startsWith('worktree ')).length;
 }
 
-test('live manifest links its patch to an upstream issue', () => {
+test('live manifest lists its replayed patches on dc99cbfa17', () => {
   const manifest = loadManifest(path.join(HERE, 'manifest.json'));
   assert.equal(manifest.upstreamRepo, 'expo/exact');
   assert.equal(manifest.stackRef, 'roots/main-' + manifest.base.slice(0, 10));
   assert.deepEqual(manifest.patches.map((p) => [p.id, p.issue, p.commits.map((c) => c.slice(0, 10)), p.verify]), [
     ['ios-still-tabs-and-riding-composer', 16471, ['3ecbef2a28'], null],
+    ['ios-cold-boot-fast-path', 16695, ['b9a2792905', '758640d12b', '4242043a6b'], null],
+    ['windowed-tail-append', null, ['0c9dae044f', '66dd268be3', '45141a4b20'], null],
+    ['textarea-decorations', null, ['6a2a6a80bf', '6bc2fb81cc', 'a1c38c4e14'], null],
   ]);
 });
 

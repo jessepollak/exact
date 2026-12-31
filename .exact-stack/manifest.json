@@ -13,6 +13,42 @@
       ],
       "verify": null,
       "note": "Includes tabs mounted in a view that fills the session."
+    },
+    {
+      "id": "ios-cold-boot-fast-path",
+      "title": "Open iOS apps on one shared, mapped plan and deduplicate admission",
+      "issue": 16695,
+      "commits": [
+        "b9a2792905c9ad1ae76630b137efdaed033658f8",
+        "758640d12b6a9af219ea328c0a6098786b4b3fe3",
+        "4242043a6bcc4762c9084922ea088e35e9aad69b"
+      ],
+      "verify": null,
+      "note": "Maps hello.plan permanently on iOS, shares Arc<Plan> with the worker, mounts off-main without blocking UIKit, builds exact-plan at opt-level 3 on device, and deduplicates code/binding scans (expo/exact#16695; compiler follow-up #16696)."
+    },
+    {
+      "id": "windowed-tail-append",
+      "title": "Keep kept rows when outer rows append beside a waiting window",
+      "issue": null,
+      "commits": [
+        "0c9dae044fcdae9f39b39ec95130b4a761689941",
+        "66dd268be3df4b9da87ed3415a43ccbe7bf4a5d1",
+        "45141a4b2083a47a626f243f45e282979c4a4f8a"
+      ],
+      "verify": null,
+      "note": "Renders only the appended rows and settles list placement in one frame; unfiled upstream."
+    },
+    {
+      "id": "textarea-decorations",
+      "title": "Paint rounded decoration chips and refuse stale decoration spans on iOS and macOS",
+      "issue": null,
+      "commits": [
+        "6a2a6a80bf647be5591a94756ee4cbc4178fc19d",
+        "6bc2fb81cc7275112c05675f786110a2a32a79af",
+        "a1c38c4e147b186c74800cc492680089b09ad14c"
+      ],
+      "verify": null,
+      "note": "Draws rounded chips behind named ranges and paints nothing while the editor holds other text (base patch de3e646681 landed upstream as 3bacf29030); unfiled upstream."
     }
   ]
 }
