@@ -511,7 +511,7 @@ fn check_focus(host: &str, source: &str) -> super::Envelope {
 }
 
 #[test]
-fn pane_focus_requires_non_editor_events() {
+fn pane_focus_is_admitted_on_apple_hosts_and_the_web() {
     let app = r#"component App:
   state active = ""
   action enter(paneId: string):
@@ -527,7 +527,8 @@ component Pane(paneId: string, enter: action(string)):
     column focusin=enter(paneId):
       button "Open" tabindex=0
 "#;
-    for host in ["web", "macos"] {
+    let leaves = app.replace("focusin=", "focusout=");
+    for (host, app) in [("web", app), ("macos", app), ("ios", app), ("ios", &leaves)] {
         let out = check_focus(host, app);
         assert_eq!(out.verdict, Verdict::Pass, "{host} {:?}", out.findings);
     }
@@ -536,7 +537,9 @@ component Pane(paneId: string, enter: action(string)):
         "button \"Open\" tabindex=0",
         "input aria-label=\"Filter\"\n      button \"Submit\"",
     );
-    for host in ["ios", "android", "linux", "windows"] {
+    let passes = |form: &str| check_focus("ios", form).verdict == Verdict::Pass;
+    assert!(passes(&field) && passes(&mixed));
+    for host in ["android", "linux", "windows"] {
         let out = check_focus(host, app);
         assert!(
             out.findings.iter().any(|f| f.message.contains("focusin")

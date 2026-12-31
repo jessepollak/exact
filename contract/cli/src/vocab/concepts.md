@@ -1557,9 +1557,10 @@ children sends both events. In the window, declare one
 `button "Duplicate" -exact-menu="edit" aria-keyshortcuts="Meta+D" disabled=(!canDuplicate) press=duplicate(active)`.
 Derive `canDuplicate` from the active selection alone. A read-only note
 disables Duplicate even when a writable folder remains selected. On hosts
-without row focus events, select the pane explicitly with `press`. On iOS,
-Android and Linux a listener on a group that contains both fields and
-buttons receives events from its fields only. Put a listener on each
+without row focus events, select the pane explicitly with `press`. iOS accepts
+the listeners, so one app can serve Mac and iPhone, but reports only the focus
+of fields. On iOS, Android and Linux a listener on a group that contains both
+fields and buttons receives events from its fields only. Put a listener on each
 pane for a separate check of its targets. Windows rejects both events.
 
 The button's accessible label or text names its item. A shortcut is optional.

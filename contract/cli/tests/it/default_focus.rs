@@ -50,3 +50,28 @@ fn the_suggestion_takes_a_boolean_and_answers_to_its_swiftui_name() {
         assert!(error.contains(named), "{error}");
     }
 }
+
+#[test]
+fn focus_of_a_control_that_is_not_a_field_is_admitted_on_apple_hosts() {
+    let path = std::path::Path::new("app.contract");
+    for event in ["focusin", "focusout"] {
+        let source = format!(
+            "component App\n  state seen = false\n  action note\n    seen = true\n  view\n    column {event}=note\n      button \"Open\" tabindex=0\n"
+        );
+        let (plan, map) = contract::compile_path_source_mapped(path, &source).unwrap();
+        for host in ["macos", "ios", "android", "linux", "windows", "unknown", ""] {
+            let result = contract::check_plan_target(&plan, host, Some(&map), path);
+            if matches!(host, "macos" | "ios") {
+                result.unwrap();
+                continue;
+            }
+            let errors = result.unwrap_err();
+            assert!(
+                errors
+                    .iter()
+                    .any(|e| e.message.contains(event) && e.message.contains("non-field")),
+                "{host}: {errors:?}"
+            );
+        }
+    }
+}
