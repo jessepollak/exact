@@ -52,11 +52,12 @@ private final class UIKitPlacement: AppliedPlacement {
   var moved = false
   var revealingStart = false
   var coast: (revision: UInt64, range: ClosedRange<Double>?)?
-  private var shifted: [(layer: CALayer, position: CGPoint)] = []
+  private var shifted: [ObjectIdentifier: (layer: CALayer, position: CGPoint, shown: CGPoint)] = [:]
 
   // Move only the mounted content. UIKit positions the scroll indicator separately.
+  // A later shift replaces the last one and includes rows mounted since.
   func shiftRows(_ scroll: UIScrollView, _ host: SessionView, by shift: CGFloat) {
-    guard shift != 0, shifted.isEmpty else { return }
+    guard shift != 0 || !shifted.isEmpty else { return }
     #if APPEARANCE
       guard let layers = (scroll as? SceneScroll)?.sceneContentLayers() else { return }
     #else
@@ -75,8 +76,14 @@ private final class UIKitPlacement: AppliedPlacement {
         if scroll.listSize != limit { scroll.listSize = limit }
       }
       for layer in layers {
-        shifted.append((layer, layer.position))
-        if listAcross(scroll) { layer.position.x += shift } else { layer.position.y += shift }
+        let id = ObjectIdentifier(layer)
+        let current = layer.position
+        // Layout can place a row again after the last shift.
+        let position = shifted[id].flatMap { $0.shown == current ? $0.position : nil } ?? current
+        var shown = position
+        if listAcross(scroll) { shown.x += shift } else { shown.y += shift }
+        layer.position = shown
+        shifted[id] = (layer, position, layer.position)
       }
     }
   }
@@ -90,7 +97,11 @@ private final class UIKitPlacement: AppliedPlacement {
   func restoreRows() {
     translation = 0
     guard !shifted.isEmpty else { return }
-    withoutActions { for (layer, position) in shifted { layer.position = position } }
+    withoutActions {
+      for (layer, position, shown) in shifted.values where layer.position == shown {
+        layer.position = position
+      }
+    }
     shifted.removeAll(keepingCapacity: true)
   }
 

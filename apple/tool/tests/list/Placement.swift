@@ -488,6 +488,45 @@ exercise()
   check(scroll.contentSize == snapshot.size, "the old end remained reachable")
   check(answers.last?.offset == 280 && answers.last?.cancelled == false, "the anchor was cancelled")
 }
+/// Rows above the reader are measured again before the next revision, and a row mounts.
+@MainActor func shiftAgain() {
+  let view = SessionView()
+  let scroll = view.views[7] as! UIScrollView
+  let snapshot = view.snapshot!
+  let first = UIView(8)
+  let second = UIView(9)
+  view.views[8] = first
+  view.views[9] = second
+  scroll.subviews = [first]
+  scroll.contentOffset.y = 450
+  scroll.isDragging = true
+  beginListGestureHook(view, scroll)
+  func stage(_ sequence: UInt32, _ total: Float) {
+    snapshot.row = ExactSceneScrollPlacement(
+      sequence: sequence, kind: 1, input_epoch: 1, run: 1, total: total)
+    stageListPlacementsHook(view)
+  }
+  snapshot.row = ExactSceneScrollPlacement(
+    sequence: 1, kind: 1, input_epoch: 1, run: 1, total: 20)
+  noteListPlacementsHook(view, Revision())
+  first.layer.position.y = 490
+  stage(1, 20)
+  check(first.layer.position.y == 470, "the first shift lost the reading row")
+  // Layout moves the first row. The second mounts at its scene position.
+  first.layer.position.y = 520
+  second.layer.position.y = 560
+  scroll.subviews = [first, second]
+  stage(2, 50)
+  check(first.layer.position.y == 470, "a second measurement moved the reading row")
+  check(second.layer.position.y == 510, "a row mounted during the drag missed the shift")
+  stage(3, 60)
+  check(first.layer.position.y == 460, "a later shift was added to the last one")
+  check(second.layer.position.y == 500, "a later shift was added to the last one")
+  check(scroll.contentOffset.y == 450, "the shift interrupted a drag")
+  noteListPlacementsHook(view, Revision())
+  check(first.layer.position.y == 520 && second.layer.position.y == 560, "rows stayed displaced")
+}
+shiftAgain()
 shrink(duringDrag: true)
 shrink(duringDrag: false)
 shrink(duringDrag: true, recycle: true)
