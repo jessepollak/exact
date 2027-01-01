@@ -163,15 +163,24 @@ pub struct StyleOptOuts<'p, const SELECT: u32> {
     host: AdmissionHost,
     pub(super) preview: bool,
     unthemed: core::cell::OnceCell<bool>,
+    tier2: core::cell::OnceCell<bool>,
 }
 
 impl<'p, const SELECT: u32> StyleOptOuts<'p, SELECT> {
+    /// Whether the plan needs Tier-2 text, read once for all the bindings of a pass.
+    pub fn needs_tier2_text(&self) -> bool {
+        *self
+            .tier2
+            .get_or_init(|| crate::tier2::needs_tier2_text(self.mounts.plan))
+    }
+
     pub fn new(mounts: Mounts<'p, SELECT>, host: AdmissionHost) -> Self {
         Self {
             mounts,
             host,
             preview: false,
             unthemed: Default::default(),
+            tier2: Default::default(),
         }
     }
 
@@ -309,18 +318,20 @@ impl Links {
     }
 }
 
+/// `tier2` says whether the plan needs Tier-2 text. That reads every node, so a pass over the
+/// bindings answers it once.
 pub fn selectable_group(
     p: &Plan,
     id: NodesId,
     b: &BindingsRow,
     leaf: impl Fn(NodesId) -> bool,
+    tier2: impl FnOnce() -> bool,
 ) -> bool {
     let node = p.node(id);
     selection_binding(p, b)
         && passive(p, &node)
         && !leaf(id)
-        && (node.node_type == NodeType::View as u8
-            || labels_runs(p, id) && !crate::tier2::needs_tier2_text(p))
+        && (node.node_type == NodeType::View as u8 || labels_runs(p, id) && !tier2())
 }
 
 /// Explicit exclusions and inner groups stop traversal. A selectable

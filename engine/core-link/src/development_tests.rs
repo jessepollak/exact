@@ -1,5 +1,5 @@
 use super::*;
-use crate::style::{theme_batch, THEME_BUILDS};
+use crate::style::{theme_batch, ACCENT_SCANS, THEME_BUILDS};
 use exact_core::layout_seam::Constraints;
 use exact_kernel_style::style::theme;
 
@@ -78,6 +78,38 @@ fn admission_builds_the_theme_once_and_releases_it_between_plans() {
         check(&themed).unwrap();
         assert_eq!(THEME_BUILDS.get(), 1);
     }
+}
+
+/// Every colour that names a role asks whether the plan declares `accent-color`.
+#[test]
+fn a_pass_scans_for_accent_color_once_however_many_colours_ask() {
+    let plan = |accent: &str, rows: usize| {
+        let row = "      text \"A\" color=\"AccentColor\" background-color=\"AccentColor\"\n";
+        let rows = row.repeat(rows);
+        contract::compile(&format!(
+            "component App\n  view\n    column{accent}:\n{rows}"
+        ))
+        .unwrap()
+    };
+    let emit = |p: &Plan| {
+        ACCENT_SCANS.set(0);
+        let product = crate::emit_uikit(p, false, false, true, false).unwrap();
+        (format!("{product:?}"), ACCENT_SCANS.get())
+    };
+    for accent in ["", " accent-color=\"#124578\""] {
+        let (_, few) = emit(&plan(accent, 2));
+        let (_, many) = emit(&plan(accent, 40));
+        assert!(few > 0);
+        assert_eq!(few, many);
+    }
+    // A pass inside another reads its own plan, and the outer pass keeps its answer.
+    let (with, without) = (plan(" accent-color=\"#124578\"", 2), plan("", 2));
+    let (expected, _) = emit(&without);
+    theme_batch::run(&with, &mut || {
+        let before = emit(&with).0;
+        assert_eq!(emit(&without).0, expected);
+        assert_eq!(emit(&with).0, before);
+    });
 }
 
 #[test]

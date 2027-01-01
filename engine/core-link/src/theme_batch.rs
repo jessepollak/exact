@@ -1,8 +1,8 @@
 //! A dynamic parse pass borrows one immutable plan. Keep its table for the
 //! pass, but bind it only during the row setter, just as for a single parse.
 use exact_kernel_style::style::theme::{self, typeface};
-use exact_plan::Plan;
-use std::cell::RefCell;
+use exact_plan::{ArmsId, Plan};
+use std::{cell::RefCell, rc::Rc};
 
 /// How the table has a colour that follows a dial.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -20,6 +20,10 @@ struct Batch {
     /// The tuple of modes the pass reads now, and the table of each it has read.
     now: (usize, Read),
     tables: Vec<((usize, Read), theme::Table)>,
+    /// Whether the plan declares `accent-color`, once a role has asked.
+    accents: Option<bool>,
+    /// The arm of the first node with each binding, once a length has asked.
+    arms: Option<Rc<[Option<ArmsId>]>>,
 }
 
 thread_local! {
@@ -41,6 +45,8 @@ pub(crate) fn enter(plan: &Plan) -> Option<Guard> {
         plan,
         now: Default::default(),
         tables: Vec::new(),
+        accents: None,
+        arms: None,
     };
     (!ACTIVE.with_borrow(|active| active.as_ref().is_some_and(|b| std::ptr::eq(b.plan, plan))))
         .then(|| Guard(ACTIVE.replace(Some(batch()))))
@@ -64,6 +70,44 @@ pub(crate) fn bind(plan: &Plan) -> theme::ThemeScope {
             batch.tables.len() - 1
         });
         theme::bind(&batch.tables[at].1)
+    })
+}
+
+/// What `scan` says of the whole plan. Every colour of a pass asks, so a pass scans once.
+pub(super) fn accents(plan: &Plan, scan: impl FnOnce() -> bool) -> bool {
+    let of = |batch: &&mut Batch| std::ptr::eq(batch.plan, plan);
+    let known = ACTIVE.with_borrow_mut(|active| active.as_mut().filter(of)?.accents);
+    known.unwrap_or_else(|| {
+        let found = scan();
+        ACTIVE.with_borrow_mut(|active| {
+            if let Some(batch) = active.as_mut().filter(of) {
+                batch.accents = Some(found);
+            }
+        });
+        found
+    })
+}
+
+/// The arm of the first node with each binding. A pass reads every node once for all its lengths.
+pub(crate) fn binding_arms(plan: &Plan) -> Rc<[Option<ArmsId>]> {
+    let of = |batch: &&mut Batch| std::ptr::eq(batch.plan, plan);
+    let known = ACTIVE.with_borrow_mut(|active| active.as_mut().filter(of)?.arms.clone());
+    known.unwrap_or_else(|| {
+        let mut first = vec![None; plan.bindings.len()];
+        for node in plan.nodes.iter() {
+            for id in node.bindings.iter() {
+                if let Some(slot) = first.get_mut(id.0 as usize) {
+                    slot.get_or_insert(node.arm);
+                }
+            }
+        }
+        let arms: Rc<[_]> = first.into_iter().map(Option::flatten).collect();
+        ACTIVE.with_borrow_mut(|active| {
+            if let Some(batch) = active.as_mut().filter(of) {
+                batch.arms = Some(arms.clone());
+            }
+        });
+        arms
     })
 }
 

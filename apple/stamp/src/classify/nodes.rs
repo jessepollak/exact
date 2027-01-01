@@ -223,7 +223,9 @@ pub fn uikit_node_style<'p, 'plan>(
                     owns_paragraph(mounts, &node, StyleId::TextBoxTrim)
                 })
             || opt_out(binding) == Some(true)
-            || exact_core_plan::selectable_group(plan, site, binding, leaf)
+            || exact_core_plan::selectable_group(plan, site, binding, leaf, || {
+                opt_outs.needs_tier2_text()
+            })
             || (exact_core_plan::selection_binding(plan, binding)
                 && exact_core_plan::selectable_text::<{ u32::MAX }>(plan, site, AdmissionHost::UIKit))
             || (exact_core_plan::visibility::declaration(binding) && (passive(site) || projected(site)))

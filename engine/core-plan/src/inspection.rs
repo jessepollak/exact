@@ -1202,7 +1202,7 @@ pub(super) fn inspect_rows<const DATA: bool, const SELECT: u32, const DOCUMENT: 
                     || matches!(host, AppKit | AdmissionHost::AndroidCanvas)
                         && n.node_type == NodeType::View as u8)
                     && links.native.is_some_and(|n| n.selection_groups)
-                    && selectable_group(p, node_id, &b, leaf)
+                    && selectable_group(p, node_id, &b, leaf, || opt_outs.needs_tier2_text())
                     && (p.node(node_id).node_type != NodeType::Text as u8
                         || runs::native_paragraph(
                             &opt_outs.mounts,

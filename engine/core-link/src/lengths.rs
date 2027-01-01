@@ -44,10 +44,7 @@ pub(super) enum Reach {
 }
 
 fn binding_arm(plan: &Plan, index: usize) -> Option<ArmsId> {
-    plan.nodes
-        .iter()
-        .find(|n| n.bindings.iter().any(|b| b.0 as usize == index))?
-        .arm
+    *crate::style::theme_batch::binding_arms(plan).get(index)?
 }
 
 impl Scope {
