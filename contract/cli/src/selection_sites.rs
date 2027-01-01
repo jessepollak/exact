@@ -143,8 +143,11 @@ impl SourceMap {
         };
         let mut out = json!({"rows":rows,"tokens":tokens,"omitted":omitted,"inputs":inputs});
         if let Some(program) = &self.sites.selection_program {
-            // Keep byte-vector codecs out of shared compiler instantiations (LLP 1172.020 E10).
-            out["program"] = Value::Array(program.encode().into_iter().map(Value::from).collect());
+            // Hex keeps byte-vector codecs out of shared compiler instantiations (LLP 1172.020 E10)
+            // and a large program out of one JSON value for each byte.
+            let mut hex = String::new();
+            super::write_hex_bytes(&mut hex, &program.encode());
+            out["program"] = hex.into();
         }
         if !attribute_rows.is_empty() {
             out["attribute_rows"] = Value::Object(attribute_rows);

@@ -15,6 +15,13 @@ const CASES: [(&str, &str, [u64; 2], &str); 3] = [
     ("mode", "row_gap", [9, 10], "mode"),
 ];
 const TAG_DEFAULT_SOURCE: &str = "style Written:\n  color=\"LinkText\"\nstyle Empty:\n  opacity=0.4\ncomponent App:\n  state on = false\n  action flip:\n    on = !on\n  view:\n    column:\n      link href=\"/\" disabled=on testId=\"state-link\":\n        :disabled:\n          color=\"LinkText\"\n        text \"go\"\n      link href=\"/\" class=(on ? Written : Empty) testId=\"class-link\":\n        text \"go\"\n      button \"flip\" press=flip testId=\"flip\"\n";
+fn unhex(hex: &str) -> Vec<u8> {
+    (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect()
+}
+
 fn fixture(app: &Path) {
     std::fs::create_dir_all(app).unwrap();
     std::fs::write(
@@ -568,14 +575,16 @@ fn seeded_losing_declaration_is_refused_by_the_real_reader() {
                 let site = engine.style_snapshot().unwrap().site_of(n).unwrap().0;
                 let key = (((site as u64) << 32) | exact_kernel_style::StyleId::Opacity as u64)
                     .to_string();
-                let program: Vec<u8> = serde_json::from_value(payload["program"].clone()).unwrap();
+                let program = unhex(payload["program"].as_str().unwrap());
                 let mut builder =
                     PlanBuilder::from_plan(exact_plan::Plan::decode(&program).unwrap());
                 let mut constant = Asm::new();
                 constant.number(loser as f64);
                 let losing = builder.code(constant);
                 payload["rows"][&key]["winner"] = json!([losing.offset, losing.len]);
-                payload["program"] = json!(builder.finish().unwrap().encode());
+                let program = builder.finish().unwrap().encode();
+                let hex: String = program.iter().map(|byte| format!("{byte:02x}")).collect();
+                payload["program"] = hex.into();
             }
             let mut seeded = bytes[..start].to_vec();
             seeded.extend(serde_json::to_vec(&payload).unwrap());

@@ -31,6 +31,18 @@ fn take_map<K: std::str::FromStr + Ord, V>(
         .collect()
 }
 
+fn program_bytes(raw: &Value) -> Result<Vec<u8>, String> {
+    let invalid = || "invalid selection program; rebuild development sites".to_owned();
+    let digit = |c: u8| (c as char).to_digit(16).ok_or_else(invalid);
+    let hex = raw.as_str().ok_or_else(invalid)?.as_bytes();
+    if hex.len() % 2 != 0 {
+        return Err(invalid());
+    }
+    hex.chunks_exact(2)
+        .map(|pair| Ok((digit(pair[0])? << 4 | digit(pair[1])?) as u8))
+        .collect()
+}
+
 fn parse_token(mut value: Value) -> Result<TokenEntry, String> {
     let invalid = || "invalid selected token; rebuild development sites".to_owned();
     let ranges = |obj: &mut Map<String, Value>, key| {
@@ -176,7 +188,7 @@ impl SelectionTable {
             rows: take_map(obj, "rows", Ok)?,
             tokens: take_map(obj, "tokens", parse_token)?,
             program: obj.remove("program").map(|raw| {
-                let bytes: Vec<u8> = serde_json::from_value(raw).map_err(|e| e.to_string())?;
+                let bytes = program_bytes(&raw)?;
                 exact_plan::Plan::decode(&bytes)
                     .map(Box::new)
                     .map_err(|e| e.to_string())

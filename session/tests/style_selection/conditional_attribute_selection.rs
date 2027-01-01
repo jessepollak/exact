@@ -33,14 +33,10 @@ fn arm_key(snap: &DevStyleSnapshot, node: u32, row: StyleId) -> String {
 fn winner(snap: &DevStyleSnapshot, node: u32, plan: &Plan, payload: &Json, arm: &Json) -> usize {
     let mut evaluator = payload.get("program").map_or_else(
         || plan.clone(),
-        |bytes| Plan::decode(&serde_json::from_value::<Vec<u8>>(bytes.clone()).unwrap()).unwrap(),
+        |hex| Plan::decode(&super::unhex(hex.as_str().unwrap())).unwrap(),
     );
     let hex = payload["arm_program"]["code"].as_str().unwrap();
-    evaluator.code.to_mut().extend(
-        (0..hex.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()),
-    );
+    evaluator.code.to_mut().extend(super::unhex(hex));
     let [offset, len] = serde_json::from_value(arm["winner"].clone()).unwrap();
     let value = snap
         .eval_at(node, &evaluator, Code { offset, len })
