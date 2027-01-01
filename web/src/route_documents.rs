@@ -992,8 +992,19 @@ pub(crate) fn threads(
         .publication_work
         .available_threads
         .unwrap_or(available);
-    census.jobs.workers(available).min(shared.routes.len() / 4)
+    // Routes that share a script wait for the worker that writes it, and each waiting worker holds
+    // its own facts of the plan. In a large app those are hundreds of megabytes.
+    let most = if plan.nodes.len() > LARGE_PLAN_NODES {
+        2
+    } else {
+        usize::MAX
+    };
+    let workers = census.jobs.workers(available).min(most);
+    workers.min(shared.routes.len() / 4)
 }
+
+/// A plan with more nodes than this is built to hold less memory rather than to finish sooner.
+pub(crate) const LARGE_PLAN_NODES: usize = 16_384;
 
 /// The stack of a projection thread: Rust's 2 MiB default, or more when `RUST_MIN_STACK`
 /// asks for more. A smaller request is not honoured, so the nesting a publication
