@@ -46,3 +46,32 @@ fn rows_above_the_old_start_stay_mounted_under_a_gesture() {
         assert!(lab.mounted(item), "blank at {at}");
     }
 }
+
+#[test]
+fn scroll_events_follow_the_rows_drawn_under_a_gesture() {
+    let mut lab = listened();
+    // The host lacks the edit, so its rows and range are still the old ones.
+    lab.run_press("page");
+    lab.scroll(410., 7800.);
+    assert!(lab.mounted("seen-410/410/8000/10/10"));
+    show_page(&mut lab);
+    for (i, (at, seen)) in [
+        (3080., "3080/3080/11040/1/0"),
+        (2740., "2740/2740/11040/-8/20"),
+        (2040., "2040/2040/11040/-25/0"),
+        (0., "0/0/11040/-76/0"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for _ in 0..2 {
+            lab.scroll(at, 10840.);
+            assert!(lab.mounted(&format!("seen-{seen}")), "wrong event at {at}");
+            assert!(lab.mounted(&format!("events-{}", i + 3)), "events at {at}");
+        }
+    }
+    // Rest shows the same rows, so it is not movement.
+    lab.engine.set_scroll_interactive(false);
+    lab.scroll(0., 10840.);
+    assert!(lab.mounted("events-6"));
+}
