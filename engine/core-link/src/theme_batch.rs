@@ -2,7 +2,7 @@
 //! pass, but bind it only during the row setter, just as for a single parse.
 use exact_kernel_style::style::theme::{self, typeface};
 use exact_plan::{ArmsId, Plan};
-use std::{cell::RefCell, rc::Rc};
+use std::cell::RefCell;
 
 /// How the table has a colour that follows a dial.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -23,7 +23,7 @@ struct Batch {
     /// Whether the plan declares `accent-color`, once a role has asked.
     accents: Option<bool>,
     /// The arm of the first node with each binding, once a length has asked.
-    arms: Option<Rc<[Option<ArmsId>]>>,
+    arms: Option<Box<[Option<ArmsId>]>>,
 }
 
 thread_local! {
@@ -88,27 +88,35 @@ pub(super) fn accents(plan: &Plan, scan: impl FnOnce() -> bool) -> bool {
     })
 }
 
-/// The arm of the first node with each binding. A pass reads every node once for all its lengths.
-pub(crate) fn binding_arms(plan: &Plan) -> Rc<[Option<ArmsId>]> {
-    let of = |batch: &&mut Batch| std::ptr::eq(batch.plan, plan);
-    let known = ACTIVE.with_borrow_mut(|active| active.as_mut().filter(of)?.arms.clone());
-    known.unwrap_or_else(|| {
-        let mut first = vec![None; plan.bindings.len()];
-        for node in plan.nodes.iter() {
-            for id in node.bindings.iter() {
-                if let Some(slot) = first.get_mut(id.0 as usize) {
-                    slot.get_or_insert(node.arm);
-                }
+/// The arm of the first node with this binding. A pass over the plan reads every node once for all
+/// its lengths; outside one, nothing would keep that index, so the lookup stops at the node.
+pub(crate) fn binding_arm(plan: &Plan, index: usize) -> Option<ArmsId> {
+    ACTIVE.with_borrow_mut(
+        |active| match active.as_mut().filter(|b| std::ptr::eq(b.plan, plan)) {
+            Some(batch) => {
+                let arms = batch.arms.get_or_insert_with(|| binding_arms(plan));
+                *arms.get(index)?
+            }
+            None => {
+                let mut nodes = plan.nodes.iter();
+                nodes
+                    .find(|n| n.bindings.iter().any(|b| b.0 as usize == index))?
+                    .arm
+            }
+        },
+    )
+}
+
+fn binding_arms(plan: &Plan) -> Box<[Option<ArmsId>]> {
+    let mut first = vec![None; plan.bindings.len()];
+    for node in plan.nodes.iter() {
+        for id in node.bindings.iter() {
+            if let Some(slot) = first.get_mut(id.0 as usize) {
+                slot.get_or_insert(node.arm);
             }
         }
-        let arms: Rc<[_]> = first.into_iter().map(Option::flatten).collect();
-        ACTIVE.with_borrow_mut(|active| {
-            if let Some(batch) = active.as_mut().filter(of) {
-                batch.arms = Some(arms.clone());
-            }
-        });
-        arms
-    })
+    }
+    first.into_iter().map(Option::flatten).collect()
 }
 
 /// The tuple of modes that the pass over `plan` reads now, and how it reads a dial.
@@ -204,4 +212,51 @@ fn plan_theme_table(
             .iter()
             .map(|(n, v, r, k, va)| (*n, v.as_ref(), *r, *k, *va)),
     )
+}
+
+#[cfg(test)]
+#[test]
+fn a_binding_has_the_same_arm_in_and_out_of_a_pass() {
+    let mut plan = contract::compile(
+        "component App:\n  state on = false\n  state items = [1, 2]\n  view:\n    column padding=4\n      if on:\n        text \"On\" width=10\n      else:\n        text \"Off\" width=20\n      for item in items key=item:\n        text `${item}` width=item\n",
+    )
+    .unwrap();
+    // The first node with a binding decides its arm, and a decoded plan may share a range.
+    let armed: Vec<_> = (0..plan.nodes.len())
+        .filter(|&i| {
+            let node = plan.nodes.get(i).unwrap();
+            node.arm.is_some() && node.bindings.len > 0
+        })
+        .collect();
+    let nodes = plan.nodes.to_mut();
+    let unused = nodes[armed[1]].bindings;
+    nodes[armed[1]].bindings = nodes[armed[0]].bindings;
+    assert_ne!(nodes[armed[0]].arm, nodes[armed[1]].arm);
+    let first = nodes[armed[0]].arm;
+    let shared = nodes[armed[0]].bindings.iter().next().unwrap().0 as usize;
+    let unused = unused.iter().next().unwrap().0 as usize;
+
+    let indexes = || 0..plan.bindings.len() + 1;
+    let arms = || -> Vec<_> { indexes().map(|i| binding_arm(&plan, i)).collect() };
+    let indexed = |plan: &Plan| {
+        ACTIVE.with_borrow(|active| {
+            let batch = active.as_ref().unwrap();
+            assert!(std::ptr::eq(batch.plan, plan));
+            batch.arms.is_some()
+        })
+    };
+    let alone = arms();
+    assert!(ACTIVE.with_borrow(Option::is_none));
+    assert_eq!(alone[shared], first);
+    assert_eq!(alone[unused], None);
+    assert!(alone.iter().flatten().count() > 1);
+    run(&plan, &mut || {
+        assert_eq!(arms(), alone);
+        assert!(indexed(&plan));
+    });
+    let other = contract::compile("component App:\n  view:\n    text \"Other\"\n").unwrap();
+    run(&other, &mut || {
+        assert_eq!(arms(), alone);
+        assert!(!indexed(&other));
+    });
 }

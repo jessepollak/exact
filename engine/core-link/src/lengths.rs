@@ -1,4 +1,5 @@
 //! Follow the strings that can reach a binding, including through state writes.
+use crate::style::theme_batch::binding_arm;
 use exact_kernel_style::{style::calc, StyleId};
 use exact_plan::{
     bytecode::{
@@ -41,10 +42,6 @@ pub(super) enum Reach {
     Entry,
     /// The field of a record.
     Field(StrId),
-}
-
-fn binding_arm(plan: &Plan, index: usize) -> Option<ArmsId> {
-    *crate::style::theme_batch::binding_arms(plan).get(index)?
 }
 
 impl Scope {
