@@ -276,7 +276,7 @@ pub(crate) fn snapshot_data(
 ) -> Result<(), Box<Diagnostic>> {
     use crate::projection::props;
 
-    let mut selected = Plan::new(plan);
+    let mut selected = plan.isolated();
     selected.facts.route_arms = Some(crate::regions::selection(plan, runner)).into();
     for (site, node) in plan.nodes.iter().enumerate() {
         if !crate::regions::included(&selected, node.parent, node.arm) {

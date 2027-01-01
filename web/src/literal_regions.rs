@@ -319,7 +319,7 @@ pub(crate) fn admitted(
         let Ok(runner) = projection::boot(exact_plan::Plan::clone(plan), url) else {
             return false;
         };
-        let mut selected = Plan::new(plan);
+        let mut selected = plan.isolated();
         selected.facts.route_arms = Some(selection(plan, &runner)).into();
         let ops = active::walk(&selected, codes_for(&selected, false, &BTreeSet::new()));
         reached_derives.extend(

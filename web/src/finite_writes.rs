@@ -195,8 +195,11 @@ fn known(plan: &Plan, ty: TypesId, site: Site) -> bool {
 
 /// The places whose numbers can be non-finite, or `None` without the proof.
 fn sites<'a>(plan: &'a Plan) -> Option<&'a HashSet<Site>> {
-    let sites = plan.facts.finite_writes.get_or_init(|| reached(plan).ok());
-    sites.as_ref()
+    let sites = plan
+        .facts
+        .finite_writes
+        .get_or_init(|| reached(plan).ok().map(Into::into));
+    sites.as_deref()
 }
 
 /// Read the plan for [`arrives`] now if this page can ask.

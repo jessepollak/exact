@@ -1035,6 +1035,9 @@ pub(crate) fn project_parallel(
     let worker_census = census.worker();
     let raw: &exact_plan::Plan = plan;
     let (expansions, moved) = (plan.expansions, plan.moved);
+    let decoded = &plan.facts.decoded;
+    // The scan evaluates every condition of the plan, and each route reads the same answer.
+    let dead_length_arms = crate::bindings::dead_length_arms(plan);
     let routing = plan.shared_routing();
     let checked_locations = plan
         .locations
@@ -1053,6 +1056,8 @@ pub(crate) fn project_parallel(
                 let worker = std::thread::Builder::new().stack_size(stack);
                 let run = move || {
                     let mut plan = plan::Plan::with_facts(raw, facts());
+                    plan.facts.decoded.clone_from(decoded);
+                    plan.facts.dead_length_arms = std::rc::Rc::new(dead_length_arms.clone().into());
                     plan.expansions = expansions;
                     plan.moved = moved;
                     #[cfg(all(test, debug_assertions))]

@@ -692,7 +692,7 @@ impl Shapes {
             return out;
         }
         // Literal projection cannot register a helper in the page being inspected.
-        let proof = Plan::new(plan);
+        let proof = plan.isolated();
         let mut siblings: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for (id, n) in plan.nodes.iter().enumerate().filter(|(_, n)| {
             n.node_type == NodeType::View as u8 && crate::regions::included(plan, n.parent, n.arm)

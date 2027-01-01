@@ -194,7 +194,7 @@ pub(crate) fn route_draws(plan: &Plan, runner: &exact_core_engine::DevStyleSnaps
     if !drawings.enabled() && !worlds.enabled() {
         return false;
     }
-    let mut route = Plan::new(plan);
+    let mut route = plan.isolated();
     route.facts.route_arms = Some(crate::regions::selection(plan, runner)).into();
     route.nodes.iter().any(|node| {
         (drawings.admits(plan, &node) || worlds.admits(plan, &node))

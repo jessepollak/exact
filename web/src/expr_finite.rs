@@ -19,8 +19,36 @@ pub(crate) struct StyleFacts {
     subjects: RefCell<HashMap<exact_plan::RegionsId, Option<StyleType>>>,
     /// The strings that the calls of a shared component pass for each prop.
     passed: RefCell<HashMap<u32, Option<Value>>>,
-    reached: Cell<OnceCell<std::sync::Arc<crate::active::Reached>>>,
-    writes: Cell<crate::plan::NumberChecks>,
+    reached: OnceCell<std::sync::Arc<crate::active::Reached>>,
+    writes: crate::plan::NumberChecks,
+}
+
+impl StyleFacts {
+    /// A plan with nothing selected, which reads what an earlier probe found. Every such probe sees
+    /// the same slots and writes. Page checks of one route stay apart.
+    fn probe<'p>(plan: &Plan<'p>) -> Plan<'p> {
+        let mut probe = plan.unselected();
+        let styles = &plan.facts.styles;
+        probe.facts.reached.clone_from(&styles.reached);
+        probe.facts.finite_writes.clone_from(&styles.writes);
+        probe.facts.styles.clone_from(styles);
+        #[cfg(test)]
+        probe
+            .facts
+            .publication_work
+            .clone_from(&plan.facts.publication_work);
+        probe
+    }
+
+    /// Keep what `probe` found. A nested probe can have answered first.
+    fn keep(&self, probe: Plan) {
+        if let Some(reached) = probe.facts.reached.into_inner() {
+            let _ = self.reached.set(reached);
+        }
+        if let Some(writes) = probe.facts.finite_writes.into_inner() {
+            let _ = self.writes.set(writes);
+        }
+    }
 }
 
 /// A colour that can read a string from a row or state.
@@ -127,8 +155,7 @@ fn passed(plan: &Plan, id: u32) -> Option<Value> {
     if let Some(known) = plan.facts.styles.passed.borrow().get(&id) {
         return known.clone();
     }
-    let mut probe = plan.unselected();
-    probe.facts.styles.clone_from(&plan.facts.styles);
+    let probe = StyleFacts::probe(plan);
     let mut found = Vec::new();
     let mut calls = plan.component_uses.iter().filter(|call| call.def == def);
     let closed = calls.all(|call| {
@@ -152,6 +179,7 @@ fn passed(plan: &Plan, id: u32) -> Option<Value> {
         )
         .is_ok()
     });
+    plan.facts.styles.keep(probe);
     let known = closed.then(|| Value::list(found));
     (plan.facts.styles.passed.borrow_mut()).insert(id, known.clone());
     known
@@ -165,17 +193,7 @@ fn subject_type(plan: &Plan, scope: &Scope, depth: u64) -> Option<StyleType> {
     }
     // Read the subject in its outer scope. Its helpers belong only to the
     // real emission, and repeated reads of an outer row share this probe.
-    let mut probe = plan.unselected();
-    // Every unselected probe sees the same slots and writes. A nested
-    // subject can scan separately. Keep route-specific page checks apart.
-    probe.facts.reached = plan.facts.styles.reached.take();
-    probe.facts.finite_writes = plan.facts.styles.writes.take();
-    probe.facts.styles.clone_from(&plan.facts.styles);
-    #[cfg(test)]
-    probe
-        .facts
-        .publication_work
-        .clone_from(&plan.facts.publication_work);
+    let probe = StyleFacts::probe(plan);
     probe.facts.derive_cache.set(plan.facts.derive_cache.get());
     let mut outer = scope.clone().probe();
     outer.shift += depth as u32 + 1;
@@ -184,8 +202,7 @@ fn subject_type(plan: &Plan, scope: &Scope, depth: u64) -> Option<StyleType> {
     let ty = lower_checked(&probe, code, &outer, None, &mut false, None)
         .ok()
         .and_then(|v| v.selected_type());
-    plan.facts.styles.reached.set(probe.facts.reached);
-    plan.facts.styles.writes.set(probe.facts.finite_writes);
+    plan.facts.styles.keep(probe);
     cache.borrow_mut().insert(region, ty);
     ty
 }

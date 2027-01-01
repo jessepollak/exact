@@ -483,7 +483,7 @@ fn navigate_handlers<'a>(
 fn native_navigation(plan: &Plan, hints: &mut BTreeSet<String>) -> bool {
     use Opcode::*;
     use Option::Some;
-    let scope = Plan::new(plan);
+    let scope = plan.isolated();
     let mut forwards = true;
     let mut bodies = Vec::new();
     for handler in navigate_handlers(plan) {
@@ -543,7 +543,7 @@ fn native_navigation(plan: &Plan, hints: &mut BTreeSet<String>) -> bool {
 
 pub(crate) fn forwards_link(plan: &Plan, handler: &exact_plan::HandlersRow) -> bool {
     crate::expr::navigation_hints(
-        &Plan::new(plan),
+        &plan.isolated(),
         plan.action(handler.action).body,
         handler.args.len,
         &mut BTreeSet::new(),

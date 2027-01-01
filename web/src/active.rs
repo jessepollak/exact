@@ -25,6 +25,7 @@ pub(crate) use reach::{reached, Reached};
 use std::{
     collections::{btree_map::Entry, BTreeMap, BTreeSet},
     rc::Rc,
+    sync::{Arc, Mutex},
 };
 
 type Writes = Vec<(u32, Expr)>;
@@ -913,7 +914,38 @@ pub(crate) fn walk(plan: &Plan, pending: Vec<Code>) -> Vec<Instruction> {
 #[derive(Default)]
 pub(crate) struct Bodies {
     walk: u64,
-    decoded: std::collections::HashMap<Code, (u64, Box<[Instruction]>, Box<[Code]>)>,
+    seen: std::collections::HashMap<Code, (u64, Arc<[Code]>)>,
+    ops: Vec<Instruction>,
+}
+
+/// The direct edges of each body of one encoded plan, for all of its views and workers.
+/// Another plan can use the same code ranges for different bytes, so it needs its own.
+#[derive(Default)]
+pub(crate) struct Decoded(Mutex<std::collections::HashMap<Code, Arc<[Code]>>>);
+
+impl Decoded {
+    fn inputs(&self, plan: &Plan, code: Code, ops: &[Instruction]) -> Arc<[Code]> {
+        if let Some(inputs) = self.0.lock().unwrap().get(&code) {
+            return inputs.clone();
+        }
+        let inputs = direct_inputs(plan, code, ops);
+        self.0.lock().unwrap().entry(code).or_insert(inputs).clone()
+    }
+}
+
+fn direct_inputs(plan: &Plan, code: Code, ops: &[Instruction]) -> Arc<[Code]> {
+    let mut inputs = vec![];
+    for i in ops {
+        if i.op == Opcode::LoadDerive {
+            inputs.push(plan.derives[i.args[0] as usize].body);
+        }
+        inputs.extend(plan.direct_call(i).map(|id| plan.action(id).body));
+        if uses_resource(i.op) {
+            inputs.extend(resource_inputs(plan, &plan.resources[i.args[0] as usize]));
+        }
+    }
+    crate::route_results::codes(plan, code, &mut inputs);
+    inputs.into()
 }
 
 pub(crate) fn visit(
@@ -927,8 +959,8 @@ pub(crate) fn visit(
     })
 }
 
-// Keep decoded bodies and direct edges. A walk owns the cache until it
-// returns, so even a nested walk sees its own marks.
+// A walk owns the marks until it returns, so even a nested walk sees its own. It decodes each body
+// into one buffer: the instructions of a large plan take far more memory than its bytecode.
 pub(crate) fn visit_bodies(
     plan: &Plan,
     mut pending: Vec<Code>,
@@ -936,29 +968,26 @@ pub(crate) fn visit_bodies(
 ) {
     let mut bodies = plan.facts.bodies.take();
     bodies.walk += 1;
+    let Bodies { walk, seen, ops } = &mut bodies;
     while let Some(code) = pending.pop() {
-        let (seen, ops, inputs) = bodies.decoded.entry(code).or_insert_with(|| {
-            let ops: Box<[_]> = exact_plan::bytecode::instructions(plan.code(code))
-                .map(Result::unwrap)
-                .collect();
-            let mut inputs = vec![];
-            for i in &ops {
-                if i.op == Opcode::LoadDerive {
-                    inputs.push(plan.derives[i.args[0] as usize].body);
-                }
-                inputs.extend(plan.direct_call(i).map(|id| plan.action(id).body));
-                if uses_resource(i.op) {
-                    inputs.extend(resource_inputs(plan, &plan.resources[i.args[0] as usize]));
-                }
-            }
-            crate::route_results::codes(plan, code, &mut inputs);
-            (0, ops, inputs.into_boxed_slice())
-        });
-        if *seen == bodies.walk {
+        let known = seen.get_mut(&code);
+        if known.as_ref().is_some_and(|(last, _)| last == walk) {
             continue;
         }
-        *seen = bodies.walk;
-        emit(code, ops, inputs, &mut pending);
+        ops.clear();
+        ops.extend(exact_plan::bytecode::instructions(plan.code(code)).map(Result::unwrap));
+        let inputs = match known {
+            Some((last, inputs)) => {
+                *last = *walk;
+                inputs.clone()
+            }
+            None => {
+                let inputs = plan.facts.decoded.inputs(plan, code, ops);
+                seen.insert(code, (*walk, inputs.clone()));
+                inputs
+            }
+        };
+        emit(code, ops, &inputs, &mut pending);
     }
     plan.facts.bodies.set(bodies);
 }
@@ -1453,6 +1482,6 @@ fn a_runtime_property_skips_the_body_of_its_derive() {
         .facts
         .bodies
         .take()
-        .decoded
+        .seen
         .contains_key(&plan.derives[0].body));
 }

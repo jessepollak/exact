@@ -724,7 +724,7 @@ pub(crate) fn document_sheet(
     changes_route: bool,
     leaves_copies: bool,
 ) -> String {
-    let mut document = Plan::new(plan);
+    let mut document = plan.isolated();
     let mut arms = if plan.router.is_some() && !changes_route {
         crate::regions::selection(plan, runner)
     } else {

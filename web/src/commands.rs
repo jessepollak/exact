@@ -760,7 +760,7 @@ pub(crate) fn prove_row_ids(plan: &Plan) {
 fn dialog_rows(plan: &Plan) -> DialogRows {
     #[cfg(test)]
     crate::census::record_visit(&plan.facts.publication_work.dialog_row_scans);
-    let mut proof = Plan::new(plan);
+    let mut proof = plan.isolated();
     #[cfg(test)]
     {
         proof.facts.publication_work = plan.facts.publication_work.clone();

@@ -247,7 +247,7 @@ fn reach(plan: &Plan, unread: Vec<Code>) -> Reached {
         pending.extend_from_slice(inputs);
     });
     let bodies = plan.facts.bodies.take();
-    let walked = (bodies.decoded.iter()).filter(|(_, body)| body.0 == bodies.walk);
+    let walked = (bodies.seen.iter()).filter(|(_, (walk, _))| *walk == bodies.walk);
     result.codes = walked.map(|(code, _)| *code).collect();
     // The names and the order of shared code follow this list, so a page must not depend on the map.
     result

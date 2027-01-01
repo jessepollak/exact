@@ -134,7 +134,7 @@ pub(crate) fn document(
     }
     let own = own_params(plan.route_table(), route);
 
-    let draft = Plan::new(plan);
+    let draft = plan.isolated();
     let mut calls = String::new();
     let mut sources = BTreeSet::new();
     let mut origins = BTreeSet::new();

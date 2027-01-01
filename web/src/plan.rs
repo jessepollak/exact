@@ -257,7 +257,8 @@ pub(crate) struct ViewIndex {
         OnceLock<BTreeMap<exact_plan::NodesId, crate::resource::range_rows::ButtonLabel>>,
 }
 
-pub(crate) type NumberChecks = OnceCell<Option<HashSet<crate::visit_writes::finite_writes::Site>>>;
+pub(crate) type NumberChecks =
+    OnceCell<Option<Arc<HashSet<crate::visit_writes::finite_writes::Site>>>>;
 
 #[derive(Default)]
 pub(crate) struct Facts {
@@ -408,6 +409,7 @@ pub(crate) struct Facts {
     pub(crate) color_literals: RefCell<BTreeMap<u32, crate::option_color::Literals>>,
     pub(crate) fixed_values: RefCell<BTreeMap<(u32, u32), Option<exact_plan::Value>>>,
     pub(crate) bodies: Cell<crate::active::Bodies>,
+    pub(crate) decoded: Arc<crate::active::Decoded>,
     pub(crate) scalar_derives: [Cell<crate::lowering::Memo>; 2],
     pub(crate) slot_reads: RefCell<BTreeMap<(u32, u32), BTreeSet<u32>>>,
     pub(crate) derive_checks: OnceCell<Vec<crate::derive::BodyChecks>>,
@@ -825,6 +827,7 @@ impl<'p> Plan<'p> {
             crate::census::record_visit(&self.facts.publication_work.argument_plans);
             Box::new(Facts {
                 guarded: self.facts.artwork_guarded.clone(),
+                decoded: self.facts.decoded.clone(),
                 #[cfg(test)]
                 publication_work: self.facts.publication_work.clone(),
                 ..Facts::default()
@@ -837,9 +840,17 @@ impl<'p> Plan<'p> {
         result
     }
 
+    /// The same plan with nothing selected, for a proof. It reads the body edges of this plan,
+    /// which a large app cannot hold once for each proof and worker.
+    pub(crate) fn isolated(&self) -> Plan<'p> {
+        let mut plan = Plan::new(self.plan);
+        plan.facts.decoded.clone_from(&self.facts.decoded);
+        plan
+    }
+
     /// Index reads depend on the underlying bytecode, even in an isolated ID proof.
     pub(crate) fn unselected(&self) -> Plan<'p> {
-        let mut plan = Plan::new(self.plan);
+        let mut plan = self.isolated();
         plan.facts.effects.clone_from(&self.facts.effects);
         plan.facts.indexed.clone_from(&self.facts.indexed);
         plan.facts.url_input.clone_from(&self.facts.url_input);
@@ -886,6 +897,7 @@ impl<'p> Plan<'p> {
             .get_or_init(|| crate::mode::ink_reach(self).map(Arc::new));
 
         let base = page.worker();
+        let decoded = page.decoded.clone();
         let Self {
             plan,
             idref_sources,
@@ -922,6 +934,7 @@ impl<'p> Plan<'p> {
         let dialog_copies = page.dialog_copies.clone();
         move || {
             let facts = Facts {
+                decoded,
                 early_input,
                 reached,
                 commands,
@@ -977,6 +990,7 @@ impl<'p> Plan<'p> {
         let mut out = Plan::new(booted);
         source.facts.share_view_with(&mut out.facts);
         // These read the plan alone, never what a route selects from it or publishes without.
+        out.facts.decoded.clone_from(&source.facts.decoded);
         out.facts.effects.clone_from(&source.facts.effects);
         out.facts.indexed.clone_from(&source.facts.indexed);
         out.facts

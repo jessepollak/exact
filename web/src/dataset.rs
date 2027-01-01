@@ -107,7 +107,7 @@ pub(crate) fn has_custom_properties(plan: &Plan) -> bool {
 pub(crate) fn split_custom_writer(plan: &Plan) -> bool {
     has_custom_properties(plan)
         && *plan.facts.split_custom_writer.get_or_init(|| {
-            let draft = Plan::new(plan);
+            let draft = plan.isolated();
             plan.view_bindings()
                 .filter(|b| declares_custom(plan, b))
                 .any(|b| {
