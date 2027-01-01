@@ -107,7 +107,15 @@ pub(crate) fn binding_arm(plan: &Plan, index: usize) -> Option<ArmsId> {
     )
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread has built an index of arms.
+    static ARM_INDEX_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn binding_arms(plan: &Plan) -> Box<[Option<ArmsId>]> {
+    #[cfg(test)]
+    ARM_INDEX_BUILDS.set(ARM_INDEX_BUILDS.get() + 1);
     let mut first = vec![None; plan.bindings.len()];
     for node in plan.nodes.iter() {
         for id in node.bindings.iter() {
@@ -238,25 +246,17 @@ fn a_binding_has_the_same_arm_in_and_out_of_a_pass() {
 
     let indexes = || 0..plan.bindings.len() + 1;
     let arms = || -> Vec<_> { indexes().map(|i| binding_arm(&plan, i)).collect() };
-    let indexed = |plan: &Plan| {
-        ACTIVE.with_borrow(|active| {
-            let batch = active.as_ref().unwrap();
-            assert!(std::ptr::eq(batch.plan, plan));
-            batch.arms.is_some()
-        })
-    };
+    ARM_INDEX_BUILDS.set(0);
     let alone = arms();
-    assert!(ACTIVE.with_borrow(Option::is_none));
     assert_eq!(alone[shared], first);
     assert_eq!(alone[unused], None);
     assert!(alone.iter().flatten().count() > 1);
+    let other = contract::compile("component App:\n  view:\n    text \"Other\"\n").unwrap();
+    run(&other, &mut || assert_eq!(arms(), alone));
+    assert_eq!(ARM_INDEX_BUILDS.get(), 0);
     run(&plan, &mut || {
         assert_eq!(arms(), alone);
-        assert!(indexed(&plan));
-    });
-    let other = contract::compile("component App:\n  view:\n    text \"Other\"\n").unwrap();
-    run(&other, &mut || {
         assert_eq!(arms(), alone);
-        assert!(!indexed(&other));
     });
+    assert_eq!(ARM_INDEX_BUILDS.get(), 1);
 }
