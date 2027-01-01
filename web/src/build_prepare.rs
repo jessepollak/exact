@@ -85,24 +85,29 @@ pub(crate) fn prepare_for(
     // The deferred and full emitters and their diagnostics need the same source revision.
     census.development = options.development;
     let mut local = None;
+    let mut original = None;
     let (source, layout_warnings) = if let Some(source) = checked {
         (source, Vec::new())
     } else {
         let entry = app.join("app.contract");
         let compiling = census.edit_only.then(edit_timing::start).flatten();
-        let (source, warnings) = compile_publication_warned(&entry, census, session.as_deref_mut())
-            .map_err(|errors| {
-                let session = session.as_deref().or(census.compile_session.as_ref());
-                errors
-                    .into_iter()
-                    .map(|e| diagnostic::compiler_refusal(e, &entry, &app, session))
-                    .collect::<Vec<_>>()
-            })?;
+        let compiled = compile_publication_warned(&entry, census, session.as_deref_mut());
+        if let Some(session) = session.as_deref_mut().or(census.compile_session.as_mut()) {
+            session.trim_for_web_publication();
+        }
+        let (mut source, warnings) = compiled.map_err(|errors| {
+            let session = session.as_deref().or(census.compile_session.as_ref());
+            errors
+                .into_iter()
+                .map(|e| diagnostic::compiler_refusal(e, &entry, &app, session))
+                .collect::<Vec<_>>()
+        })?;
         finish_edit(
             compiling,
             "compile source",
             || json!({"nodes":source.0.nodes.len(),"bindings":source.0.bindings.len()}),
         );
+        original = source.1.take_unpruned();
         (&*local.insert(source), warnings)
     };
     let mut lookup = |path: &Path| {
@@ -120,7 +125,14 @@ pub(crate) fn prepare_for(
         known_values::decides(&plan).then_some(source)
     };
     let publishes = !options.development && !census.check_only;
-    if let Some(unpruned) = (source.1.unpruned()).or_else(|| publishes.then(settles)?) {
+    let full = original.as_deref().or_else(|| source.1.unpruned());
+    let large = !census.check_only
+        && full.unwrap_or(source).0.nodes.len() > crate::route_documents::LARGE_PLAN_NODES;
+    if let Some(unpruned) = full.or_else(|| publishes.then(settles)?) {
+        // Checking the omitted arms can itself project the entire site.
+        if large {
+            exact_op::memory::release();
+        }
         let outer_fit = census.embed.is_some();
         let jobs = census.jobs.clone();
         let assets = census.asset_cache.clone();
@@ -144,7 +156,7 @@ pub(crate) fn prepare_for(
             )
         };
         if let Err(errors) = check(unpruned) {
-            if source.1.unpruned().is_none() {
+            if full.is_none() {
                 return Err(errors);
             }
             // The page can depend on state that its emitted plan has outside the condition.
@@ -152,6 +164,10 @@ pub(crate) fn prepare_for(
             bindings::lift_constant_arms(&mut lifted.0);
             check(&lifted).map_err(|_| errors)?;
         }
+    }
+    drop(original);
+    if large {
+        exact_op::memory::release();
     }
     let mut router_cache = plan::RouterCache::default();
     let mut faces = assets::Faces::new(

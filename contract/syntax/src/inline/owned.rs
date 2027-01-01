@@ -195,13 +195,17 @@ pub(super) fn expand_prepared(
     root: Root<'_>,
 ) -> (Expanded, Vec<SyntaxError>) {
     let expand = |unshared: &_| expand_once(file, flags, compiled, sites, root, unshared);
-    let (mut shared, shared_errors, misplaced) = expand(&BTreeSet::new());
+    let (shared, shared_errors, misplaced) = expand(&BTreeSet::new());
     let misplaced = misplaced.unwrap_or_default();
     if misplaced.is_empty() || file.vnext().is_some_and(|v| v.share_all_calls) {
         return (shared, shared_errors);
     }
+    // A large app cannot hold both. If the second passes the limit, the first is made again.
+    drop((shared, shared_errors));
     let (expanded, errors, within_limit) = expand(&misplaced);
     if within_limit.is_none() {
+        drop((expanded, errors));
+        let (mut shared, shared_errors, _) = expand(&BTreeSet::new());
         shared.too_large = true;
         return (shared, shared_errors);
     }
