@@ -79,6 +79,87 @@
       ],
       "verify": null,
       "note": "Roots shares focusin and focusout listeners between Mac and iOS, which upstream 4a4bc8ebd8 refuses on iOS. Admission only: iOS still reports field focus alone."
+    },
+    {
+      "id": "apple-link-plan-scan",
+      "title": "Scan a plan once for each Apple link pass",
+      "issue": null,
+      "commits": [
+        "a944aefd282722f0b791b3dc3c789d646fc1853a"
+      ],
+      "verify": null,
+      "note": "Restores the time of check ios on a large app."
+    },
+    {
+      "id": "compile-single-expanded-view",
+      "title": "Hold one large expanded view at a time in a compile",
+      "issue": null,
+      "commits": [
+        "f53d0e451dbae89c0f4867466bf6bdf5cb3106d5"
+      ],
+      "verify": null,
+      "note": "Backport of upstream 8c9208d576. Drop it once the base contains that commit."
+    },
+    {
+      "id": "web-selection-program-hex",
+      "title": "Write a selection program as one hex string",
+      "issue": null,
+      "commits": [
+        "a2e1d27ae9d0d2bc66bddc7be181999e255724dc"
+      ],
+      "verify": null,
+      "note": "Lowers the memory of a large web build."
+    },
+    {
+      "id": "web-shared-inspector-sites",
+      "title": "Share inspector sites across web workers and drop discarded drafts",
+      "issue": null,
+      "commits": [
+        "8377bf7d4c88d7b9a3d8ffeaaf65c0133d656a19"
+      ],
+      "verify": null,
+      "note": "Backport of the memory part of upstream 807162f127. Drop it once the base contains that commit."
+    },
+    {
+      "id": "termination-shared-frames",
+      "title": "Share the frames of a render scope in the termination pass",
+      "issue": null,
+      "commits": [
+        "7ea12c610eaa85c82e4b35e1bd096d9c18d778e2"
+      ],
+      "verify": null,
+      "note": "Lowers the memory of a large compile."
+    },
+    {
+      "id": "web-shared-plan-facts",
+      "title": "Share plan facts across web proofs and limit large builds to two workers",
+      "issue": null,
+      "commits": [
+        "3ad239bd04f5460e8f81d45f89125a9bdf1c02f4",
+        "abb8c3cdc5d79d0715b4db160b008f79ed335366"
+      ],
+      "verify": null,
+      "note": "Lowers the memory and time of the web build of the Roots app. One run in four still passed 6 GB."
+    },
+    {
+      "id": "web-inspector-table-once",
+      "title": "Write the web inspector's site table once",
+      "issue": null,
+      "commits": [
+        "82729d2cad1b1764ebbf2134adbe99184b202231"
+      ],
+      "verify": null,
+      "note": "The table of the Roots app takes over 100 MB."
+    },
+    {
+      "id": "web-release-original-plan",
+      "title": "Release the original web plan after checking omitted arms",
+      "issue": null,
+      "commits": [
+        "ccd9b061bdb2332ac5a6bd2115c71673efd2b388"
+      ],
+      "verify": null,
+      "note": "Backport of upstream e4f31ae4d5, without its allocator report and its growth test. It also drops the first expansion before the second. Drop it once the base contains that commit, except for that expansion change."
     }
   ]
 }
