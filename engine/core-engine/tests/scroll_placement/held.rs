@@ -75,3 +75,17 @@ fn scroll_events_follow_the_rows_drawn_under_a_gesture() {
     lab.scroll(0., 10840.);
     assert!(lab.mounted("events-6"));
 }
+
+#[test]
+fn scroll_events_keep_the_drawn_extent_while_a_later_edit_is_unpublished() {
+    for edit in ["prepend", "add"] {
+        let mut lab = listened();
+        lab.run_press("page");
+        show_page(&mut lab);
+        lab.scroll(3140., 10840.);
+        assert!(lab.mounted("seen-3140/3140/11040/2/20"), "{edit}");
+        lab.run_press(edit);
+        lab.scroll(3080., 10840.);
+        assert!(lab.mounted("seen-3080/3080/11040/1/0"), "{edit}");
+    }
+}
