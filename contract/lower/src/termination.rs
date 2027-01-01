@@ -10,7 +10,10 @@ use exact_plan::{
     FieldsRow, HandlersId, MutationsId, NodesId, Plan, RegionKind, RegionsId, ResourcesId,
     SequencesId, SlotsId, SlotsRow, StrId, TimersId, TypeKind, TypesId,
 };
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 pub use values::Inputs;
 use values::{prefer, Form, Graph, Literal, Op, Quantity, Remedies, Value, Visits, ONE, ZERO};
 
@@ -235,7 +238,8 @@ struct Slot {
 
 #[derive(Clone)]
 struct RenderScope {
-    frames: Vec<Frame>,
+    /// The frames of the regions around a site. Every node of an arm shares its region's list.
+    frames: Rc<[Frame]>,
     instances: Quantity,
 }
 
@@ -580,7 +584,7 @@ impl<'a> Pass<'a> {
 
     fn empty_scope() -> RenderScope {
         RenderScope {
-            frames: Vec::new(),
+            frames: Rc::default(),
             instances: ONE,
         }
     }
@@ -782,7 +786,7 @@ impl<'a> Pass<'a> {
                         RegionKind::Match => frame.bound = self.element(subject.value),
                         RegionKind::When => {}
                     }
-                    scope.frames.push(frame);
+                    scope.frames = scope.frames.iter().copied().chain([frame]).collect();
                     self.prepare_owned_slots(region, &scope.frames);
                     if row.kind == RegionKind::Each {
                         self.visit_body(Kind::Key, region.0);
