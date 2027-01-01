@@ -189,6 +189,7 @@ pub struct Planner {
     pos: [f64; 2],
     /// `[total, applied]`.
     run: [f64; 2],
+    /// Where the reader's travel since the staged edit began, moved along with the host's answers.
     staged_at: f64,
     /// `(sequence, answered, run_id)`.
     seq: (u32, u32, u32),
@@ -499,6 +500,8 @@ impl Planner {
                 self.pos[1] = ack.offset;
                 self.flags |= F_HAS_POS;
             }
+            // The host moved the clip, not the reader.
+            self.staged_at += ack.offset - self.pos[0];
             self.pos[0] = ack.offset;
         }
         if self.has(F_HAS_RUN) && self.seq.2 == ack.run {

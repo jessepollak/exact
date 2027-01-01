@@ -1419,3 +1419,57 @@ fn a_host_that_holds_rows_drops_only_the_displacement_it_was_not_sent() {
         assert_eq!(core.pending(), issued);
     }
 }
+
+#[test]
+fn a_clip_moved_by_an_earlier_placement_is_not_reader_travel() {
+    for direction in [-1., 1.] {
+        let mut core = Planner::new(policy(Start::Start, false), PIXEL).expiring_staged(true);
+        let turn = |displacement| Turn {
+            geometry: Geometry {
+                count: 200,
+                extent: 8000.,
+                viewport: BOUNDS,
+                insets: [0.; 2],
+                end_measured: true,
+            },
+            displacement,
+            reveal: false,
+            to_end: false,
+        };
+        let report = |offset| Report {
+            epoch: 1,
+            offset,
+            maximum: 7400.,
+            live: true,
+            origin: Origin::User,
+        };
+        core.turn(turn(0.));
+        core.report(report(1000.));
+        let first = 2. * BOUNDS;
+        core.stage(first);
+        let request = core.turn(turn(first)).unwrap();
+        let Payload::Delta { run, total } = request.payload else {
+            panic!("{request:?}");
+        };
+        core.stage(20.);
+        // Travel before the answer still counts after it.
+        core.report(report(1000. + direction));
+        let moved = 1000. + direction + first;
+        core.acknowledge(Ack {
+            sequence: request.sequence,
+            epoch: 1,
+            run,
+            applied: total,
+            offset: moved,
+            cancelled: false,
+        });
+        core.report(report(moved + direction));
+        assert!(core.staged(), "a 1-point drag dropped the second edit");
+        let edge = 1000. + first + direction * BOUNDS;
+        core.report(report(edge));
+        assert!(core.staged(), "a viewport of travel keeps the edit");
+        core.report(report(edge + direction));
+        assert!(!core.staged(), "the reader left the second edit");
+        assert_eq!(core.unapplied(), 0.);
+    }
+}

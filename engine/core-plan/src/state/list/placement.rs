@@ -673,6 +673,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         placement.directed = false;
         placement.resume_at_clip = false;
         let before = placement.unapplied();
+        let staged = placement.planner.staged();
         let previous = placement.planner.host_offset();
         placement.planner.report(Report {
             epoch: 0,
@@ -681,6 +682,11 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             live,
             origin,
         });
+        if staged && !placement.planner.staged() {
+            // The next request must not make the host look for the expired movement.
+            placement.moves.set(false);
+            placement.shown = None;
+        }
         // When the reader leaves an anchor, compare host positions in the same frame.
         let after = placement.unapplied();
         if let Some(at) = previous.filter(|_| before != after) {

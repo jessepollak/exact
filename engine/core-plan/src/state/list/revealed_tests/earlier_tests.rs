@@ -126,28 +126,48 @@ fn measuring_rows_at_the_start_leaves_the_list_there() {
 #[cfg(exact_host_appkit)]
 #[test]
 fn appkit_reports_expired_edits_in_the_already_published_frame() {
-    let (mut s, id) = feed("reachstart=earlier", 100);
-    let at = 800.;
-    let maximum = s.window_position(id).unwrap().1;
-    s.report_list(id, at, maximum, true, PLACEMENT_PIXEL);
-    settle(&mut s, id, at);
-    prepend(&mut s, 1, 100);
-    s.publish_list(id, PLACEMENT_PIXEL, false);
-    let request = s.list_request(id).unwrap();
-    let PlacementPayload::Delta { total, .. } = request.payload else {
-        panic!("{request:?}");
-    };
-    assert!(total > 0.);
-    let published_maximum = s.window_position(id).unwrap().1;
-    prepend(&mut s, 2, 100);
-    let report = |s: &mut Session, offset| {
-        s.report_list(id, offset, published_maximum, true, PLACEMENT_PIXEL)
-    };
-    let edge = at - 100.;
-    assert!(report(&mut s, edge) > edge + total);
-    assert_eq!(report(&mut s, edge - 1.), edge - 1. + total);
-    assert_eq!(s.window_position(id).unwrap().0, edge + total);
-    assert_eq!(s.list_request(id), Some(request));
+    // The next edit can arrive before or after the publication that drops this one.
+    for publishes in [true, false] {
+        let (mut s, id) = feed("reachstart=earlier", 100);
+        let at = 800.;
+        let maximum = s.window_position(id).unwrap().1;
+        s.report_list(id, at, maximum, true, PLACEMENT_PIXEL);
+        settle(&mut s, id, at);
+        prepend(&mut s, 1, 100);
+        s.publish_list(id, PLACEMENT_PIXEL, false);
+        let request = s.list_request(id).unwrap();
+        let PlacementPayload::Delta { total, .. } = request.payload else {
+            panic!("{request:?}");
+        };
+        assert!(total > 0.);
+        let published_maximum = s.window_position(id).unwrap().1;
+        prepend(&mut s, 2, 100);
+        let report = |s: &mut Session, offset| {
+            s.report_list(id, offset, published_maximum, true, PLACEMENT_PIXEL)
+        };
+        let edge = at - 100.;
+        let expired = report(&mut s, edge) - edge - total;
+        assert!(expired > 0.);
+        assert_eq!(report(&mut s, edge - 1.), edge - 1. + total);
+        assert_eq!(s.window_position(id).unwrap().0, edge + total);
+        assert_eq!(s.list_request(id), Some(request));
+        if publishes {
+            assert!(!s.publish_list(id, PLACEMENT_PIXEL, false));
+            assert_eq!(s.list_request(id), Some(request), "the expired edit asked");
+        }
+
+        // The next edit asks for its own movement only.
+        let before = s.window_position(id).unwrap().0;
+        prepend(&mut s, 3, 100);
+        let added = s.window_position(id).unwrap().0 - before;
+        assert!(s.publish_list(id, PLACEMENT_PIXEL, false));
+        let PlacementPayload::Delta { total: next, .. } = s.list_request(id).unwrap().payload
+        else {
+            panic!("{:?}", s.list_request(id));
+        };
+        assert_eq!(added, expired, "each page is as tall");
+        assert_eq!(next, total + added);
+    }
 }
 
 #[cfg(not(any(target_family = "wasm", exact_core_no_std)))]
