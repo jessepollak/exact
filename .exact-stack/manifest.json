@@ -163,6 +163,24 @@
       ],
       "verify": null,
       "note": "Backport of upstream e4f31ae4d5, without its allocator report and its growth test. It also drops the first expansion before the second. Drop it once the base contains that commit, except for that expansion change. Tracked under the issue of web-shared-plan-facts until then."
+    },
+    {
+      "id": "apple-list-scroll-placement",
+      "title": "Keep Apple lists in place through edits, prepends and smooth reveals",
+      "issue": 18442,
+      "commits": [
+        "a7b0288dedc7bfe431da203e17dbf859bf2aad36",
+        "f4eb2b21fd2ed77bb47c6ef294a9cb0d10fdd1e1",
+        "78f98cd6e5633f844c2d6492e1b733352dbd4236",
+        "26e9db59512322bbe91adb31a24c2f24eaa6a4ac",
+        "860593a91822c550d790300c405ffd7044283c66",
+        "5ee81c047c84fc94b5be6821ad415cb062d9b317",
+        "f8900f2ebbfd3ebed95442810661482d7741aeca",
+        "603d616772125c1074d13925b2a39fbfe8b5b1e4",
+        "d0dfd90cb9066cecbddd68ada86c0a38318abd99"
+      ],
+      "verify": null,
+      "note": "UIKit lists hold placements through drags and smooth reveals, and long reveals start near their destination. One request gets one earlier page. AppKit reports the offset and extent it shows. Reader travel expires unsent edits even when a placement answer waits in the queue."
     }
   ]
 }
