@@ -802,12 +802,12 @@ impl<'a> NodeContext<'a> {
             // and layout markers belong to the plan. Selection expressions use this scope.
             if census.inspector.is_none() {
                 if editable_button {
-                    site["button_layout"] = serde_json::json!(layout);
+                    site.patch.button_layout = Some(layout);
                 }
                 if let Some(tuple) = folded.filter(|_| !tokens.is_empty() && retained_modes) {
-                    site["tuple"] = crate::mode::words(plan, tuple).join(" ").into();
+                    site.patch.tuple = Some(crate::mode::words(plan, tuple).join(" "));
                 }
-                site["site"]["tokens"] = serde_json::json!(tokens.into_iter().collect::<Vec<_>>());
+                site.patch.tokens = Some(tokens.into_iter().collect());
                 let mut css = String::new();
                 let mut parts = Vec::new();
                 let mut paint_parts = paint_parts.into_iter().peekable();

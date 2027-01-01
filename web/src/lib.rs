@@ -1190,6 +1190,8 @@ fn prepare_inner(
     if cache_session && census.shell_codec.is_none() {
         output::cache_session(&mut files, &activations, census.shell_entry.as_deref());
     }
+    // Only projection evaluates the selection program.
+    census.selections = None;
     let document_statuses = head::apply_statuses(&mut files, statuses)
         .map_err(input_error("Restore the route table"))?;
     let mut import_map = chunk_api::ImportMap::default();

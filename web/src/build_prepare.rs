@@ -181,37 +181,15 @@ pub(crate) fn prepare_for(
     {
         // The deferred draft has no publication effects. Re-emit through the
         // full session with a fresh census so a refusal cannot change its bytes.
-        let previous = std::mem::take(census);
-        let reason = if let Some(((site, _, _), refusal)) = previous.refusals.first_key_value() {
+        let reason = if let Some(((site, _, _), refusal)) = census.refusals.first_key_value() {
             format!("{} ({site})", refusal.message)
         } else if let Err(refusal) = &result {
             refusal.message.clone()
         } else {
             "The navigation bindings emitted no cold activation".into()
         };
-        census.check_only = previous.check_only;
-        census.dev_previews = previous.dev_previews;
-        census.jobs = previous.jobs;
-        census.offline = previous.offline;
-        census.surfaces = previous.surfaces;
-        census.outer_fit = previous.outer_fit;
-        census.prepare_requests = previous.prepare_requests;
-        census.asset_cache = previous.asset_cache;
-        census.app_bundle = previous.app_bundle;
-        census.app_code = previous.app_code;
-        census.dev_site = previous.dev_site;
-        census.agent_manifest = previous.agent_manifest;
-        census.test_hooks = previous.test_hooks;
-        census.session_selection = previous.session_selection;
-        census.compile_session = previous.compile_session;
-        #[cfg(test)]
-        {
-            census.omit = previous.omit;
-            census.first_expression_refusal = previous.first_expression_refusal;
-            census.seed_release_omissions = previous.seed_release_omissions;
-            census.publication_work = previous.publication_work;
-            census.scan_route_patterns = previous.scan_route_patterns;
-        }
+        reset_for_retry(census);
+        drop(result);
         result = prepare(census, ColdEntries::Full);
         if let (Ok(prepared), false) = (&mut result, unsplit_shell) {
             prepared.warnings.push(Diagnostic::new(
@@ -265,6 +243,34 @@ pub(crate) fn prepare_for(
             });
             Err(errors)
         }
+    }
+}
+
+// Drop the draft's projection and inspector before emitting the full session.
+fn reset_for_retry(census: &mut census::Census) {
+    let previous = std::mem::take(census);
+    census.check_only = previous.check_only;
+    census.dev_previews = previous.dev_previews;
+    census.jobs = previous.jobs;
+    census.offline = previous.offline;
+    census.surfaces = previous.surfaces;
+    census.outer_fit = previous.outer_fit;
+    census.prepare_requests = previous.prepare_requests;
+    census.asset_cache = previous.asset_cache;
+    census.app_bundle = previous.app_bundle;
+    census.app_code = previous.app_code;
+    census.dev_site = previous.dev_site;
+    census.agent_manifest = previous.agent_manifest;
+    census.test_hooks = previous.test_hooks;
+    census.session_selection = previous.session_selection;
+    census.compile_session = previous.compile_session;
+    #[cfg(test)]
+    {
+        census.omit = previous.omit;
+        census.first_expression_refusal = previous.first_expression_refusal;
+        census.seed_release_omissions = previous.seed_release_omissions;
+        census.publication_work = previous.publication_work;
+        census.scan_route_patterns = previous.scan_route_patterns;
     }
 }
 
