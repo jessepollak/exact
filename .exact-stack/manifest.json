@@ -83,9 +83,10 @@
     {
       "id": "apple-link-plan-scan",
       "title": "Scan a plan once for each Apple link pass",
-      "issue": null,
+      "issue": 18358,
       "commits": [
-        "a944aefd282722f0b791b3dc3c789d646fc1853a"
+        "a944aefd282722f0b791b3dc3c789d646fc1853a",
+        "07c37760015bacb352b95324ed9545104379f004"
       ],
       "verify": null,
       "note": "Restores the time of check ios on a large app."
@@ -93,19 +94,20 @@
     {
       "id": "compile-single-expanded-view",
       "title": "Hold one large expanded view at a time in a compile",
-      "issue": null,
+      "issue": 18361,
       "commits": [
         "f53d0e451dbae89c0f4867466bf6bdf5cb3106d5"
       ],
       "verify": null,
-      "note": "Backport of upstream 8c9208d576. Drop it once the base contains that commit."
+      "note": "Backport of upstream 8c9208d576. Drop it once the base contains that commit. Tracked under the issue of web-shared-plan-facts until then."
     },
     {
       "id": "web-selection-program-hex",
       "title": "Write a selection program as one hex string",
-      "issue": null,
+      "issue": 18359,
       "commits": [
-        "a2e1d27ae9d0d2bc66bddc7be181999e255724dc"
+        "a2e1d27ae9d0d2bc66bddc7be181999e255724dc",
+        "8674d94418a1f5cae58edfc7929fd4088d497e24"
       ],
       "verify": null,
       "note": "Lowers the memory of a large web build."
@@ -113,17 +115,17 @@
     {
       "id": "web-shared-inspector-sites",
       "title": "Share inspector sites across web workers and drop discarded drafts",
-      "issue": null,
+      "issue": 18361,
       "commits": [
         "8377bf7d4c88d7b9a3d8ffeaaf65c0133d656a19"
       ],
       "verify": null,
-      "note": "Backport of the memory part of upstream 807162f127. Drop it once the base contains that commit."
+      "note": "Backport of the memory part of upstream 807162f127. Drop it once the base contains that commit. Tracked under the issue of web-shared-plan-facts until then."
     },
     {
       "id": "termination-shared-frames",
       "title": "Share the frames of a render scope in the termination pass",
-      "issue": null,
+      "issue": 18360,
       "commits": [
         "7ea12c610eaa85c82e4b35e1bd096d9c18d778e2"
       ],
@@ -133,7 +135,7 @@
     {
       "id": "web-shared-plan-facts",
       "title": "Share plan facts across web proofs and limit large builds to two workers",
-      "issue": null,
+      "issue": 18361,
       "commits": [
         "3ad239bd04f5460e8f81d45f89125a9bdf1c02f4",
         "abb8c3cdc5d79d0715b4db160b008f79ed335366"
@@ -144,7 +146,7 @@
     {
       "id": "web-inspector-table-once",
       "title": "Write the web inspector's site table once",
-      "issue": null,
+      "issue": 18362,
       "commits": [
         "82729d2cad1b1764ebbf2134adbe99184b202231"
       ],
@@ -154,12 +156,12 @@
     {
       "id": "web-release-original-plan",
       "title": "Release the original web plan after checking omitted arms",
-      "issue": null,
+      "issue": 18361,
       "commits": [
         "ccd9b061bdb2332ac5a6bd2115c71673efd2b388"
       ],
       "verify": null,
-      "note": "Backport of upstream e4f31ae4d5, without its allocator report and its growth test. It also drops the first expansion before the second. Drop it once the base contains that commit, except for that expansion change."
+      "note": "Backport of upstream e4f31ae4d5, without its allocator report and its growth test. It also drops the first expansion before the second. Drop it once the base contains that commit, except for that expansion change. Tracked under the issue of web-shared-plan-facts until then."
     }
   ]
 }
