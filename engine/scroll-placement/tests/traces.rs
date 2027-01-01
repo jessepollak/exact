@@ -1421,8 +1421,14 @@ fn a_host_that_holds_rows_drops_only_the_displacement_it_was_not_sent() {
 }
 
 #[test]
-fn a_clip_moved_by_an_earlier_placement_is_not_reader_travel() {
-    for direction in [-1., 1.] {
+fn placement_answers_do_not_count_as_or_mask_reader_travel() {
+    for (direction, drag, ack_run) in [
+        (-1., BOUNDS + 1., true),
+        (1., BOUNDS + 1., true),
+        (-1., 1., true),
+        (1., 1., true),
+        (1., 1., false),
+    ] {
         let mut core = Planner::new(policy(Start::Start, false), PIXEL).expiring_staged(true);
         let turn = |displacement| Turn {
             geometry: Geometry {
@@ -1452,24 +1458,32 @@ fn a_clip_moved_by_an_earlier_placement_is_not_reader_travel() {
             panic!("{request:?}");
         };
         core.stage(20.);
-        // Travel before the answer still counts after it.
+        // A step sent before the answer counts, as does any drag while it waits.
         core.report(report(1000. + direction));
-        let moved = 1000. + direction + first;
+        let shift = if ack_run { first } else { 0. };
+        let moved = 1000. + shift + direction * drag;
         core.acknowledge(Ack {
             sequence: request.sequence,
             epoch: 1,
-            run,
+            run: if ack_run { run } else { run + 1 },
             applied: total,
             offset: moved,
             cancelled: false,
         });
-        core.report(report(moved + direction));
-        assert!(core.staged(), "a 1-point drag dropped the second edit");
-        let edge = 1000. + first + direction * BOUNDS;
+        core.report(report(moved));
+        assert_eq!(
+            core.staged(),
+            drag <= BOUNDS,
+            "drag {drag}, direction {direction}"
+        );
+        if drag > BOUNDS {
+            continue;
+        }
+        let edge = 1000. + shift + direction * BOUNDS;
         core.report(report(edge));
         assert!(core.staged(), "a viewport of travel keeps the edit");
         core.report(report(edge + direction));
         assert!(!core.staged(), "the reader left the second edit");
-        assert_eq!(core.unapplied(), 0.);
+        assert_eq!(core.unapplied(), if ack_run { 0. } else { first });
     }
 }

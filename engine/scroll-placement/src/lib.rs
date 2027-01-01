@@ -500,11 +500,14 @@ impl Planner {
                 self.pos[1] = ack.offset;
                 self.flags |= F_HAS_POS;
             }
-            // The host moved the clip, not the reader.
-            self.staged_at += ack.offset - self.pos[0];
             self.pos[0] = ack.offset;
         }
         if self.has(F_HAS_RUN) && self.seq.2 == ack.run {
+            // A queued answer can sample the clip after more reader travel.
+            // Only the newly applied part of the run changes the edit's origin.
+            if !ack.cancelled && self.has(F_EXPIRES_STAGED) && self.staged() {
+                self.staged_at += ack.applied - self.run[1];
+            }
             self.run[1] = ack.applied;
         }
         let row = pending.filter(|row| row.sequence == ack.sequence)?;
