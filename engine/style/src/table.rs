@@ -31,8 +31,13 @@ fn take_map<K: std::str::FromStr + Ord, V>(
         .collect()
 }
 
+/// A program is one hex string. Tables of the same version in older bundles list its bytes.
 fn program_bytes(raw: &Value) -> Result<Vec<u8>, String> {
     let invalid = || "invalid selection program; rebuild development sites".to_owned();
+    if let Value::Array(bytes) = raw {
+        let byte = |v: &Value| v.as_u64().and_then(|n| u8::try_from(n).ok());
+        return bytes.iter().map(|v| byte(v).ok_or_else(invalid)).collect();
+    }
     let digit = |c: u8| (c as char).to_digit(16).ok_or_else(invalid);
     let hex = raw.as_str().ok_or_else(invalid)?.as_bytes();
     if hex.len() % 2 != 0 {
@@ -199,3 +204,7 @@ impl SelectionTable {
         Ok(SelectionTable(locations, decoded))
     }
 }
+
+#[cfg(test)]
+#[path = "table_tests.rs"]
+mod tests;
