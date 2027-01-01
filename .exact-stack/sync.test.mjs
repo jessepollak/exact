@@ -62,7 +62,7 @@ test('live manifest lists its replayed patches on dc0422636c', () => {
     ['layout-pan-initial-contact', 8309, ['ae904d4a6e', '77f38aa624'], null],
     ['macos-provider-fs-write', 17826, ['199c897e96'], null],
     ['ios-nonfield-focus-events', 17827, ['bbc767c415'], null],
-    ['apple-link-plan-scan', 18358, ['a944aefd28', '07c3776001'], null],
+    ['apple-link-plan-scan', 18358, ['a944aefd28', '07c3776001', 'b81cfee6b1'], null],
     ['compile-single-expanded-view', 18361, ['f53d0e451d'], null],
     ['web-selection-program-hex', 18359, ['a2e1d27ae9', '8674d94418'], null],
     ['web-shared-inspector-sites', 18361, ['8377bf7d4c'], null],
