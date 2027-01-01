@@ -665,7 +665,8 @@ fn compile_file_as_shared<'a>(
             .as_mut()
             .and_then(|ret| ret.reuse(file, &held, mapped))
     };
-    let checked = match reused {
+    let paged;
+    let mut checked = match reused {
         Some((types, expanded)) if !retained::verifying() => contract_types::Checked {
             file,
             types,
@@ -715,8 +716,10 @@ fn compile_file_as_shared<'a>(
     if let Some(selected) = &mut cx.selected {
         declare_inferred_types(selected, &checked);
         if let Some(ready) = cx.selected_ready.take() {
-            // Nothing receives it when no thread could start.
-            let _ = ready.send(selected.clone());
+            // Dropping the sender ends that thread's wait. Nothing receives when it could not start.
+            if selected::fits_beside(&checked.expanded) {
+                let _ = ready.send(selected.clone());
+            }
         }
     }
     if !port {
@@ -754,23 +757,14 @@ fn compile_file_as_shared<'a>(
             vnext::eval_asserts(&checked)?;
             crate::assert_scenarios::eval_scenarios(&checked)?;
             let evaluated_pages = crate::route_pages::eval_route_pages(&checked)?;
-            let cloned_file;
-            let lower_checked;
-            let lower_ref = if let Some(map) = evaluated_pages {
-                let mut cloned = file.clone();
-                cloned.names.vnext_mut().route_static_pages = map;
-                cloned_file = cloned;
-                lower_checked = contract_types::Checked {
-                    file: &cloned_file,
-                    types: checked.types.clone(),
-                    expanded: checked.expanded.clone(),
-                };
-                &lower_checked
-            } else {
-                &checked
-            };
+            if let Some(map) = evaluated_pages {
+                let mut with_pages = file.clone();
+                with_pages.names.vnext_mut().route_static_pages = map;
+                paged = with_pages;
+                checked.file = &paged;
+            }
             use contract_types::routes;
-            let listed = lower_ref.file;
+            let listed = checked.file;
             lower_options.reserved_routes = routes::listed_table(listed).filter(|table| {
                 routes::shares_pages(table, |route, capture, value| {
                     routes::capture_admits(listed, route, capture, value)
@@ -781,7 +775,7 @@ fn compile_file_as_shared<'a>(
                     .map_err(CompileError::from)?;
             }
             contract_lower::lower_admitted_with_options(
-                lower_ref,
+                &checked,
                 (asset_root, manifest),
                 capture,
                 profile,
