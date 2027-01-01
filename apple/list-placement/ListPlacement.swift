@@ -242,11 +242,10 @@ extension SessionView {
   /// A long animated reveal would cross rows the list has not mounted. Start it near its
   /// destination, where the rows it crosses can mount first.
   func approachListTarget(_ scroll: UIScrollView, _ id: UInt32, _ target: CGPoint) {
-    guard let snapshot, ListPlacementHost.existing(on: snapshot)?.existingState(id) != nil
-    else { return }
     let goal = listAcross(scroll) ? target.x : target.y
     let (port, travel) = (scroll.listPort, goal - scroll.listOffset)
-    guard abs(travel) > 2 * port else { return }
+    // Ask the session. A list has no placement state here before its first request or drag.
+    guard abs(travel) > 2 * port, placesListRows(self, id) else { return }
     let end = max(-scroll.listLeading, scroll.listSize - port + scroll.listTrailing)
     let near = min(end, max(-scroll.listLeading, goal + (travel > 0 ? -1.5 : 1.5) * port))
     var step = target

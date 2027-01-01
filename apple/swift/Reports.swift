@@ -157,11 +157,12 @@ extension SessionView: UIScrollViewDelegate {
       if let scroll = views[id] as? CompletionScroll { recordCompletionOrigin(id, scroll) }
     }
   }
+  private func listensForScrollEnd(_ id: UInt32) -> Bool {
+    (snapshot?.node(id)?.flags ?? 0) & SceneFlag.scrollCompletion != 0
+  }
   func recordCompletionOrigin(_ id: UInt32, _ scroll: UIScrollView) {
     // A reach-only list has no velocity sample until its first scroll report.
-    guard let node = snapshot?.node(id), node.flags & SceneFlag.scrollCompletion != 0 else {
-      return
-    }
+    guard listensForScrollEnd(id) else { return }
     let axis = mainAxis(scroll)
     guard axis.valid else { return }
     reports.lastOffset[id] = axis.origins
@@ -309,10 +310,13 @@ extension SessionView: UIScrollViewDelegate {
   ) {
     let id = UInt32(clamping: scroll.tag)
     let keyMotion = keyScrollActive(scroll, ending: ending || written)
+    // A windowed list tracks its animation without a listener. Its reports stay
+    // programmatic, because the core retires a pending correction when the reader leaves it.
     let active =
       interactive || keyMotion
       || (!ending && !written
-        && (endRevealActive(scroll) || (scroll as? CompletionScroll)?.animatingOffset == true))
+        && (endRevealActive(scroll)
+          || ((scroll as? CompletionScroll)?.animatingOffset == true && listensForScrollEnd(id))))
     // Flush the prior jump before a new gesture. The flush can replace the snapshot.
     if active && reports.pending[id]?.completed == true && views[id] === scroll {
       flushReports(finishedOnly: true)

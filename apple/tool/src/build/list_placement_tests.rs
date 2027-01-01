@@ -45,6 +45,19 @@ fn windowed_lists_link_the_native_consumer_for_anchor_and_end_placement() {
             places
         );
         assert_eq!(crate::selection::native_hints(&plan), places);
+        // None of these lists listens for scrollend.
+        let mut links = String::new();
+        super::swift_hooks::SwiftHooks {
+            scroll: true,
+            row_recycle: crate::selection::reports(&plan),
+            owner: super::swift_hooks::owner_policy(&plan),
+            ..Default::default()
+        }
+        .emit(&mut links);
+        assert_eq!(
+            links.contains("typealias PlatformScroll = CompletionScroll"),
+            places
+        );
     }
 }
 
@@ -153,7 +166,11 @@ fn seeded_late_gesture_callbacks_cannot_move_a_recycled_list() {
     let progress = include_str!("../../../list-placement/AppliedPlacement.swift");
     let host =
         include_str!("../../../list-placement/ListPlacement.swift").replace("import UIKit", "");
-    std::fs::write(&script, format!("{harness}\n{hooks}\n{progress}\n{host}")).unwrap();
+    std::fs::write(
+        &script,
+        format!("{harness}\n{}{hooks}\n{progress}\n{host}", super::WINDOWED),
+    )
+    .unwrap();
     let mut args = crate::strings(&["swift", "-swift-version", "6", "-warnings-as-errors"]);
     args.push(script.display().to_string());
     crate::run("xcrun", &args).unwrap();

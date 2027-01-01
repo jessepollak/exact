@@ -47,6 +47,10 @@ typedef struct {
     uint64_t last_ack_revision;
     uint32_t dummy_side_row;
     int pending_revision;
+    uint32_t placement_table;
+    ExactSceneScrollPlacement placement;
+    uint32_t placements_answered;
+    bool interactive;
 } FakeScene;
 
 static FakeScene g_scene;
@@ -222,6 +226,24 @@ bool exact_session_acknowledge(void *s, const ExactSceneAcknowledgement *ack) {
 }
 bool exact_session_refuse(void *s, const ExactSceneAcknowledgement *ack) { (void)s; (void)ack; return true; }
 void exact_session_keep_turns(void *s) { (void)s; }
+void test_request_placement(uint32_t table, uint32_t node, uint32_t sequence, float total) {
+    g_scene.interactive = false;
+    g_scene.placement_table = table;
+    g_scene.placement = (ExactSceneScrollPlacement){
+        .node = node, .sequence = sequence, .kind = 1, .run = sequence, .total = total};
+}
+uint32_t test_placements_answered(void) { return g_scene.placements_answered; }
+bool test_scroll_interactive(void) { return g_scene.interactive; }
+bool exact_session_placed(void *s, uint64_t id, uint32_t g, const ExactSceneTarget *t, uint32_t sequence, uint32_t epoch, uint32_t run, double applied, double offset, bool cancelled) {
+    (void)s; (void)id; (void)g; (void)t; (void)epoch; (void)run; (void)applied; (void)offset; (void)cancelled;
+    if (sequence) {
+        g_scene.placements_answered++;
+        g_scene.placement_table = 0;
+    }
+    return true;
+}
+bool exact_session_windowed_list(void *s, uint32_t n) { (void)s; return n == 4; }
+bool exact_session_list_coast(void *s, uint32_t n, double *lo, double *hi) { (void)s; (void)n; (void)lo; (void)hi; return false; }
 uint64_t test_change_revision(void) { return g_scene.change_revision; }
 uint32_t test_changes(void) { return g_scene.changes; }
 double test_latest(void) { return g_scene.latest; }
@@ -245,7 +267,7 @@ bool exact_session_scrolled(void *s, uint64_t id, uint32_t g, const ExactSceneTa
     return true;
 }
 bool exact_session_scroll_quiet(void *s, uint32_t n, double *o, double *v) { (void)s; (void)n; (void)o; (void)v; return false; }
-void exact_session_scroll_interactive(void *s, bool a) { (void)s; (void)a; }
+void exact_session_scroll_interactive(void *s, bool a) { (void)s; g_scene.interactive |= a; }
 void test_renew_scroll(void) { g_scene.renewed = 2; }
 void exact_session_take_renewed(void *s, void *ctx, void (*cb)(void *, uint32_t)) {
     (void)s;
@@ -328,6 +350,7 @@ const void *exact_snapshot_row(const void *s, uint32_t table, uint64_t key) {
     if (key >= MAX_NODES || !g_scene.nodes[key].present) return NULL;
     const FakeNode *node = &g_scene.nodes[key];
     if (!table) return NULL;
+    if (table == g_scene.placement_table && key == g_scene.placement.node) return &g_scene.placement;
     if (table == node->order_table) return &node->order;
     if (table == node->side_table && node->ink.node) return &node->ink;
     if (table == node->side_table) return &g_scene.dummy_side_row;

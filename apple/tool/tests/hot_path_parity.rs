@@ -148,6 +148,10 @@ func stringBytes(
   return String(decoding: UnsafeBufferPointer(start: ptr, count: Int(len)), as: UTF8.self)
 }
 
+@MainActor func placesListRows(_: SessionView, _: UInt32) -> Bool {
+  true
+}
+
 @MainActor func exact_session_placed(
   _ session: UnsafeMutableRawPointer, _ identity: UInt64, _ generation: UInt32,
   _ target: UnsafePointer<ExactSceneTarget>, _ sequence: UInt32, _ epoch: UInt32, _ run: UInt32,

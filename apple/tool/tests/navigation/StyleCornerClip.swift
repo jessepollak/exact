@@ -61,6 +61,9 @@ func isSceneScrollSurface(_ view: UIView) -> Bool { view is SceneScroll }
 func hasGestureBridge(_ view: UIView) -> Bool { false }
 func argument(_: String) -> String? { nil }
 
+class CompletionScroll: UIScrollView { var animatingOffset: Bool { false } }
+@MainActor func placesListRows(_: SessionView, _: UInt32) -> Bool { false }
+
 struct ExactScenePaintOrder {
   var node: UInt32 = 0
   var rank: Int32 = 0

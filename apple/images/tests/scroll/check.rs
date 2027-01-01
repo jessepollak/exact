@@ -1247,6 +1247,18 @@ fn placement_host_with_tab(source: &str) -> Host {
 }
 
 #[cfg(exact_native)]
+#[test]
+fn a_mounted_list_is_windowed_before_any_placement_or_gesture() {
+    let mut host = placement_host_with_tab(include_str!("placement.contract"));
+    host.publish();
+    let (list, button) = (host.target("feed"), host.target("append"));
+    let frame = host.session().images.producer.snapshot();
+    assert!(frame.row::<scene::ScrollPlacement>(list.node).is_none());
+    let windowed = |node| unsafe { captured::both::windowed_list(host.0, node) };
+    assert!(windowed(list.node) && !windowed(button.node));
+}
+
+#[cfg(exact_native)]
 fn skip_role_change(host: &mut Host) {
     // The basic image publisher omits role state. Core advances under the same frame.
     let choose = host.target("choose");

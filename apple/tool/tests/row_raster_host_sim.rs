@@ -29,12 +29,26 @@ const STUB_C: &str = concat!(
     include_str!("support/snapshot_grid.c")
 );
 
+const BRIDGE_H: &str = r#"
+#include "Session.h"
+#include "Clock.h"
+bool exact_session_placed(void *, uint64_t, uint32_t, const ExactSceneTarget *, uint32_t, uint32_t, uint32_t, double, double, bool);
+bool exact_session_windowed_list(void *, uint32_t);
+bool exact_session_list_coast(void *, uint32_t, double *, double *);
+"#;
+
 const HARNESS_SWIFT: &str = r#"
 import Foundation
 import UIKit
 
 @_silgen_name("test_change_revision")
 func test_change_revision() -> UInt64
+@_silgen_name("test_request_placement")
+func test_request_placement(_ table: UInt32, _ node: UInt32, _ sequence: UInt32, _ total: Float)
+@_silgen_name("test_placements_answered")
+func test_placements_answered() -> UInt32
+@_silgen_name("test_scroll_interactive")
+func test_scroll_interactive() -> Bool
 @_silgen_name("test_changes")
 func test_changes() -> UInt32
 @_silgen_name("test_latest")
@@ -1075,6 +1089,54 @@ struct RowRasterHostSimTests {
     (view.views[3], view.views[4]) = originals
     view.views[2] = saved
 
+    // Node 4 has no scroll listeners. A smooth reveal in it must still hold back a placement
+    // until UIKit reports the end of the animation or of the drag that interrupts it.
+    view.reports.retire(4)
+    // An outstanding acknowledgement or the rest of an earlier drag would also apply placements.
+    waitForTiles(5)
+    var drained = false
+    DispatchQueue.main.async { drained = true }
+    while !drained { _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
+    for (sequence, interrupted) in [(UInt32(1), false), (2, true)] {
+      // A new generation starts without the gestures above.
+      setNode(4, gen: sequence + 1, kind: .box, flags: SceneFlag.scrolls, frame: .zero, parent: 1)
+      let list = TestScroll(frame: CGRect(x: 0, y: 0, width: 390, height: 200))
+      list.tag = 4
+      list.contentSize = CGSize(width: 390, height: 5000)
+      view.views[4] = list
+      list.contentOffset.y = 1000
+      list.requestedAnimation = true
+      test_request_placement(SceneTable.scrollplacement.rawValue, 4, sequence, 60)
+      view.noteListPlacements([4])
+      let answered = test_placements_answered()
+      view.applyListPlacements()
+      check(list.requestedAnimation && list.contentOffset.y == 1000,
+        "a placement cancelled a smooth reveal without a scrollend listener")
+      list.contentOffset.y = 1300
+      view.scrollViewDidScroll(list)
+      view.flushReports()
+      check(!test_scroll_interactive(), "a smooth reveal reported the reader's own travel")
+      check(test_placements_answered() == answered, "a report answered the deferred placement")
+      if interrupted {
+        list.simulatedDrag = true
+        view.scrollViewWillBeginDragging(list)
+        view.applyListPlacements()
+        check(list.contentOffset.y == 1300, "a drag must keep the deferred placement waiting")
+        list.simulatedDrag = false
+        view.scrollViewDidEndDragging(list, willDecelerate: false)
+      } else {
+        view.scrollViewDidEndScrollingAnimation(list)
+      }
+      let deadline = Date().addingTimeInterval(5)
+      while test_placements_answered() == answered && Date() < deadline {
+        _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+      }
+      check(test_placements_answered() == answered + 1 && list.contentOffset.y == 1360,
+        "the deferred placement never landed after \(interrupted ? "a drag" : "the animation")")
+      view.reports.retire(4)
+    }
+    view.views[4] = originals.1
+
     // A new image policy can keep the node generation while invalidating the old pixels.
     let host = RowRasterHost.ensure(on: view)
     let scene = view.snapshot!
@@ -1237,10 +1299,21 @@ fn build_simulator_binary(dir: &Path, appearance: bool) -> Result<PathBuf> {
 
     fs::write(&scene_swift, exact_scene::NATIVE_SWIFT).map_err(|e| e.to_string())?;
     fs::write(dir.join("Scene.h"), exact_scene::NATIVE_C_HEADER).map_err(|e| e.to_string())?;
-    fs::write(&links_swift, emit_row_raster_list_links(true, appearance))
-        .map_err(|e| e.to_string())?;
-    fs::write(&bridge_h, "#include \"Session.h\"\n#include \"Clock.h\"\n")
-        .map_err(|e| e.to_string())?;
+    let placement = include_str!("../src/build/list_placement.rs");
+    let (_, windowed) = placement.split_once("WINDOWED: &str = \"").unwrap();
+    let (windowed, _) = windowed.split_once("\\n\";").unwrap();
+    let (_, hooks) = placement.split_once("HOOKS: &str = \"\\\n").unwrap();
+    let (hooks, _) = hooks.split_once("\";").unwrap();
+    // The harness answers for the live gesture itself and enables no real session.
+    let hooks = hooks.lines().filter(|hook| {
+        !hook.contains("func listGestureHook") && !hook.contains("func enableListPlacement")
+    });
+    let mut links = emit_row_raster_list_links(true, appearance);
+    for hook in std::iter::once(windowed).chain(hooks) {
+        links = links + "\n" + hook;
+    }
+    fs::write(&links_swift, links).map_err(|e| e.to_string())?;
+    fs::write(&bridge_h, BRIDGE_H).map_err(|e| e.to_string())?;
     let app_src =
         fs::read_to_string(root().join("apple/swift/App.swift")).map_err(|e| e.to_string())?;
     fs::write(&app_swift_copy, app_src.replacen("@main\n", "", 1)).map_err(|e| e.to_string())?;
@@ -1305,6 +1378,8 @@ fn build_simulator_binary(dir: &Path, appearance: bool) -> Result<PathBuf> {
         root().join("apple/scene/SceneReads.swift"),
         root().join("apple/swift/Reports.swift"),
         root().join("apple/swift/RowRecycle.swift"),
+        root().join("apple/list-placement/ListPlacement.swift"),
+        root().join("apple/list-placement/AppliedPlacement.swift"),
         root().join("apple/row-raster/RowRasterShelf.swift"),
         root().join("apple/row-raster/RowRasterPainter.swift"),
         root().join("apple/row-raster/RasterRowHostView.swift"),

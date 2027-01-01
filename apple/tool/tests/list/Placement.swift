@@ -176,6 +176,10 @@ var answers = [(sequence: UInt32, run: UInt32, offset: Double, cancelled: Bool)]
   answers.append((sequence, run, offset, cancelled))
   return true
 }
+var windowed = Set<UInt32>()
+@MainActor func exact_session_windowed_list(_: UnsafeMutableRawPointer, _ node: UInt32) -> Bool {
+  windowed.contains(node)
+}
 
 @MainActor func exact_session_list_coast(
   _ session: UnsafeMutableRawPointer, _ id: UInt32, _ lo: inout Double, _ hi: inout Double
@@ -604,10 +608,11 @@ exercise()
         && answers.last?.cancelled == false, "the final placement was not answered once")
   }
 }
-/// A long reveal starts within 1.5 viewports of its destination.
+/// A long reveal starts within 1.5 viewports of its destination, even the first one in a list
+/// that never received a placement request or a gesture.
 @MainActor func distantReveal() {
   func approach(
-    _ from: CGFloat, _ target: CGFloat, expected: CGFloat, placed: Bool = true,
+    _ from: CGFloat, _ target: CGFloat, expected: CGFloat, mounts: Bool = true,
     inset: CGFloat = 0, height: CGFloat = 5000
   ) {
     let view = SessionView()
@@ -615,11 +620,7 @@ exercise()
     view.views[7] = scroll
     (scroll.adjustedContentInset.top, scroll.adjustedContentInset.bottom) = (inset, inset)
     scroll.contentSize.height = height
-    if placed {
-      view.snapshot!.row = ExactSceneScrollPlacement(
-        sequence: 1, kind: 1, input_epoch: 0, run: 1)
-      noteListPlacementsHook(view, Revision())
-    }
+    windowed = mounts ? [7] : []
     scroll.contentOffset.y = from
     scroll.didScroll = {
       check(view.reports.applying && CATransaction.disableActions(), "the step was a scroll")
@@ -633,7 +634,7 @@ exercise()
   approach(0, 4900, expected: 4750)
   approach(4900, 0, expected: 150)
   approach(4700, 4900, expected: 4700)
-  approach(0, 4900, expected: 0, placed: false)
+  approach(0, 4900, expected: 0, mounts: false)
   approach(4920, -20, expected: 130, inset: 20)
   // An overscrolled short list has no 1.5 viewports to cross.
   approach(230, 0, expected: 100, height: 200)
