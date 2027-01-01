@@ -543,7 +543,8 @@ const LARGE_TABLE: usize = 128 * 1024;
 #[derive(Clone)]
 pub(crate) struct Inspector {
     declarations: String,
-    asset: Option<String>,
+    /// The script that holds a large site table. The route workers share it.
+    asset: Option<std::sync::Arc<String>>,
 }
 
 pub(super) fn install_inspector(
@@ -587,6 +588,7 @@ impl Inspector {
         }
         let table = self
             .asset
+            .map(std::sync::Arc::unwrap_or_clone)
             .map(|js| asset(files, "<script data-exact-inspector", js))
             .unwrap_or_default();
         const RETRY: &str = include_str!("development-retry.js");
@@ -640,13 +642,27 @@ impl Inspector {
                 asset: None,
             };
         }
-        let sites = crate::sanitize::escape_inline_script(&serde_json::to_string(sites).unwrap());
+        // The table of a large app takes over 100 MB, so only one site is held twice.
+        let mut table = String::from("[");
+        for (index, site) in sites.iter().enumerate() {
+            table.push_str(if index > 0 { "," } else { "" });
+            let site = serde_json::to_string(site).unwrap();
+            table.push_str(&crate::sanitize::escape_inline_script(&site));
+        }
+        table.push(']');
         let styles = crate::sanitize::escape_inline_script(&serde_json::to_string(styles).unwrap());
         // Bound the extra copies in a publication, including many small documents.
-        let repeated = (sites.len() + styles.len()).saturating_mul(documents.saturating_sub(1));
-        let sites = inspector_sites(sites);
+        let repeated = (table.len() + styles.len()).saturating_mul(documents.saturating_sub(1));
+        let sites = inspector_sites(table);
         if repeated >= LARGE_TABLE {
-            let script = format!("document.currentScript.parentElement.exactInspector={{sites:{sites},styles:{styles}}};document.currentScript.remove();");
+            let script = [
+                "document.currentScript.parentElement.exactInspector={sites:",
+                &sites,
+                ",styles:",
+                &styles,
+                "};document.currentScript.remove();",
+            ]
+            .concat();
             Self {
                 declarations: concat!(
                     "let hostSites=r.exactInspector?.sites;const hostStyles=r.exactInspector?.styles;",
@@ -654,7 +670,7 @@ impl Inspector {
                     "if(!hostStyles){delete r.sessionHost;",
                     "hostBindStyle=(node,site,suffix)=>{if(suffix)node.style.cssText=suffix;};}",
                 ).into(),
-                asset: Some(script),
+                asset: Some(script.into()),
             }
         } else {
             Self {
@@ -671,7 +687,8 @@ pub(super) fn inspector_sites(json: String) -> String {
     if json.len() < LARGE_TABLE {
         return json;
     }
-    let mut out = String::with_capacity(json.len() + 16);
+    let escapes = json.matches(['\\', '\'']).count();
+    let mut out = String::with_capacity(json.len() + escapes + 16);
     out.push_str("JSON.parse('");
     let mut start = 0;
     for (at, _) in json.match_indices(['\\', '\'']) {
