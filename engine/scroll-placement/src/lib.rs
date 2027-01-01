@@ -175,6 +175,7 @@ const F_HAS_POS: u16 = 1 << 8;
 const F_HAS_RUN: u16 = 1 << 9;
 const F_PENDING_END: u16 = 1 << 10;
 const F_PENDING_DELTA: u16 = 1 << 11;
+const F_EXPIRES_STAGED: u16 = 1 << 12;
 
 /// The default starts at the first row with no end following or pixel allowance.
 #[derive(Clone, Debug, Default)]
@@ -188,6 +189,7 @@ pub struct Planner {
     pos: [f64; 2],
     /// `[total, applied]`.
     run: [f64; 2],
+    staged_at: f64,
     /// `(sequence, answered, run_id)`.
     seq: (u32, u32, u32),
     /// `(epoch, pending_epoch)`.
@@ -211,6 +213,12 @@ impl Planner {
             policy,
             ..Self::default()
         }
+    }
+
+    /// Drop unsent displacements after a viewport of travel without withdrawing issued ones.
+    pub fn expiring_staged(mut self, expires: bool) -> Self {
+        self.set(F_EXPIRES_STAGED, expires);
+        self
     }
 
     /// Travel can continue on the last published viewport during a resize.
@@ -329,6 +337,9 @@ impl Planner {
     /// the total on an already issued request.
     pub fn stage(&mut self, displacement: f64) {
         let staged = displacement != 0. && self.has(F_OPENED) && !self.has(F_RETIRED);
+        if staged && self.has(F_EXPIRES_STAGED) && !self.has(F_STAGED) {
+            self.staged_at = self.host_offset().unwrap_or(f64::NAN);
+        }
         self.set(F_STAGED, staged);
         if !staged && !self.has(F_PENDING_DELTA | F_PENDING_END) && self.unapplied() == 0. {
             self.flags &= !F_HAS_RUN;
@@ -436,6 +447,13 @@ impl Planner {
                 self.flags |= F_END_WANTED;
             }
             Origin::Layout | Origin::Placement => {}
+        }
+        if self.has(F_EXPIRES_STAGED)
+            && self.has(F_STAGED)
+            && matches!(report.origin, Origin::User)
+            && (report.offset - self.staged_at).abs() > self.published_viewport()
+        {
+            self.flags &= !F_STAGED;
         }
         if !self.has(F_PINNED) && matches!(report.origin, Origin::User | Origin::Directed) {
             // The reader left the end: an initial or deferred end request lapses.

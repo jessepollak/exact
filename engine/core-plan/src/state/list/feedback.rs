@@ -332,6 +332,13 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         }
     }
 
+    /// The outstanding displacement already published to AppKit.
+    #[cfg(exact_host_appkit)]
+    pub fn list_drawn(&self, id: SlotId) -> f64 {
+        self.list(id)
+            .map_or(0., |list| list.placement.planner.unapplied())
+    }
+
     /// The reading row's cumulative displacement across keyed edits and measurements.
     pub fn list_shift(&self, id: SlotId) -> Option<f64> {
         self.list(id).map(|list| list.anchor_shift)

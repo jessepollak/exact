@@ -5,7 +5,11 @@ use super::*;
 const SEEN: &str = "`${y}/${e.scrollTop}/${e.scrollHeight}/${e.firstVisibleKey ?? \"none\"}/${e.firstVisibleOffset}`";
 
 fn listened() -> Lab {
-    let source = source("scroll=moved", 200)
+    start_listening(source("scroll=moved", 200))
+}
+
+fn start_listening(source: String) -> Lab {
+    let source = source
         .replace(
             "  action jump",
             &format!("  state seen = \"\"\n  state events = 0\n  action moved(x: number, y: number, e: ScrollEvent)\n    seen = {SEEN}\n    events = events + 1\n  action jump"),
@@ -88,4 +92,25 @@ fn scroll_events_keep_the_drawn_extent_while_a_later_edit_is_unpublished() {
         lab.scroll(3080., 10840.);
         assert!(lab.mounted("seen-3080/3080/11040/1/0"), "{edit}");
     }
+}
+
+#[test]
+fn a_reachstart_prepend_keeps_the_displayed_scroll_event() {
+    let source = source("scroll=moved reachstart=earlier reach-margin=\"40px\"", 200).replace(
+        "  action jump",
+        "  action earlier\n    if before == 76\n      before = 78\n  action jump",
+    );
+    let mut lab = start_listening(source);
+    lab.run_press("page");
+    show_page(&mut lab);
+    lab.scroll(3140., 10840.);
+    assert!(lab.mounted("seen-3140/3140/11040/2/20"));
+    lab.scroll(0., 10840.);
+    assert!(lab.mounted("seen-0/0/11040/-76/0"));
+    let row = lab.row().unwrap();
+    assert_eq!(row.total, 80.);
+    lab.answer(row, 80., 80.);
+    lab.take();
+    lab.scroll(80., 10920.);
+    assert!(lab.mounted("seen-80/80/11120/-76/0"));
 }

@@ -116,7 +116,7 @@ impl Placement {
             follow_end: options.follow_end,
         };
         Self {
-            planner: Planner::new(policy, PIXEL),
+            planner: Planner::new(policy, PIXEL).expiring_staged(cfg!(exact_host_appkit)),
             ..Self::default()
         }
     }
@@ -682,10 +682,11 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             origin,
         });
         // When the reader leaves an anchor, compare host positions in the same frame.
-        if let Some(at) = previous.filter(|_| before != 0. && placement.unapplied() == 0.) {
-            list.offset = at - list.index.borrow().leading();
+        let after = placement.unapplied();
+        if let Some(at) = previous.filter(|_| before != after) {
+            list.offset = at + after - list.index.borrow().leading();
         }
-        offset + placement.unapplied()
+        offset + after
     }
 
     /// Record a host's answer to a request, or with sequence 0 the input epoch

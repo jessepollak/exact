@@ -831,6 +831,12 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
                     at = session.report_list(id, from, limit, self.view.scroll_live, pixel);
                     drawn = at - clip;
                 }
+                #[cfg(all(exact_native, exact_host_appkit))]
+                let keeps_clip = places
+                    && native.is_some()
+                    && (self.view.scroll_live || session.list_drawn(id) != 0.);
+                #[cfg(not(all(exact_native, exact_host_appkit)))]
+                let keeps_clip = false;
                 let mut maximum = maximum;
                 if remeasures && at > maximum && !matches!(motion, ScrollMotion::End) {
                     // Measure the current rows before clamping a jump to a stale extent.
@@ -857,8 +863,13 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
                 // A reach action can move the reading row before delivery.
                 let moved = shift.and_then(|before| session.list_shift(id).map(|now| now - before));
                 if let Some(by) = moved.filter(|&by| by != 0.) {
-                    shown.maximum = (shown.maximum + position.maximum - maximum).max(0.);
-                    shown.offset = (shown.offset + by).clamp(0., shown.maximum);
+                    if keeps_clip {
+                        // The edge edit is in the index, not in the host document.
+                        drawn += by;
+                    } else {
+                        shown.maximum = (shown.maximum + position.maximum - maximum).max(0.);
+                        shown.offset = (shown.offset + by).clamp(0., shown.maximum);
+                    }
                 } else if let (Some(_), Some((limit, _, revision))) = (native, native_range) {
                     if jump && position.maximum < maximum.min(shown.maximum) {
                         // Only the part beyond the old estimate belongs to the host.

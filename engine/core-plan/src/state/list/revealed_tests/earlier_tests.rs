@@ -123,6 +123,33 @@ fn measuring_rows_at_the_start_leaves_the_list_there() {
     assert_eq!(s.list_shift(id), Some(0.));
 }
 
+#[cfg(exact_host_appkit)]
+#[test]
+fn appkit_reports_expired_edits_in_the_already_published_frame() {
+    let (mut s, id) = feed("reachstart=earlier", 100);
+    let at = 800.;
+    let maximum = s.window_position(id).unwrap().1;
+    s.report_list(id, at, maximum, true, PLACEMENT_PIXEL);
+    settle(&mut s, id, at);
+    prepend(&mut s, 1, 100);
+    s.publish_list(id, PLACEMENT_PIXEL, false);
+    let request = s.list_request(id).unwrap();
+    let PlacementPayload::Delta { total, .. } = request.payload else {
+        panic!("{request:?}");
+    };
+    assert!(total > 0.);
+    let published_maximum = s.window_position(id).unwrap().1;
+    prepend(&mut s, 2, 100);
+    let report = |s: &mut Session, offset| {
+        s.report_list(id, offset, published_maximum, true, PLACEMENT_PIXEL)
+    };
+    let edge = at - 100.;
+    assert!(report(&mut s, edge) > edge + total);
+    assert_eq!(report(&mut s, edge - 1.), edge - 1. + total);
+    assert_eq!(s.window_position(id).unwrap().0, edge + total);
+    assert_eq!(s.list_request(id), Some(request));
+}
+
 #[cfg(not(any(target_family = "wasm", exact_core_no_std)))]
 #[test]
 fn a_page_smaller_than_the_edge_waits_for_the_reader() {
