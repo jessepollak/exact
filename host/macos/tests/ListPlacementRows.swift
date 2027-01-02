@@ -59,16 +59,25 @@ MainActor.assumeIsolated {
   NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: list)
   host.flushMacScrollReports()
   list.contentView.scroll(to: CGPoint(x: 0, y: 100))
+  let snapshot = host.snapshot!
+  (snapshot.childIds[8], snapshot.childIds[10]) = ([12, 10], [11])
+  snapshot.frames[12] = CGRect(x: 0, y: 0, width: 320, height: 100)
+  snapshot.frames[10] = CGRect(x: 0, y: 100, width: 320, height: 40)
   host.anchorShift = 80
+  list.captureRows(for: appListPlacementRow(snapshot, 8)!)
+  snapshot.frames[10]?.origin.y += 40
   host.rowCount += 2
   list.updateExtent(CGSize(width: 320, height: 8080))
   host.wire.removeAll()
   host.placedFull = true
   flushAppScrollReports(host)
   precondition(host.wire == ["report 8"])
+  list.contentView.scroll(to: CGPoint(x: 0, y: 350))
   host.placedFull = false
   flushAppScrollReports(host)
   precondition(host.wire == ["report 8", "placed \(host.sequence)", "report 8"])
+  precondition(host.placed.last?.applied == 80 && host.placed.last?.moved == 40)
+  precondition(host.placed.last?.offset == 390, "the answer did not sample the retry position")
 }
 
 // An end waits for rest while a drag holds the start of the list. The next edit puts 80
@@ -130,12 +139,15 @@ MainActor.assumeIsolated {
     defer { host.placed.removeAll() }
     return host.placed
   }
-  func answer(_ sequence: UInt32, run: UInt32 = 0, applied: Double = 0, cancelled: Bool = false)
+  func answer(
+    _ sequence: UInt32, run: UInt32 = 0, applied: Double = 0, moved: Double = 0,
+    cancelled: Bool = false
+  )
     -> MacPlaced
   {
     MacPlaced(
       node: 8, sequence: sequence, epoch: epoch, run: run, applied: applied, offset: offset(),
-      cancelled: cancelled)
+      cancelled: cancelled, moved: moved)
   }
   // A movement outside a gesture is the reader's. Its epoch begins before its report
   // and ends after it.
@@ -157,7 +169,7 @@ MainActor.assumeIsolated {
   host.publish(8, kind: 0)
   update(14)
   precondition(offset() == 80, "the measured end was not applied")
-  precondition(answers() == [answer(host.sequence)], "the end was not answered once")
+  precondition(answers() == [answer(host.sequence, moved: 80)], "the end was not answered once")
   // An idle reveal that changes whether appends follow must reach Core
   // even when the destination is inside the quiet interval.
   for y: CGFloat in [40, 80] {
@@ -196,10 +208,10 @@ MainActor.assumeIsolated {
   moveAway(80)
   update(16)
   precondition(offset() == 80, "an append followed the end without a request")
-  host.publish(8, kind: 0, epoch: epoch)
+  host.publish(8, kind: 0, total: 15, epoch: epoch, endRun: 2)
   update(16)
   precondition(offset() == 120, "an append lost the requested end")
-  _ = answers()
+  precondition(answers() == [answer(host.sequence, run: 2, applied: 15, moved: 40)])
 
   // AppKit can move the clip at mouse-up without a drag. Only movement
   // along a held scrollbar cancels the end requested during an append.
@@ -220,7 +232,9 @@ MainActor.assumeIsolated {
     move(80)
     center.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
     precondition(offset() == (drag ? 80 : 140), "wrong appended end on release, drag=\(drag)")
-    precondition(answers().contains(answer(host.sequence, cancelled: drag)))
+    precondition(
+      answers().contains(
+        answer(host.sequence, run: 2, applied: 15, moved: drag ? 0 : 60, cancelled: drag)))
     if drag { list.verticalScroller = saved }
   }
 
@@ -231,7 +245,7 @@ MainActor.assumeIsolated {
   host.anchorShift = 35
   update(20)
   precondition(offset() == 135, "a skipped snapshot lost part of the run")
-  precondition(answers() == [answer(host.sequence, run: 1, applied: 35)])
+  precondition(answers() == [answer(host.sequence, run: 1, applied: 35, moved: 35)])
   host.anchorShift = 50
   update(20)
   precondition(offset() == 150, "the applied total was not subtracted")
@@ -244,7 +258,7 @@ MainActor.assumeIsolated {
   host.anchorShift = 70
   update(20)
   precondition(offset() == 170, "a displacement waited for rest")
-  precondition(answers() == [answer(host.sequence, run: 1, applied: 70)])
+  precondition(answers() == [answer(host.sequence, run: 1, applied: 70, moved: 20)])
   move(140)
   center.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
   precondition(offset() == 140, "rest applied the displacement again")

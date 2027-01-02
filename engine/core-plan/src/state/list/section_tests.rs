@@ -143,6 +143,7 @@ fn present(s: &mut Session, id: SlotId) -> Option<f64> {
         epoch: 0,
         run,
         applied: total,
+        moved: 0.,
         offset,
         cancelled: false,
     };

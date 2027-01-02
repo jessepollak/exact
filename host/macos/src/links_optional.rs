@@ -139,7 +139,7 @@ struct MacScrollGeometry {
         let discard = optional(worker, "_ = ");
         bindings! { header, swift, prefix;
             true, "size_t", "list_rows", "void *, uint32_t, double *" => "let appListRows";
-            true, "bool", "placed", "void *, uint64_t, uint32_t, const ExactSceneTarget *, uint32_t, uint32_t, uint32_t, double, double, bool" => "let appListPlaced";
+            true, "bool", "placed", "void *, uint64_t, uint32_t, const ExactSceneTarget *, uint32_t, uint32_t, uint32_t, double, double, double, bool" => "let appListPlaced";
         }
         writeln!(header, "{result} {prefix}place_lists(void *, double);").unwrap();
         writeln!(swift, r#"typealias ListPlacementRow = ExactSceneScrollPlacement
@@ -157,7 +157,7 @@ func reportAppLists(_ host: SessionView, above pictures: some Sequence<UInt32>) 
 }}"#).unwrap();
     } else {
         swift_sources!(swift; selected.scroll => [r#"@inline(__always) func appListRows(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ endSlack: UnsafeMutablePointer<Double>?) -> Int { 0 }
-@inline(__always) func appListPlaced(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafePointer<ExactSceneTarget>, _ sequence: UInt32, _ epoch: UInt32, _ run: UInt32, _ applied: Double, _ offset: Double, _ cancelled: Bool) -> Bool { true }
+@inline(__always) func appListPlaced(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafePointer<ExactSceneTarget>, _ sequence: UInt32, _ epoch: UInt32, _ run: UInt32, _ applied: Double, _ moved: Double, _ offset: Double, _ cancelled: Bool) -> Bool { true }
 typealias ListPlacementRow = (sequence: UInt32, input_epoch: UInt32, kind: UInt32, run: UInt32, total: Float)
 @inline(__always) func appListPlacementRow(_ snapshot: Snapshot?, _ id: UInt32) -> ListPlacementRow? { nil }
 "#]);

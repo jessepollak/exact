@@ -298,6 +298,7 @@ fn pausing_preserves_the_issued_sequence_and_late_answers_cannot_retire_a_newer_
         epoch: 0,
         run: 0,
         applied: 0.,
+        moved: 0.,
         offset,
         cancelled: false,
     };

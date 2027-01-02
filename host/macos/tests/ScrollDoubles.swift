@@ -239,11 +239,13 @@ enum ScrollPositionWrites {
 extension SessionView {
   /// Publish a placement request for `node`, as core's scene table carries it. Without an
   /// epoch it follows every gesture the host began.
-  func publish(_ node: UInt32, kind: UInt32, total: Double = 0, epoch: UInt32 = .max) {
+  func publish(
+    _ node: UInt32, kind: UInt32, total: Double = 0, epoch: UInt32 = .max, endRun: UInt32 = 0
+  ) {
     guard let snapshot else { return }
     sequence += 1
     let row = ExactSceneScrollPlacement(
-      node: node, sequence: sequence, input_epoch: epoch, kind: kind, run: kind == 1 ? run : 0,
+      node: node, sequence: sequence, input_epoch: epoch, kind: kind, run: kind == 1 ? run : endRun,
       total: Float(total))
     snapshot.placements[node] = (snapshot.generation, row)
   }
@@ -253,25 +255,26 @@ extension SessionView {
 func appListPlaced(
   _ raw: UnsafeMutableRawPointer, _ identity: UInt64, _ generation: UInt32,
   _ target: UnsafePointer<ExactSceneTarget>, _ sequence: UInt32, _ epoch: UInt32, _ run: UInt32,
-  _ applied: Double, _ offset: Double, _ cancelled: Bool
+  _ applied: Double, _ moved: Double, _ offset: Double, _ cancelled: Bool
 ) -> Bool {
   let host = Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue()
   if host.placedFull { return false }
   if host.replaying {
-    print("ack", sequence, epoch, run, applied, offset, cancelled ? 1 : 0)
+    print("ack", sequence, epoch, run, applied, moved, offset, cancelled ? 1 : 0)
     return true
   }
   host.wire.append("placed \(sequence)")
   host.placed.append(
     MacPlaced(
       node: target.pointee.node, sequence: sequence, epoch: epoch, run: run, applied: applied,
-      offset: offset, cancelled: cancelled))
+      offset: offset, cancelled: cancelled, moved: moved))
   return true
 }
 struct MacPlaced: Equatable {
   let node, sequence, epoch, run: UInt32
   let applied, offset: Double
   let cancelled: Bool
+  var moved: Double = 0
 }
 
 enum ScenePresentation: UInt32 { case inspector = 1 }

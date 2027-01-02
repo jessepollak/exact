@@ -639,7 +639,7 @@ final class SceneScrollView: NSScrollView, MacAccessibilityLeaf {
     return leftward ? range.maxX - x : x - range.minX
   }
 
-  private func placeStrip(_ placed: (shift: CGFloat, end: Bool), from start: CGFloat) {
+  private func placeStrip(_ placed: ListPlacementTurn, from start: CGFloat) {
     let limit = contentView.scrollRange.width
     let distance = start + (leftward ? -placed.shift : placed.shift)
     restoreAcross(placed.end ? limit : min(limit, max(0, distance)))
@@ -1072,7 +1072,9 @@ final class SceneScrollView: NSScrollView, MacAccessibilityLeaf {
   func discardDeferredPlacement(leavingEnd: Bool) {
     host?.deferredWrites.remove(self)
     // A reveal uses the new layout. Consume its placement without moving the clip twice.
-    if isLiveScrolling { _ = takePlacement(leavingEnd: leavingEnd) }
+    if isLiveScrolling {
+      finishPlacement(takePlacement(leavingEnd: leavingEnd), discarding: true)
+    }
     pendingPosition = nil
     listAnchor?.liveStart = nil
   }
@@ -1158,6 +1160,7 @@ final class SceneScrollView: NSScrollView, MacAccessibilityLeaf {
     } else if original != nil || shift != 0 {
       moveReadingRow(y: (original?.offset ?? contentView.scrollPosition.y) + shift)
     }
+    finishPlacement(placed)
     if align && macosHasSnap && snapAxis != 0, let host {
       let cur = contentView.scrollPosition
       let snapped = snapMacScrollTarget(host, nodeId, self, cur)
@@ -1252,8 +1255,8 @@ final class SceneScrollView: NSScrollView, MacAccessibilityLeaf {
       listAnchor = nil
     }
     let horizontal = macosHasListStrip && reportAxis == 1 && listAnchor != nil
-    let request = listAnchor == nil ? (shift: 0.0, end: false) : takePlacement()
-    let placed = horizontal ? (shift: 0.0, end: false) : request
+    let request = listAnchor == nil ? ListPlacementTurn() : takePlacement()
+    let placed = horizontal ? ListPlacementTurn() : request
     let retained = previous != nil && previous?.generation == listAnchor?.generation
     if !retained { movementNoticed = false }
     var padding = 0.0
@@ -1378,6 +1381,7 @@ final class SceneScrollView: NSScrollView, MacAccessibilityLeaf {
     } else if let strip {
       moveClip(to: strip)
     }
+    finishPlacement(request)
     if resized { beforeResize?.paneResized = true }
     if resized || placed.shift != 0 {
       let readerY = inspectorReader.afterResize(contentView, shift: placed.shift)

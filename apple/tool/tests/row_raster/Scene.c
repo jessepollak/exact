@@ -234,7 +234,7 @@ void test_request_placement(uint32_t table, uint32_t node, uint32_t sequence, fl
 }
 uint32_t test_placements_answered(void) { return g_scene.placements_answered; }
 bool test_scroll_interactive(void) { return g_scene.interactive; }
-bool exact_session_placed(void *s, uint64_t id, uint32_t g, const ExactSceneTarget *t, uint32_t sequence, uint32_t epoch, uint32_t run, double applied, double offset, bool cancelled) {
+bool exact_session_placed(void *s, uint64_t id, uint32_t g, const ExactSceneTarget *t, uint32_t sequence, uint32_t epoch, uint32_t run, double applied, double moved, double offset, bool cancelled) {
     (void)s; (void)id; (void)g; (void)t; (void)epoch; (void)run; (void)applied; (void)offset; (void)cancelled;
     if (sequence) {
         g_scene.placements_answered++;

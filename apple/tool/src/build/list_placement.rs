@@ -2,7 +2,9 @@
 //! linked only into a prebuilt host or a product with a windowed list (P9).
 use super::*;
 
-pub(super) const WINDOWED: &str = "@MainActor func placesListRows(_ view: SessionView, _ id: UInt32) -> Bool { view.session.map { exact_session_windowed_list($0, id) } ?? false }\n";
+pub(super) const WINDOWED: &str = "\
+@MainActor func placesListRows(_ view: SessionView, _ id: UInt32) -> Bool { view.session.map { exact_session_windowed_list($0, id) } ?? false }
+";
 
 /// Concrete overloads that outrank the no-op stubs in the applier and the reports.
 pub(super) const HOOKS: &str = "\
@@ -52,7 +54,7 @@ pub(super) fn select(
 /// revision a gesture or placement answer refers to.
 pub(super) fn emit(publisher: &str, prefix: &str, header: &mut String, swift: &mut String) {
     *header += &format!(
-        "bool {publisher}placed(void *, uint64_t, uint32_t, const ExactSceneTarget *, uint32_t, uint32_t, uint32_t, double, double, bool);\nvoid {prefix}place_lists(void *, double);\nbool {prefix}windowed_list(void *, uint32_t);\nbool {prefix}list_coast(void *, uint32_t, double *, double *);\n"
+        "bool {publisher}placed(void *, uint64_t, uint32_t, const ExactSceneTarget *, uint32_t, uint32_t, uint32_t, double, double, double, bool);\nvoid {prefix}place_lists(void *, double);\nbool {prefix}windowed_list(void *, uint32_t);\nbool {prefix}list_coast(void *, uint32_t, double *, double *);\n"
     );
     // The session of a Canvas app has the names that Swift calls.
     if prefix != "exact_session_" {

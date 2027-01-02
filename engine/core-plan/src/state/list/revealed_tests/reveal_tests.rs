@@ -348,6 +348,7 @@ fn a_smooth_reveal_can_be_followed_to_a_row_that_its_estimates_misplace() {
                 epoch,
                 run: 0,
                 applied: 0.,
+                moved: 0.,
                 offset: at,
                 cancelled: false,
             };

@@ -108,6 +108,7 @@ impl Trace {
             epoch: self.host.epoch,
             run: 0,
             applied: 0.,
+            moved: 0.,
             offset: self.host.report(Origin::User).offset,
             cancelled: false,
         })
@@ -701,6 +702,7 @@ fn reordered_answers(mutant: Mutant) -> Checked {
         epoch: 0,
         run: 1,
         applied,
+        moved: 0.,
         offset: 1000. + applied,
         cancelled: false,
     };
@@ -900,6 +902,7 @@ fn an_old_gesture_notice_cannot_release_a_new_drag() {
         epoch,
         run: 0,
         applied: 0.,
+        moved: 0.,
         offset: 0.,
         cancelled: false,
     };
@@ -1073,6 +1076,7 @@ fn a_cancelled_end_retries_only_after_a_newer_gesture() {
             epoch: end.input_epoch + u32::from(newer),
             run: 0,
             applied: 0.,
+            moved: 0.,
             offset: if newer { trace.host.end() } else { 60. },
             cancelled: true,
         };
@@ -1350,6 +1354,7 @@ fn a_followed_end_carries_the_rows_into_a_newer_gesture() {
             epoch: 1,
             run,
             applied: total,
+            moved: 0.,
             offset: 7880.,
             cancelled: false,
         });
@@ -1359,75 +1364,19 @@ fn a_followed_end_carries_the_rows_into_a_newer_gesture() {
 
 /// Only the part the host was sent is on screen. A later edit still lapses with distance.
 #[test]
-fn a_host_that_holds_rows_drops_only_the_displacement_it_was_not_sent() {
-    for sent in [0., 80.] {
-        let mut core = Planner::new(policy(Start::Start, false), PIXEL).expiring_staged(true);
-        let turn = |displacement| Turn {
-            geometry: Geometry {
-                count: 100,
-                extent: 4000.,
-                viewport: BOUNDS,
-                insets: [0.; 2],
-                end_measured: true,
-            },
-            displacement,
-            reveal: false,
-            to_end: false,
-        };
-        let report = |offset| Report {
-            epoch: 1,
-            offset,
-            maximum: 3400.,
-            live: true,
-            origin: Origin::User,
-        };
-        core.turn(turn(0.));
-        core.stage(20.);
-        core.report(report(3200.));
-        assert!(
-            core.staged(),
-            "there was no host offset when the edit was staged"
-        );
-        core.stage(0.);
-        core.report(report(3000.));
-        let issued = core.turn(turn(sent));
-        core.report(report(1000.));
-        core.stage(20.);
-        core.report(report(1000. - BOUNDS));
-        assert!(
-            core.staged(),
-            "sent {sent}: a viewport of travel keeps the edit"
-        );
-        core.report(Report {
-            origin: Origin::Layout,
-            ..report(999. - BOUNDS)
-        });
-        assert!(core.staged(), "layout is not reader travel");
-        core.report(report(999. - BOUNDS));
-        assert!(!core.staged(), "sent {sent}");
-        assert_eq!(core.unapplied(), sent);
-        assert_eq!(core.pending(), issued);
-
-        core.stage(40.);
-        core.report(report(999.));
-        assert!(core.staged(), "the next edit has its own origin");
-        core.report(report(1000.));
-        assert!(
-            !core.staged(),
-            "travel in either direction expires the edit"
-        );
-        assert_eq!(core.pending(), issued);
-    }
-}
-
-#[test]
 fn placement_answers_do_not_count_as_or_mask_reader_travel() {
-    for (direction, drag, ack_run) in [
-        (-1., BOUNDS + 1., true),
-        (1., BOUNDS + 1., true),
-        (-1., 1., true),
-        (1., 1., true),
-        (1., 1., false),
+    for (case, direction, drag, physical) in [
+        ("queued", -1., BOUNDS + 1., 1200.),
+        ("queued", 1., BOUNDS + 1., 1200.),
+        ("rows", -1., 1., -80.),
+        ("rows", 1., 1., 75.),
+        ("follow", 1., 1., 3000.),
+        ("end", 1., 1., 3000.),
+        ("cancelled", 1., 1., 500.),
+        ("wrong run", 1., 1., 500.),
+        ("unissued sequence", 1., 1., 500.),
+        ("nan", 1., 1., f64::NAN),
+        ("infinite", 1., 1., f64::INFINITY),
     ] {
         let mut core = Planner::new(policy(Start::Start, false), PIXEL).expiring_staged(true);
         let turn = |displacement| Turn {
@@ -1453,28 +1402,52 @@ fn placement_answers_do_not_count_as_or_mask_reader_travel() {
         core.report(report(1000.));
         let first = 2. * BOUNDS;
         core.stage(first);
-        let request = core.turn(turn(first)).unwrap();
-        let Payload::Delta { run, total } = request.payload else {
-            panic!("{request:?}");
+        let follow = matches!(case, "follow" | "end" | "cancelled");
+        if follow {
+            core.report(Report {
+                live: false,
+                ..report(1000.)
+            });
+            core.set_follow_end(true, Some(0.));
+        }
+        let mut edit = turn(first);
+        if case == "end" {
+            edit.displacement = 0.;
+            edit.geometry.extent += physical;
+        }
+        let request = core.turn(edit).unwrap();
+        let (run, total) = match request.payload {
+            Payload::Delta { run, total } if !follow => (run, total),
+            Payload::Follow { run, total } if follow => (run, total),
+            Payload::End if case == "end" => (0, 0.),
+            other => panic!("{other:?}"),
         };
         core.stage(20.);
         // A step sent before the answer counts, as does any drag while it waits.
-        core.report(report(1000. + direction));
-        let shift = if ack_run { first } else { 0. };
+        if !follow {
+            core.report(report(1000. + direction));
+        }
+        let rebases = matches!(case, "queued" | "rows" | "follow" | "end");
+        let shift = if rebases { physical } else { 0. };
         let moved = 1000. + shift + direction * drag;
-        core.acknowledge(Ack {
-            sequence: request.sequence,
+        let ack = Ack {
+            sequence: request.sequence + u32::from(case == "unissued sequence"),
             epoch: 1,
-            run: if ack_run { run } else { run + 1 },
+            run: run + u32::from(case == "wrong run"),
             applied: total,
+            moved: physical,
             offset: moved,
-            cancelled: false,
-        });
+            cancelled: case == "cancelled",
+        };
+        assert_eq!(core.accepts(&ack), rebases || ack.cancelled, "{case}");
+        core.acknowledge(ack);
+        assert!(!core.accepts(&ack), "{case}: retry admitted");
+        core.acknowledge(ack);
         core.report(report(moved));
         assert_eq!(
             core.staged(),
             drag <= BOUNDS,
-            "drag {drag}, direction {direction}"
+            "{case}: drag {drag}, direction {direction}"
         );
         if drag > BOUNDS {
             continue;
@@ -1484,6 +1457,9 @@ fn placement_answers_do_not_count_as_or_mask_reader_travel() {
         assert!(core.staged(), "a viewport of travel keeps the edit");
         core.report(report(edge + direction));
         assert!(!core.staged(), "the reader left the second edit");
-        assert_eq!(core.unapplied(), if ack_run { 0. } else { first });
+        let expected = if rebases || ack.cancelled { 0. } else { first };
+        assert_eq!(core.unapplied(), expected, "{case}");
     }
 }
+
+mod staged;

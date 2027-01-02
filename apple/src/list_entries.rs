@@ -18,6 +18,7 @@ macro_rules! list_entries {
             epoch: u32,
             run: u32,
             applied: f64,
+            moved: f64,
             offset: f64,
             cancelled: bool,
         ) -> bool {
@@ -28,6 +29,7 @@ macro_rules! list_entries {
                 *target,
                 [sequence, epoch, run],
                 applied,
+                moved,
                 offset,
                 cancelled,
             );

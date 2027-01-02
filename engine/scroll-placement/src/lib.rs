@@ -132,6 +132,8 @@ pub struct Ack {
     /// The run and the total the host has applied for it, after this row.
     pub run: u32,
     pub applied: f64,
+    /// Signed movement caused by this placement, excluding reader travel.
+    pub moved: f64,
     /// The offset the host observed after applying or cancelling the row.
     pub offset: f64,
     /// The host cancelled an end after a new gesture, a reveal or a move
@@ -280,9 +282,23 @@ impl Planner {
     /// An epoch notice can begin a newer gesture or settle the current one. Each issued
     /// sequence advances the applied total at most once.
     pub fn accepts(&self, ack: &Ack) -> bool {
-        !self.has(F_RETIRED)
-            && ((ack.sequence == 0 && ack.epoch >= self.epochs.0)
-                || (self.seq.1 < ack.sequence && ack.sequence <= self.seq.0))
+        if self.has(F_RETIRED) || !ack.moved.is_finite() {
+            return false;
+        }
+        if ack.sequence == 0 {
+            return ack.epoch >= self.epochs.0;
+        }
+        if ack.sequence <= self.seq.1 || ack.sequence > self.seq.0 {
+            return false;
+        }
+        ack.cancelled
+            || self
+                .pending()
+                .filter(|row| row.sequence == ack.sequence)
+                .is_none_or(|row| match row.payload {
+                    Payload::Delta { run, .. } | Payload::Follow { run, .. } => ack.run == run,
+                    Payload::End => true,
+                })
     }
 
     /// Whether core should choose the list's window from its end.
@@ -502,12 +518,18 @@ impl Planner {
             }
             self.pos[0] = ack.offset;
         }
-        if self.has(F_HAS_RUN) && self.seq.2 == ack.run {
-            // A queued answer can sample the clip after more reader travel.
-            // Only the newly applied part of the run changes the edit's origin.
-            if !ack.cancelled && self.has(F_EXPIRES_STAGED) && self.staged() {
-                self.staged_at += ack.applied - self.run[1];
-            }
+        let same_run = self.has(F_HAS_RUN) && self.seq.2 == ack.run;
+        let runless_end = matches!(pending, Some(row)
+            if row.sequence == ack.sequence && row.payload == Payload::End);
+        // The sampled offset may include reader travel while the answer waited.
+        if !ack.cancelled
+            && (same_run || runless_end)
+            && self.has(F_EXPIRES_STAGED)
+            && self.staged()
+        {
+            self.staged_at += ack.moved;
+        }
+        if same_run {
             self.run[1] = ack.applied;
         }
         let row = pending.filter(|row| row.sequence == ack.sequence)?;

@@ -197,6 +197,7 @@ impl Lab {
             self.target(),
             [0, epoch, 0],
             0.,
+            0.,
             offset,
             false,
         );
@@ -230,6 +231,7 @@ impl Lab {
             self.target(),
             [row.sequence, row.input_epoch, row.run],
             applied,
+            0.,
             offset,
             cancelled,
         );
@@ -241,6 +243,55 @@ impl Lab {
         assert_eq!(self.engine.run(), Verdict::Accepted);
         self.take();
     }
+}
+
+#[test]
+fn placement_observation_rejects_bad_movement_and_wrong_mount() {
+    let mut lab = Lab::boot("scrollFollowEnd=true");
+    lab.drag_to(600., 600.);
+    lab.press("add");
+    let row = lab.row().unwrap();
+    let h = lab.snapshot.header;
+    for (case, moved) in [
+        ("nan", f64::NAN),
+        ("infinite", f64::INFINITY),
+        ("wrong mount", 40.),
+        ("missing", 40.),
+        ("unrecognized", 40.),
+        ("extra field", 40.),
+    ] {
+        let mut target = lab.target();
+        target.generation += u32::from(case == "wrong mount");
+        let (mut record, mut value) = placement_observation(
+            h.session,
+            h.generation,
+            target,
+            [row.sequence, row.input_epoch, row.run],
+            f64::from(row.total),
+            moved,
+            640.,
+            false,
+        );
+        let fields: Vec<_> = value.split(|&b| b == b' ').collect();
+        let start: usize = fields[..4].iter().map(|s| s.len() + 1).sum();
+        match case {
+            "missing" => {
+                value.drain(start..start + fields[4].len() + 1);
+            }
+            "unrecognized" => value[start] = b'?',
+            "extra field" => value.extend_from_slice(b" 0"),
+            _ => {}
+        }
+        record.value_count = value.len() as u32;
+        assert_eq!(
+            lab.engine.post(Event::Observed { record, value }),
+            Verdict::Queued
+        );
+        assert_eq!(lab.engine.run(), Verdict::Dropped, "{case}");
+        assert_eq!(lab.row(), Some(row), "{case} retired the row");
+    }
+    lab.answer(row, f64::from(row.total), 640.);
+    assert_eq!(lab.row(), None, "the matching mount can still answer");
 }
 
 #[test]

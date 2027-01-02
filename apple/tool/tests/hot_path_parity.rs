@@ -155,10 +155,10 @@ func stringBytes(
 @MainActor func exact_session_placed(
   _ session: UnsafeMutableRawPointer, _ identity: UInt64, _ generation: UInt32,
   _ target: UnsafePointer<ExactSceneTarget>, _ sequence: UInt32, _ epoch: UInt32, _ run: UInt32,
-  _ applied: Double, _ offset: Double, _ cancelled: Bool
+  _ applied: Double, _ moved: Double, _ offset: Double, _ cancelled: Bool
 ) -> Bool {
   let host = Unmanaged<SessionView>.fromOpaque(session).takeUnretainedValue()
-  host.answers.append((target.pointee.node, offset, cancelled))
+  host.answers.append((target.pointee.node, moved, offset, cancelled))
   return true
 }
 
@@ -219,7 +219,7 @@ final class Snapshot {
 
 final class SessionView: UIView {
   var session: UnsafeMutableRawPointer? { Unmanaged.passUnretained(self).toOpaque() }
-  var answers: [(node: UInt32, offset: Double, cancelled: Bool)] = []
+  var answers: [(node: UInt32, moved: Double, offset: Double, cancelled: Bool)] = []
   struct Report { let interactive: Bool }
   var reports = (pending: [UInt32: Report](), skipped: Set<UInt32>(), applying: false)
   func enqueueScroll(_: UIScrollView, allowQuiet: Bool, interactive: Bool) {}
@@ -449,6 +449,7 @@ class CompletionScroll: UIScrollView {
   host.noteListPlacements(ids)
   host.applyListPlacements()
   require(host.answers.map(\.node) == [10, 20, 30, 40], "sorted node order violated")
+  require(host.answers.allSatisfy { $0.moved == 800 }, "follow omitted its physical end jump")
   for id in ids {
     let s = host.views[id] as! UIScrollView
     require(s.contentOffset.y == 800, "end placement offset mismatch for \(id)")
@@ -481,7 +482,7 @@ class CompletionScroll: UIScrollView {
   require(scroll30.contentOffset.y == 123, "cancelled stale request must not move offset")
   require(
     host.answers.last?.node == 30 && host.answers.last?.cancelled == true
-      && host.answers.last?.offset == 123, "stale cancel missing")
+      && host.answers.last?.moved == 0 && host.answers.last?.offset == 123, "stale cancel missing")
 }
 
 @MainActor func testScrollEdgeHost() {

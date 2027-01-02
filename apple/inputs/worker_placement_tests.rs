@@ -61,7 +61,7 @@ fn a_worker_gesture_keeps_each_sample_as_the_readers() {
             let (h, target) = (scene.header, target(scene, list));
             let (session, generation) = (h.session, h.generation);
             assert!(exact_worker_placed(
-                raw, session, generation, &target, sequence, epoch, 0, 0., offset, false
+                raw, session, generation, &target, sequence, epoch, 0, 0., 0., offset, false
             ));
             settle(scene);
         };

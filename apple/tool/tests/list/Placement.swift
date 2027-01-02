@@ -164,16 +164,16 @@ final class Snapshot {
   }
 }
 var replaying = false
-var answers = [(sequence: UInt32, run: UInt32, offset: Double, cancelled: Bool)]()
+var answers = [(sequence: UInt32, run: UInt32, moved: Double, offset: Double, cancelled: Bool)]()
 @MainActor func exact_session_placed(
   _ session: UnsafeMutableRawPointer, _ identity: UInt64, _ generation: UInt32,
   _ target: UnsafePointer<ExactSceneTarget>, _ sequence: UInt32, _ epoch: UInt32, _ run: UInt32,
-  _ applied: Double, _ offset: Double, _ cancelled: Bool
+  _ applied: Double, _ moved: Double, _ offset: Double, _ cancelled: Bool
 ) -> Bool {
   if replaying {
-    print("ack", sequence, epoch, run, applied, offset, cancelled ? 1 : 0)
+    print("ack", sequence, epoch, run, applied, moved, offset, cancelled ? 1 : 0)
   }
-  answers.append((sequence, run, offset, cancelled))
+  answers.append((sequence, run, moved, offset, cancelled))
   return true
 }
 var windowed = Set<UInt32>()
@@ -264,6 +264,7 @@ var windowed = Set<UInt32>()
   scroll.isTracking = true
   place(1)
   check(scroll.contentOffset.y == 500, "a resting touch has no drag-end callback")
+  check(answers.last?.moved == 500, "the answer lost the jump to the end")
   scroll.isTracking = false
   scroll.contentOffset.y = 200
   var synchronous = 0
@@ -460,6 +461,7 @@ exercise()
   resize()
   stageListPlacementsHook(view)
   check(row.layer.position.y == 470, "the frame before acknowledgement lost the reading row")
+  var beforePlacement = scroll.contentOffset.y
   applyListPlacementsHook(view)
   if duringDrag {
     check(scroll.contentOffset.y == 450, "the replacement interrupted a drag")
@@ -491,6 +493,7 @@ exercise()
     scroll.contentOffset.y += 30
     scroll.isDragging = false
     scroll.clamp()
+    beforePlacement = scroll.contentOffset.y
     resumeListPlacementsHook(view, scroll)
     DispatchQueue.main.drain()
   }
@@ -499,6 +502,9 @@ exercise()
   check(row.layer.position.y == 270, "the drag left rows displaced")
   check(scroll.contentSize == snapshot.size, "the old end remained reachable")
   check(answers.last?.offset == 280 && answers.last?.cancelled == false, "the anchor was cancelled")
+  check(
+    answers.last?.moved == Double(280 - beforePlacement),
+    "the answer used the run total instead of the native shift")
 }
 /// Rows above the reader are measured again before the next revision, and a row mounts.
 @MainActor func shiftAgain() {

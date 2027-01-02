@@ -25,7 +25,7 @@ internal object PlacementNative {
     @JvmStatic external fun scale(h: Long, density: Float)
     @JvmStatic external fun answer(
         h: Long, revision: Long, node: Int, generation: Int,
-        sequence: Int, epoch: Int, run: Int, applied: Float, offset: Float, cancelled: Boolean, now: Long,
+        sequence: Int, epoch: Int, run: Int, applied: Float, moved: Float, offset: Float, cancelled: Boolean, now: Long,
     )
     @JvmStatic external fun scroll(
         h: Long, revision: Long, node: Int, generation: Int,
@@ -39,13 +39,13 @@ internal data class ListReport(
     val revision: Long, val id: Int, val generation: Int, val offset: Float, val maximum: Float,
     val live: Boolean = false, val completed: Boolean = false, val resting: Boolean = false,
     val sequence: Int? = null, val epoch: Int = 0, val run: Int = 0,
-    val applied: Float = 0f, val cancelled: Boolean = false,
+    val applied: Float = 0f, val moved: Float = 0f, val cancelled: Boolean = false,
 ) {
     fun send(h: Long, now: Long) {
         if (sequence == null) {
             PlacementNative.scroll(h, revision, id, generation, offset, maximum, live, completed, now)
         } else {
-            PlacementNative.answer(h, revision, id, generation, sequence, epoch, run, applied, offset, cancelled, now)
+            PlacementNative.answer(h, revision, id, generation, sequence, epoch, run, applied, moved, offset, cancelled, now)
         }
     }
 
@@ -473,7 +473,8 @@ internal class ListPlacement {
         if (request != null) {
             state.request = null
             send(observed.copy(sequence = request.sequence, epoch = state.epoch,
-                run = state.run, applied = state.applied, cancelled = cancelled))
+                run = state.run, applied = state.applied,
+                moved = if (cancelled) 0f else node.along - old, cancelled = cancelled))
         }
         // Acknowledge before reporting the observed position so core recognises the echo.
         if (!cancelled || old != node.along) send(observed)

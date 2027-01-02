@@ -1219,6 +1219,7 @@ fn an_image_list_opens_at_the_end_and_retires_the_answered_request() {
             0,
             0,
             0.,
+            0.,
             600.,
             false,
         )
@@ -1411,6 +1412,7 @@ fn image_placement_answers_and_gestures_follow_the_displayed_revision() {
             0,
             0.,
             0.,
+            0.,
             false,
         )
     };
@@ -1440,6 +1442,7 @@ fn image_placement_answers_and_gestures_follow_the_displayed_revision() {
             row.input_epoch,
             row.run,
             row.total.into(),
+            80.,
             680.,
             false,
         )

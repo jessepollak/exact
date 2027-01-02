@@ -1448,7 +1448,7 @@ func usesScrollPadding(_: SessionView) -> Bool { false }
 
 func exact_session_placed(
   _: UnsafeMutableRawPointer, _: UInt64, _: UInt32, _: UnsafePointer<ExactSceneTarget>,
-  _: UInt32, _: UInt32, _: UInt32, _: Double, _: Double, _: Bool
+  _: UInt32, _: UInt32, _: UInt32, _: Double, _: Double, _: Double, _: Bool
 ) -> Bool { true }
 
 @MainActor func exact_session_windowed_list(_ session: UnsafeMutableRawPointer, _ id: UInt32)

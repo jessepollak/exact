@@ -145,7 +145,7 @@ macro_rules! companion {
             #[export_name = concat!($prefix, "placed")]
             pub unsafe extern "C" fn placed(
                 raw: *mut c_void, session: u64, publication_generation: u32, target: *const Target,
-                sequence: u32, epoch: u32, run: u32, applied: f64, offset: f64, cancelled: bool,
+                sequence: u32, epoch: u32, run: u32, applied: f64, moved: f64, offset: f64, cancelled: bool,
             ) -> bool {
                 let s = &mut *raw.cast::<SelectedSession>();
                 if let Err(error) = s.drain(&mut false) {
@@ -158,7 +158,7 @@ macro_rules! companion {
                 };
                 target.revision = revision;
                 let (record, value) = placement_observation(
-                    session, publication_generation, target, [sequence, epoch, run], applied, offset, cancelled,
+                    session, publication_generation, target, [sequence, epoch, run], applied, moved, offset, cancelled,
                 );
                 s.base.post(Event::Observed { record, value }) && s.base.run()
             }

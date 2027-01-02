@@ -32,7 +32,7 @@ const STUB_C: &str = concat!(
 const BRIDGE_H: &str = r#"
 #include "Session.h"
 #include "Clock.h"
-bool exact_session_placed(void *, uint64_t, uint32_t, const ExactSceneTarget *, uint32_t, uint32_t, uint32_t, double, double, bool);
+bool exact_session_placed(void *, uint64_t, uint32_t, const ExactSceneTarget *, uint32_t, uint32_t, uint32_t, double, double, double, bool);
 bool exact_session_windowed_list(void *, uint32_t);
 bool exact_session_list_coast(void *, uint32_t, double *, double *);
 "#;

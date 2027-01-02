@@ -52,6 +52,7 @@ fn apply_requests(s: &mut Session, id: SlotId) {
         epoch: 0,
         run,
         applied: total,
+        moved: 0.,
         offset: s.window_position(id).unwrap().0,
         cancelled: false,
     };

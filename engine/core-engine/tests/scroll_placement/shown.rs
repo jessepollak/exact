@@ -242,7 +242,8 @@ impl Case {
                         [y(1) as u32, self.epoch, y(3) as u32],
                         y(4),
                         y(5),
-                        y(6) != 0.,
+                        y(6),
+                        y(7) != 0.,
                     )
                 }
                 "scroll" if self.unseen => continue,
@@ -875,7 +876,10 @@ fn shown_rows_on_uikit() {
     let harness = include_str!("../../../../apple/tool/tests/list/Placement.swift");
     let hooks = include_str!("../../../../apple/tool/src/build/list_placement.rs")
         .lines()
-        .filter(|line| line.starts_with("@MainActor") && line.contains("Hook("))
+        .filter(|line| {
+            line.starts_with("@MainActor")
+                && (line.contains("Hook(") || line.contains("func placesListRows("))
+        })
         .collect::<Vec<_>>()
         .join("\n");
     let progress = include_str!("../../../../apple/list-placement/AppliedPlacement.swift");

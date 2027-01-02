@@ -35,6 +35,7 @@ worker_ffi! {
         epoch: u32,
         run: u32,
         applied: f64,
+        moved: f64,
         offset: f64,
         cancelled: bool,
     ) -> bool {
@@ -44,6 +45,7 @@ worker_ffi! {
             *target,
             [sequence, epoch, run],
             applied,
+            moved,
             offset,
             cancelled,
         );

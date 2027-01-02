@@ -414,7 +414,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
     }
 
     /// A host's answer to a list's placement request, as
-    /// `sequence epoch run applied offset cancelled` (LLP 1172.002.001 D2).
+    /// `sequence epoch run applied moved offset cancelled` (LLP 1172.002.001 D2).
     #[cfg(exact_native)]
     fn placed(&mut self, record: Observation, text: &str) -> Verdict {
         if const { !exact_core_plan::PLACES || SELECT & exact_core_plan::WINDOWS == 0 }
@@ -424,13 +424,18 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
         }
         let mut fields = text.split(' ');
         let mut next = || finite(fields.next()?);
-        let (Some(sequence), Some(epoch), Some(run), Some(applied), Some(offset), Some(cancelled)) =
-            (next(), next(), next(), next(), next(), next())
+        let [Some(sequence), Some(epoch), Some(run), Some(applied), Some(moved), Some(offset), Some(cancelled)] =
+            core::array::from_fn(|_| next())
         else {
             return Verdict::Dropped;
         };
         let whole = |n: f64| (0. ..=f64::from(u32::MAX)).contains(&n) && f64::from(n as u32) == n;
-        if !whole(sequence) || !whole(epoch) || !whole(run) || !matches!(cancelled, 0. | 1.) {
+        if fields.next().is_some()
+            || !whole(sequence)
+            || !whole(epoch)
+            || !whole(run)
+            || !matches!(cancelled, 0. | 1.)
+        {
             return Verdict::Dropped;
         }
         let ack = exact_core_plan::PlacementAck {
@@ -438,6 +443,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             epoch: epoch as u32,
             run: run as u32,
             applied,
+            moved,
             offset,
             cancelled: cancelled == 1.,
         };
@@ -456,6 +462,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             };
             ack.offset = end - ack.offset;
             ack.applied = -ack.applied;
+            ack.moved = -ack.moved;
         }
         let ack = ack.restore_scene_total(session.list_request(id));
         let (changed, resume) = session.acknowledge_list(id, ack);

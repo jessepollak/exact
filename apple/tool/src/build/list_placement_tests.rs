@@ -181,7 +181,7 @@ fn the_hooks_call_the_captured_entries() {
     let (mut header, mut swift) = (String::new(), String::new());
     let prefix = super::CapturedInputs::CLOCK_SHOWN.prefix();
     super::emit(prefix, prefix, &mut header, &mut swift);
-    assert!(header.contains("bool exact_clock_shown_placed(void *, uint64_t, uint32_t, const ExactSceneTarget *, uint32_t, uint32_t, uint32_t, double, double, bool);"));
+    assert!(header.contains("bool exact_clock_shown_placed(void *, uint64_t, uint32_t, const ExactSceneTarget *, uint32_t, uint32_t, uint32_t, double, double, double, bool);"));
     assert!(swift.contains("let exact_session_place_lists = exact_clock_shown_place_lists\n"));
     assert!(swift.contains(
         "func applyListPlacementsHook(_ view: SessionView) { view.applyListPlacements() }"

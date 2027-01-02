@@ -21,7 +21,7 @@ struct ExactSceneTarget {
 }
 func exact_session_placed(
   _: UnsafeMutableRawPointer, _: UInt64, _: UInt32, _: UnsafePointer<ExactSceneTarget>, _: UInt32,
-  _: UInt32, _: UInt32, _: Double, _: Double, _: Bool
+  _: UInt32, _: UInt32, _: Double, _: Double, _: Double, _: Bool
 ) -> Bool { true }
 @MainActor func mainAxis(_ scroll: UIScrollView) -> (offset: Double, maximum: Double) {
   if listAcross(scroll) {

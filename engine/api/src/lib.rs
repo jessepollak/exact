@@ -58,7 +58,8 @@ pub fn scroll_observation(
 
 /// A host's answer to a list's placement request, or with sequence 0 the input
 /// epoch a gesture began (LLP 1172.002.001 D2). `applied` is the run's total the
-/// host has applied, and `offset` its observed position.
+/// host has applied, `moved` the physical movement it caused, and `offset`
+/// its observed position.
 #[cfg(exact_native)]
 #[allow(clippy::too_many_arguments)]
 pub fn placement_observation(
@@ -67,11 +68,12 @@ pub fn placement_observation(
     target: exact_scene::Target,
     [sequence, epoch, run]: [u32; 3],
     applied: f64,
+    moved: f64,
     offset: f64,
     cancelled: bool,
 ) -> (Observation, Vec<u8>) {
     let value = format!(
-        "{sequence} {epoch} {run} {applied} {offset} {}",
+        "{sequence} {epoch} {run} {applied} {moved} {offset} {}",
         u8::from(cancelled)
     )
     .into_bytes();

@@ -47,6 +47,7 @@ impl Session {
             target,
             [ack.sequence, ack.epoch, ack.run],
             ack.applied,
+            ack.moved,
             ack.offset,
             ack.cancelled,
         );

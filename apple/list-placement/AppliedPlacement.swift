@@ -11,11 +11,18 @@
   init(_ generation: UInt32) { self.generation = generation }
 
   /// A placement or a gesture can be queued behind a newer edit. Freeze its
-  /// identity and cumulative total now. Sample the clip at delivery.
+  /// identity, cumulative total and physical movement before delivery.
   struct Answer {
     let generation, epoch, sequence, run: UInt32
     let applied: Double
+    var moved: Double = 0
     let cancelled: Bool
+
+    func recordingMovement(_ movement: Double) -> Self {
+      var answer = self
+      if !cancelled { answer.moved = movement }
+      return answer
+    }
   }
 
   var gestureAnswer: Answer {

@@ -121,6 +121,7 @@ impl Uikit {
         if row.sequence <= state.sequence && self.mutant != Mutant::ReappliesSequence {
             return None;
         }
+        let before = self.y;
         let cancelled = match row.payload {
             Payload::End if row.input_epoch < self.epoch && self.mutant != Mutant::IgnoresEpoch => {
                 true
@@ -157,6 +158,7 @@ impl Uikit {
             epoch: self.epoch,
             run: state.run,
             applied: state.total,
+            moved: if cancelled { 0. } else { self.y - before },
             offset: self.y - self.start(),
             cancelled,
         })

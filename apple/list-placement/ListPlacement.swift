@@ -442,7 +442,8 @@ extension SessionView {
         continue
       }
       let shift = state.resolved.flatMap { $0.sequence == placed.answer.sequence ? $0.shift : nil }
-      let requested = scroll.listOffset + CGFloat(shift ?? placed.shift)
+      let before = scroll.listOffset
+      let requested = before + CGFloat(shift ?? placed.shift)
       // UIKit can call the delegate synchronously while resizing or moving the port.
       let applying = reports.applying
       reports.applying = true
@@ -461,7 +462,8 @@ extension SessionView {
           }
         }
       }
-      answer(session, snapshot, scroll, placed.answer)
+      let moved = Double(scroll.listOffset - before)
+      answer(session, snapshot, scroll, placed.answer.recordingMovement(moved))
       answered = true
     }
     if answered {
@@ -484,7 +486,7 @@ extension SessionView {
     let offset = max(0, min(axis.maximum, axis.offset))
     if !exact_session_placed(
       session, h.session, h.generation, &target, reply.sequence, reply.epoch, reply.run,
-      reply.applied, offset, reply.cancelled)
+      reply.applied, reply.moved, offset, reply.cancelled)
     {
       refuse(sessionError())
     }

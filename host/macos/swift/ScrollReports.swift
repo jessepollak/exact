@@ -228,7 +228,7 @@ extension SessionView {
           placed
           && appListPlaced(
             session, h.session, h.generation, &target, answer.sequence, answer.epoch, answer.run,
-            answer.applied, view.mainAxis().offset, answer.cancelled)
+            answer.applied, answer.moved, view.mainAxis().offset, answer.cancelled)
         // A direct session records its refusal for the next take.
         guard placed || !macCoreOffMain else { break }
         sent = sent || placed

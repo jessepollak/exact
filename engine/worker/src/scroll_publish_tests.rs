@@ -14,7 +14,7 @@ fn appkit_scroll_publishes_past_queued_observers_and_deliveries() {
     #[cfg(exact_native)]
     {
         let target = exact_scene::Target::new(4, 7, 1);
-        let (record, value) = placement_observation(1, 1, target, [1, 1, 1], 0., 120., false);
+        let (record, value) = placement_observation(1, 1, target, [1, 1, 1], 0., 0., 120., false);
         h.worker.post(Event::Observed { record, value }).unwrap();
         h.worker.post_pointer_coalesced(moved(7, 10)).unwrap();
     }

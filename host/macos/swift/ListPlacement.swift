@@ -7,6 +7,14 @@ final class MacListPlacement: AppliedPlacement {
   var atStart = false
 }
 
+struct ListPlacementTurn {
+  var shift: CGFloat = 0
+  var end = false
+  var answer: AppliedPlacement.Answer?
+  var before: Double = 0
+  var step: (offset: Double, maximum: Double)?
+}
+
 /// The host's side of a windowed list's placement (LLP 1172.002.001 D2, D3). A
 /// displacement applies and is answered in the frame that shows its scene, also while
 /// the reader moves the list. An end waits for rest.
@@ -33,9 +41,10 @@ extension SceneScrollView {
       inside: row.kind == 2)
   }
 
-  func takePlacement(resting: Bool = false, leavingEnd: Bool? = nil) -> (shift: CGFloat, end: Bool)
-  {
-    guard let state = placement, state.generation == nodeGeneration else { return (0, false) }
+  func takePlacement(resting: Bool = false, leavingEnd: Bool? = nil) -> ListPlacementTurn {
+    guard let state = placement, state.generation == nodeGeneration else {
+      return ListPlacementTurn()
+    }
     if resting && state.gesture {
       state.gesture = false
       answerPlacement(state.gestureAnswer, rests: true)
@@ -48,27 +57,40 @@ extension SceneScrollView {
       row.sequence > state.sequence
     else {
       state.end = .none
-      return (0, false)
+      return ListPlacementTurn()
     }
     let waits = isLiveScrolling && !resting && leavingEnd == nil && state.placesEnd(row)
     guard
       let placed = state.take(row, live: waits, leavingEnd: leavingEnd ?? (state.end == .left))
     else {
       if state.end == .none { state.end = .held }
-      return (0, false)
+      return ListPlacementTurn()
     }
     state.end = .none
-    let axis = mainAxis()
-    answerPlacement(
-      placed.answer,
-      after: host?.owesMovement(self) == true ? (axis.offset, axis.maximum) : nil)
-    // Core keeps a reader at the start there, unless it knew of a movement away.
-    guard !placed.end, !placed.answer.cancelled, !state.atStart || placed.shift != 0 else {
-      return (0, placed.end)
+    var request = ListPlacementTurn(end: placed.end, answer: placed.answer, before: placementOffset)
+    if host?.owesMovement(self) == true {
+      let axis = mainAxis()
+      request.step = (axis.offset, axis.maximum)
     }
-    let moved = state.visible.movement(
-      snapshot, origin: Float(listTop(snapshot)), moved: placed.shift != 0)
-    return (CGFloat(moved ?? placed.shift), false)
+    // Core keeps a reader at the start there, unless it knew of a movement away.
+    if !placed.end, !placed.answer.cancelled, !state.atStart || placed.shift != 0 {
+      let shift = state.visible.movement(
+        snapshot, origin: Float(listTop(snapshot)), moved: placed.shift != 0)
+      request.shift = CGFloat(shift ?? placed.shift)
+    }
+    return request
+  }
+
+  // Include movement of the document under the clip during a live scroll.
+  private var placementOffset: Double {
+    let position = contentView.scrollPosition
+    return Double(reportAxis == 1 ? position.x : position.y)
+  }
+
+  func finishPlacement(_ placed: ListPlacementTurn, discarding: Bool = false) {
+    guard let reply = placed.answer else { return }
+    let moved = discarding ? 0 : placementOffset - placed.before
+    answerPlacement(reply.recordingMovement(moved), after: placed.step)
   }
 
   /// A movement of the reader begins an input epoch for its list.
