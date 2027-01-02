@@ -208,6 +208,16 @@
       ],
       "verify": null,
       "note": "An end-opened list asks for an earlier page after upward travel or when its measured rows fit in the viewport."
+    },
+    {
+      "id": "ios-inline-symbol-order",
+      "title": "Place iOS inline controls before their symbols",
+      "issue": 19103,
+      "commits": [
+        "360516bf70746023c5702a4f30c0262495bd93af"
+      ],
+      "verify": null,
+      "note": "Positions each control before converting its symbol frame into the control’s coordinate space."
     }
   ]
 }
