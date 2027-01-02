@@ -2,10 +2,10 @@
 const windowEnd=({port})=>port.scrollHeight-port.clientHeight;
 /*start{*/
 function windowStartTravel(state,signal){
-  const {port}=state,opts={passive:true,signal};
+  const {port}=state,listenerOptions={passive:true,signal};
   let touch, seen, intent, traveled=false;
   const clip=()=>({y:port.scrollTop,end:windowEnd(state),rows:state.next,turn:state.turn});
-  const sameFrame=(a,b)=>a.end===b.end&&a.rows===b.rows&&a.turn===b.turn;
+  const sameFrame=(before,after)=>before.end===after.end&&before.rows===after.rows&&before.turn===after.turn;
   // Scripted scrolling also sends trusted scroll events. Require fresh input
   // in the same range. Keyboard scrolling can begin on the second frame.
   const towardStart=event=>{
@@ -21,7 +21,7 @@ function windowStartTravel(state,signal){
     const step=state.across?event.deltaX*(state.turn??1):event.deltaY;
     if(step<0)towardStart(event);
     else if(event.isTrusted)intent=undefined;
-  },opts);
+  },listenerOptions);
   port.addEventListener("keydown",event=>{
     const {target}=event;
     if(!event.isTrusted)return;
@@ -31,7 +31,7 @@ function windowStartTravel(state,signal){
       key==="ArrowUp"||key==="PageUp"||key==="Home"||key===" "&&event.shiftKey;
     if(up)towardStart(event);
     else if(event.isTrusted)intent=undefined;
-  },opts);
+  },listenerOptions);
   const finger=({touches})=>{
     if(touches.length!==1)return;
     const {clientX,clientY}=touches[0];
@@ -39,14 +39,14 @@ function windowStartTravel(state,signal){
   };
   port.addEventListener("touchstart",event=>{
     if(event.isTrusted){touch=finger(event);intent=undefined;}
-  },opts);
+  },listenerOptions);
   port.addEventListener("touchmove",event=>{
     if(!event.isTrusted)return;
-    const y=finger(event);
-    if(y>touch)towardStart(event);
+    const fingerOffset=finger(event);
+    if(fingerOffset>touch)towardStart(event);
     else intent=undefined;
-    touch=y;
-  },opts);
+    touch=fingerOffset;
+  },listenerOptions);
   state.startScroll=event=>{
     if(traveled||!event.isTrusted)return;
     seen=clip();
