@@ -476,7 +476,14 @@ impl List {
                 self.paged_from = None;
             }
             self.edge_armed |= settled && !end;
-            if handles_start && start && self.start_armed {
+            if handles_start
+                && start
+                && self.start_armed
+                && (!self.start_waits_for_travel
+                    || (settled
+                        && index.scroll_extent() <= height
+                        && index.range_measured(0..index.len())))
+            {
                 self.start_armed = false;
                 edge = Some(EventKind::Reachstart);
             } else if handles_end && end && self.edge_armed {

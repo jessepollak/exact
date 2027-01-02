@@ -1163,8 +1163,27 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 }
                 next.observed_offset = (next.offset + leading).max(0.);
                 next.reach_goal(&index, height);
+                // Without a placement reporter, compare the incoming clip before
+                // restoring measured rows. Placement reports use the host frame.
+                if old.port.is_some()
+                    && next.report_origin.is_none()
+                    && matches!(
+                        target,
+                        WindowTarget::Anchor
+                            | WindowTarget::NativeClip
+                            | WindowTarget::NativeJump(_)
+                    )
+                    && step.is_finite()
+                    && step <= -1.
+                {
+                    next.start_waits_for_travel = false;
+                }
                 // A host rounds its offset to a pixel. Require visible travel.
-                let asks = |from| !next.layout_report && next.offset + 1. <= from;
+                let asks = |from| {
+                    next.report_origin
+                        .is_none_or(|origin| origin == exact_scroll_placement::Origin::User)
+                        && next.offset + 1. <= from
+                };
                 if next.paged_from.is_some_and(asks) {
                     next.start_armed = true;
                 }

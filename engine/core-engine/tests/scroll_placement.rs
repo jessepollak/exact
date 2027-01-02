@@ -5,6 +5,61 @@ use exact_core_engine::{CoreEngine, HostInputs};
 use exact_engine_api::*;
 use exact_scene::{Phase, ScrollPlacement, Snapshot};
 
+#[cfg(exact_host_appkit)]
+#[test]
+fn end_list_native_reports_only_page_after_upward_travel() {
+    let source = source(
+        r#"scroll-start="end" scrollFollowEnd=true reachstart=earlier reach-margin="2400px""#,
+        60,
+    )
+    .replace(
+        "  action jump",
+        "  state asked = 0
+  action earlier
+    asked = asked + 1
+  action jump",
+    )
+    .replace(r#"text "Jump""#, r#"text "Jump" testId=`asked-${asked}`"#);
+    let mut lab = Lab::from_source(&source, Some(0.5));
+    let end = 2200.;
+    assert!(lab.mounted("asked-0"));
+    let h = lab.snapshot.header;
+    let target = lab.target();
+    let twin = exact_scene::Target::new(target.revision, target.node, target.generation + 1);
+    for (target, offset, missing_offset) in [
+        (target, f64::NAN, false),
+        (target, end - 10., true),
+        (twin, end - 10., false),
+    ] {
+        lab.engine.set_scroll_interactive(true);
+        let (mut record, mut value) =
+            scroll_observation(h.session, h.generation, target, offset, end, false);
+        if missing_offset {
+            let delimiter = value.iter().position(|&b| b == b'/').unwrap();
+            value.drain(..delimiter);
+            record.value_count = value.len() as u32;
+        }
+        assert_eq!(
+            lab.engine.post(Event::Observed { record, value }),
+            Verdict::Queued
+        );
+        assert_eq!(lab.engine.run(), Verdict::Dropped);
+        assert!(lab.mounted("asked-0"));
+    }
+    for (offset, live) in [
+        (end, false),
+        (end - 10., false),
+        (end - 10., true),
+        (end, true),
+    ] {
+        lab.engine.set_scroll_interactive(live);
+        lab.scroll(offset, end);
+        assert!(lab.mounted("asked-0"), "offset {offset}, live {live}");
+    }
+    lab.drag_to(end - 10., end);
+    assert!(lab.mounted("asked-1"));
+}
+
 struct Fixed;
 impl StyledPlatform for Fixed {
     fn measure(&self, _: &exact_scene::text::Measurement<'_>) -> Metrics {

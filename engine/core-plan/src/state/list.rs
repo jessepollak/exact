@@ -109,12 +109,13 @@ pub(crate) struct List {
     anchor_shift: f64,
     placement: placement::Placement,
     start_armed: bool,
+    start_waits_for_travel: bool,
     edge_armed: bool,
     /// The reading offset after rows arrived above a consumed start edge. The reader must
     /// travel toward the start from here, or leave the edge, to request another page.
     paged_from: Option<f64>,
     /// The host's last report came from its layout or its answer to a placement.
-    layout_report: bool,
+    report_origin: Option<exact_scroll_placement::Origin>,
     /// A mounted row was rendered again since its height was last measured: the extent
     /// the list holds may be stale until a report measures it.
     remeasure: bool,
@@ -567,6 +568,7 @@ impl List {
         let placement = placement::Placement::new(&options);
         let mut list = List {
             section_space: crate::lists::cells::section_spacing(program.program, parent),
+            start_waits_for_travel: options.start_end,
             site,
             options,
             #[cfg(all(target_os = "ios", exact_list_selection))]
@@ -607,7 +609,7 @@ impl List {
             start_armed: true,
             edge_armed: true,
             paged_from: None,
-            layout_report: false,
+            report_origin: None,
             remeasure: false,
             mounts: Default::default(),
             pending_reorder_drop: None,
@@ -1003,6 +1005,9 @@ impl List {
                 }
                 return Ok((ran, visits));
             }
+        }
+        if found.len == 0 {
+            self.start_waits_for_travel = self.options.start_end;
         }
         // The keys and their order stand: the index holds them already, and only a row
         // whose key ran can hold another item.

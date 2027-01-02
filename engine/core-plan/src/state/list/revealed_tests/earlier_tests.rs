@@ -4,6 +4,85 @@ use exact_plan::EventKind::Reachstart;
 
 const PAGE: usize = 5;
 
+#[cfg(exact_host_appkit)]
+fn end_feed(rows: usize, estimate: usize, height: usize) -> (Session, SlotId) {
+    let s = boot(&format!(
+        r#"component App
+  state rows = range({rows})
+  state asked = 0
+  action earlier
+    asked = asked + 1
+  action replace(items: number[])
+    rows = items
+  view
+    list listStyle="none" virtualized=true scroll-start="end" reachstart=earlier reach-margin="2400px" estimated-item-height={estimate} height={height} width=120 testId="feed"
+      for i in rows key=i
+        view height=100
+"#
+    ));
+    let id = s.target("feed").unwrap();
+    (s, id)
+}
+
+#[cfg(all(exact_host_appkit, not(exact_core_no_std)))]
+#[test]
+fn end_list_waits_for_upward_travel_inside_the_initial_reach_margin() {
+    for estimate in [4, 100] {
+        let (mut s, id) = end_feed(23, estimate, 133);
+        let prepare = crate::lists::WindowTarget::PrepareEnd;
+        let frame = s.measure_window(id, 0., prepare).unwrap();
+        assert_eq!(frame.edge, None);
+        let mut at = frame.maximum;
+        let report = |s: &mut Session, offset, maximum, live| {
+            let shown = s.report_list(id, offset, maximum, live, PLACEMENT_PIXEL);
+            s.report_window(id, shown).unwrap()
+        };
+        let mut settled = None;
+        for _ in 0..10 {
+            let frame = report(&mut s, at, at, false);
+            assert_eq!(frame.edge, None, "layout paged with estimate {estimate}");
+            drain(&mut s);
+            if frame.measured && frame.maximum == at {
+                settled = Some(frame.maximum);
+                break;
+            }
+            at = frame.maximum;
+        }
+        let end = settled.expect("rows did not settle");
+        assert!(end > 0. && end <= 2167.);
+        if estimate == 100 {
+            assert_eq!(end, 2167.);
+        }
+        assert!(!s.move_quiet_window(id, end - 10.));
+        for (offset, live) in [(end - 10., false), (end - 10., true), (end, true)] {
+            assert_eq!(report(&mut s, offset, end, live).edge, None);
+        }
+        assert_eq!(report(&mut s, end - 10., end, true).edge, Some(Reachstart));
+        assert_eq!(report(&mut s, end - 10., end, true).edge, None);
+        show(&mut s, core::iter::empty());
+        assert_eq!(report(&mut s, 0., 0., false).edge, None);
+        show(&mut s, 0..23);
+        assert_eq!(report(&mut s, end, end, false).edge, None);
+    }
+}
+
+#[cfg(exact_host_appkit)]
+#[test]
+fn short_end_list_asks_without_upward_travel() {
+    for height in [100, 133] {
+        let (mut s, id) = end_feed(1, 100, height);
+        let first = s.report_window(id, 0.).unwrap();
+        assert_eq!(first.maximum, 0.);
+        assert_eq!(first.edge, Some(Reachstart));
+        assert_eq!(s.report_window(id, 0.).unwrap().edge, None);
+        show(&mut s, core::iter::empty());
+        assert_eq!(s.report_window(id, 0.).unwrap().edge, None);
+        show(&mut s, [1].into_iter());
+        assert_eq!(s.report_window(id, 0.).unwrap().edge, Some(Reachstart));
+        assert_eq!(s.report_window(id, 0.).unwrap().edge, None);
+    }
+}
+
 fn feed(reach: &str, rows: usize) -> (Session, SlotId) {
     let mut s = boot(&format!(
         r#"component App
