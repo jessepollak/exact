@@ -237,6 +237,78 @@ test('an end-opened window asks only after upward input, or when all rows fit', 
 });
 
 
+test("nested scroll input cannot authorize a scripted move of the list", () => open("paging-tall", "published", async page => {
+  const list = page.getByTestId("list");
+  const pages = page.getByTestId("pages");
+  const at = await list.evaluate(node => {
+    const nested = document.createElement("div");
+    nested.id = "nested";
+    nested.tabIndex = 0;
+    nested.style.cssText = "position:fixed;z-index:99999;top:100px;left:100px;width:100px;height:100px;overflow:auto;overscroll-behavior:contain";
+    nested.innerHTML = "<div style=height:500px></div>";
+    node.append(nested);
+    nested.scrollTop = 200;
+    return node.scrollTop;
+  });
+  const nested = page.locator("#nested");
+  const outerOffset = () => list.evaluate(node => node.scrollTop);
+  const innerOffset = () => nested.evaluate(node => node.scrollTop);
+  await nested.hover();
+  for (const move of ["wheel", "script", "paired"]) {
+    if (move === "script") await scrollTo(page, at - 40);
+    else {
+      if (move === "paired") await nested.evaluate(node => node.addEventListener("wheel", () => {
+        node.closest("[data-testid=list]").scrollTop -= 40;
+      }, {once: true}));
+      await page.mouse.wheel(0, -40);
+      await frames(page);
+    }
+    expect(await innerOffset(), move).toBe(move === "paired" ? 120 : 160);
+    expect(await outerOffset(), move).toBe(at - (move === "paired" ? 80 : move === "script" ? 40 : 0));
+    expect(await pages.textContent(), move).toBe("0");
+  }
+  for (const [type, offset, chaining, innerEnd] of [
+    ["wheel", 40, "auto", 0],
+    ["wheel", 0, "contain", 0],
+    ["wheel", 0, "none", 0],
+    ["keydown", 120, "auto", null],
+  ]) {
+    await nested.evaluate((node, [type, offset, chaining]) => {
+      node.scrollTop = offset;
+      node.style.overscrollBehavior = chaining;
+      node.focus({preventScroll: true});
+      node.addEventListener(type, () => { node.closest("[data-testid=list]").scrollTop -= 40; }, {once: true});
+    }, [type, offset, chaining]);
+    const before = await outerOffset();
+    if (type === "wheel") await page.mouse.wheel(0, -40);
+    else await page.keyboard.press("ArrowUp");
+    await frames(page);
+    if (innerEnd !== null) expect(await innerOffset()).toBe(innerEnd);
+    else expect(await innerOffset()).toBeLessThan(offset);
+    expect(await outerOffset()).toBe(before - 40);
+    expect(await pages.textContent(), [type, offset, chaining].join("/")).toBe("0");
+  }
+  await list.hover({position: {x: 10, y: 10}});
+  await page.mouse.wheel(0, -40);
+  await page.waitForFunction(() => document.querySelector("[data-testid=pages]").textContent === "1");
+}));
+
+test("wheel input can chain from a nested scroller at its start", () => open("paging-tall", "published", async page => {
+  const list = page.getByTestId("list");
+  const at = await list.evaluate(node => {
+    const nested = document.createElement("div");
+    nested.id = "nested";
+    nested.style.cssText = "position:fixed;z-index:99999;top:100px;left:100px;width:100px;height:100px;overflow:auto";
+    nested.innerHTML = "<div style=height:500px></div>";
+    node.append(nested);
+    return node.scrollTop;
+  });
+  await page.locator("#nested").hover();
+  await page.mouse.wheel(0, -40);
+  await page.waitForFunction(() => document.querySelector("[data-testid=pages]").textContent === "1");
+  expect(await list.evaluate(node => node.scrollTop)).toBe(at - 40);
+}));
+
 test('only keys that scroll toward the start can ask for an earlier page', () => open('paging-tall', 'release', async page => {
   const list = page.getByTestId('list');
   const pages = page.getByTestId('pages');

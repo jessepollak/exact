@@ -6,10 +6,31 @@ function windowStartTravel(state,signal){
   let touch, seen, intent, traveled=false;
   const clip=()=>({y:port.scrollTop,end:windowEnd(state),rows:state.next,turn:state.turn});
   const sameFrame=(before,after)=>before.end===after.end&&before.rows===after.rows&&before.turn===after.turn;
+  const reachesPort=event=>{
+    const across=state.across,backward=!across||state.turn!==-1;
+    for(const node of event.composedPath()){
+      if(node===port)return true;
+      if(!(node instanceof Element))continue;
+      const style=getComputedStyle(node),overflow=across?style.overflowX:style.overflowY;
+      if(overflow==="visible"||overflow==="clip")continue;
+      const chaining=across?style.overscrollBehaviorX:style.overscrollBehaviorY;
+      if(chaining!=="auto")return false;
+      if(overflow==="hidden")continue;
+      if(overflow!=="auto"&&overflow!=="scroll")return false;
+      const range=across?node.scrollWidth-node.clientWidth:node.scrollHeight-node.clientHeight;
+      if(range<=0)continue;
+      const offset=across?node.scrollLeft:node.scrollTop;
+      const origin=across&&style.direction==="rtl"?-range:0;
+      const boundary=backward?origin:origin+range;
+      if(backward?offset>boundary:offset<boundary)return false;
+    }
+    return false;
+  };
   // Scripted scrolling also sends trusted scroll events. Require fresh input
   // in the same range. Keyboard scrolling can begin on the second frame.
   const towardStart=event=>{
     if(traveled||!event.isTrusted)return;
+    if(!reachesPort(event)){intent=undefined;return;}
     const sample=intent={...clip(),event};
     // A wheel can move the compositor before its DOM event is delivered.
     if(seen&&sameFrame(seen,sample))sample.y=Math.max(sample.y,seen.y);
@@ -17,11 +38,13 @@ function windowStartTravel(state,signal){
       if(intent===sample)requestAnimationFrame(()=>{if(intent===sample)intent=undefined;});
     });
   };
-  port.addEventListener("wheel",event=>{
+  // Read inner headroom before the wheel can move the compositor.
+  const wheel=event=>{
     const step=state.across?event.deltaX*(state.turn??1):event.deltaY;
     if(step<0)towardStart(event);
     else if(event.isTrusted)intent=undefined;
-  },listenerOptions);
+  };
+  port.addEventListener("wheel",wheel,{passive:false,signal});
   port.addEventListener("keydown",event=>{
     const {target}=event;
     if(!event.isTrusted)return;
@@ -53,10 +76,14 @@ function windowStartTravel(state,signal){
     const sample=intent;
     intent=undefined;
     traveled=!!sample&&!sample.event.defaultPrevented&&seen.end>0&&sameFrame(sample,seen)&&seen.y>=0&&seen.y<sample.y;
+    if(traveled)port.removeEventListener("wheel",wheel);
   };
   state.startReady=()=>traveled||windowEnd(state)<=0&&
     (!state.measured||state.next.every(row=>state.measured(row.key)));
-  state.resetStart=()=>{seen=intent=undefined;traveled=false;};
+  state.resetStart=()=>{
+    if(traveled)port.addEventListener("wheel",wheel,{passive:false,signal});
+    seen=intent=undefined;traveled=false;
+  };
 }
 /*}else{*//*}start*/
 // A new offset comes from the reader, a reveal or a restored visit, unless a shorter list clamped it.
