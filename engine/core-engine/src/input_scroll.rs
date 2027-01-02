@@ -205,7 +205,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
         for id in lists {
             let session = self.session.as_ref().ok_or(Verdict::Ended)?;
             if let Some(end) = session.display_end(id) {
-                self.scroll_window(id, WindowTarget::PrepareEnd, end, &mut Vec::new())?;
+                self.scroll_window(id, WindowTarget::PrepareEnd, end, false, &mut Vec::new())?;
                 let session = self.session.as_mut().ok_or(Verdict::Ended)?;
                 session.finish_display_opening(id);
                 continue;
@@ -214,7 +214,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             // Start at the target. A pass at the shorter offset could rearm the end event.
             if let Some(at) = saved.and_then(|at| session.window_short_of(id, at)) {
                 let target = WindowTarget::Prepare(Some(at));
-                self.scroll_window(id, target, at, &mut Vec::new())?;
+                self.scroll_window(id, target, at, false, &mut Vec::new())?;
             } else {
                 self.prepare_list_viewport(id, false)?;
             }
@@ -232,7 +232,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             preparation = session.list_preparation(id).or(preparation);
         }
         if let Some((offset, target)) = preparation {
-            self.scroll_window(id, target, offset, &mut Vec::new())?;
+            self.scroll_window(id, target, offset, false, &mut Vec::new())?;
         }
         Ok(())
     }
@@ -470,9 +470,13 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             self.view.status.changed(false);
         }
         if let Some(offset) = resume {
-            if let Err(verdict) =
-                self.scroll_window(id, WindowTarget::Prepare(None), offset, &mut Vec::new())
-            {
+            if let Err(verdict) = self.scroll_window(
+                id,
+                WindowTarget::Prepare(None),
+                offset,
+                false,
+                &mut Vec::new(),
+            ) {
                 return verdict;
             }
         }
@@ -601,7 +605,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
     ) -> Result<Option<ScrollPosition>, Verdict> {
         #[cfg(any(not(exact_native), not(exact_core_product)))]
         let writes_before = writes.len();
-        let Some(outcome) = self.scroll(node, motion, None, command, writes)? else {
+        let Some(outcome) = self.scroll(node, motion, None, command, false, writes)? else {
             return Ok(None);
         };
         #[cfg(any(not(exact_native), not(exact_core_product)))]
@@ -660,6 +664,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
         motion: ScrollMotion,
         native_range: Option<(f64, bool, u64)>,
         command: bool,
+        user: bool,
         writes: &mut Vec<Write>,
     ) -> Result<Option<ScrollOutcome>, Verdict> {
         let session = self.session.as_ref().ok_or(Verdict::Ended)?;
@@ -775,12 +780,11 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
                 // reveal mounted its row. The listener still sees the movement, but
                 // refilling here would unmount the target before AppKit receives it.
                 #[cfg(all(exact_host_appkit, exact_native, not(exact_core_no_std)))]
-                if native_maximum.is_some() && self.pending_row_reveal(id) {
+                if let Some(limit) = native_maximum.filter(|_| self.pending_row_reveal(id)) {
+                    let session = self.session.as_mut().ok_or(Verdict::Ended)?;
+                    session.sample_list_travel(id, at, limit, false);
                     let Some(shown) = native else { return Ok(None) };
-                    self.session
-                        .as_mut()
-                        .unwrap()
-                        .observe_native_offset(id, shown.offset);
+                    session.observe_native_offset(id, shown.offset);
                     self.view.forget_frames();
                     let dispatched = self.scroll_action(id, offset, shown, 0., axis, writes)?;
                     let moved = shown.offset != offset;
@@ -835,7 +839,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
                     } else {
                         at
                     };
-                    at = session.report_list(id, from, limit, self.view.scroll_live, pixel);
+                    at = session.report_list(id, from, limit, user, pixel);
                     drawn = at - clip;
                 }
                 #[cfg(all(exact_native, exact_host_appkit))]
@@ -848,7 +852,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
                 if remeasures && at > maximum && !matches!(motion, ScrollMotion::End) {
                     // Measure the current rows before clamping a jump to a stale extent.
                     let (window, _) = session.window_position(id).ok_or(Verdict::AppRefused)?;
-                    self.scroll_window(id, WindowTarget::Anchor, window, writes)?;
+                    self.scroll_window(id, WindowTarget::Anchor, window, false, writes)?;
                     let session = self.session.as_ref().ok_or(Verdict::Ended)?;
                     let (offset, measured) = session
                         .observed_window_position(id)
@@ -860,8 +864,15 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
                         return Err(Verdict::AppRefused);
                     }
                 }
+                if !places || native_maximum.is_none() {
+                    let limit = native_maximum.unwrap_or(maximum);
+                    self.session
+                        .as_mut()
+                        .ok_or(Verdict::Ended)?
+                        .sample_list_travel(id, at, limit, user);
+                }
                 let Some(position) =
-                    self.scroll_window(id, target, at.clamp(0., maximum), writes)?
+                    self.scroll_window(id, target, at.clamp(0., maximum), user || command, writes)?
                 else {
                     return Ok(None);
                 };
@@ -1094,6 +1105,7 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
         id: SlotId,
         mut target: WindowTarget,
         mut offset: f64,
+        mut asks_earlier: bool,
         writes: &mut Vec<Write>,
     ) -> Result<Option<ScrollPosition>, Verdict> {
         let first_write = writes.len();
@@ -1108,7 +1120,13 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
         for _ in 0..10_000 {
             let session = self.session.as_mut().unwrap();
             let frame = session
-                .measure_window_at(id, offset, target, sample)
+                .measure_window_at(
+                    id,
+                    offset,
+                    target,
+                    sample,
+                    core::mem::take(&mut asks_earlier),
+                )
                 .map_err(|error| {
                     use exact_core::{CoreFault, CoreVerdict, RefusalCause};
                     use exact_core_plan::ActionError;
@@ -1234,7 +1252,11 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
         let completed = record.phase == exact_scene::Phase::Completed as u32;
         let range = maximum.map(|limit| (limit, completed, record.revision));
         let motion = ScrollMotion::Offset(offset);
-        match self.scroll(record.node, motion, range, false, writes) {
+        #[cfg(exact_native)]
+        let user = self.view.scroll_live;
+        #[cfg(not(exact_native))]
+        let user = false;
+        match self.scroll(record.node, motion, range, false, user, writes) {
             Ok(Some(_)) => {}
             Ok(None) => return Verdict::Accepted,
             Err(Verdict::CommitRefused) => return Verdict::CommitRefused,

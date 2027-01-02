@@ -114,8 +114,8 @@ pub(crate) struct List {
     /// The reading offset after rows arrived above a consumed start edge. The reader must
     /// travel toward the start from here, or leave the edge, to request another page.
     paged_from: Option<f64>,
-    /// The host's last report came from its layout or its answer to a placement.
-    report_origin: Option<exact_scroll_placement::Origin>,
+    /// Last offset, start of upward travel, and scroll limit in host coordinates.
+    start_sample: Option<(f64, f64, f64)>,
     /// A mounted row was rendered again since its height was last measured: the extent
     /// the list holds may be stale until a report measures it.
     remeasure: bool,
@@ -609,7 +609,7 @@ impl List {
             start_armed: true,
             edge_armed: true,
             paged_from: None,
-            report_origin: None,
+            start_sample: None,
             remeasure: false,
             mounts: Default::default(),
             pending_reorder_drop: None,
@@ -794,6 +794,27 @@ impl List {
         self.paged_from = self.paged_from.map(|from| from + to.shift);
         if const { PLACES } {
             self.placement.displace(to.displacement);
+        }
+    }
+
+    fn sample_start_travel(&mut self, offset: f64, maximum: f64, user: bool) {
+        if !self.start_waits_for_travel {
+            return;
+        }
+        if self.len() == 0 || !offset.is_finite() || !maximum.is_finite() || maximum <= 0. {
+            self.start_sample = None;
+            return;
+        }
+        let at = offset.clamp(0., maximum);
+        let from = self
+            .start_sample
+            .filter(|&(last, _, limit)| user && at <= last && maximum == limit)
+            .map_or(at, |(_, from, _)| from);
+        if from - at >= 1. || (maximum < 1. && at == 0. && from > at) {
+            self.start_waits_for_travel = false;
+            self.start_sample = None;
+        } else {
+            self.start_sample = Some((at, from, maximum));
         }
     }
 
@@ -1008,6 +1029,7 @@ impl List {
         }
         if found.len == 0 {
             self.start_waits_for_travel = self.options.start_end;
+            self.start_sample = None;
         }
         // The keys and their order stand: the index holds them already, and only a row
         // whose key ran can hold another item.
@@ -1410,12 +1432,15 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         offset: f64,
         target: crate::lists::WindowTarget,
         now: Option<f64>,
+        asks_earlier: bool,
     ) -> Result<WindowFeedback, ActionError> {
         if now.is_none() {
-            return self.measure_window(id, offset, target);
+            return self.measure_window_with_input(id, offset, target, asks_earlier);
         }
         let missing = ActionError::Event(EventError::UnknownTarget(id));
-        self.sampled(now, missing, |s| s.measure_window(id, offset, target))
+        self.sampled(now, missing, |s| {
+            s.measure_window_with_input(id, offset, target, asks_earlier)
+        })
     }
 
     pub fn shown_target(

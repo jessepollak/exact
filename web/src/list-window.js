@@ -19,6 +19,7 @@ function windowRows(node,row){
     const queue=()=>{if(!state.frame)state.frame=requestAnimationFrame(run);};
     const onScroll=event=>{/*holds-end{*/if(state.hold)windowMoved(state);/*}else{*//*}holds-end*/
       state.scrollTime=event.timeStamp;
+      /*holds-end{*//*start{*/state.startScroll?.(event);/*}else{*//*}start*//*}else{*//*}holds-end*/
       // Only a scroll can demand a new band before paint. Replacing slots
       // during ResizeObserver delivery can invalidate that same delivery.
       const y=port===node?port.scrollTop/*padded{*/-(state.inset??0)/*}else{*//*}padded*/:scrollY;
@@ -42,6 +43,7 @@ function windowRows(node,row){
     /*baked{*//*staged{*/if(node._bakedSlots)delete node._bakedSlots;else /*}else{*//*}staged*/windowAdopt(state,rows);/*}else{*//*}baked*/
     windowLists.set(node,state);/*exact{*/if(state.exact/*loose{*/||state.marks/*}else{*//*}loose*/)windowScrolls(state,signal);/*}else{*//*}exact*//*holds-end{*/if(state.hold)node._endVisit=saved=>windowVisit(state,saved);/*}else{*//*}holds-end*//*fragments{*/if(row.windowFragment)windowFragmentLists.add(state);/*}else{*//*}fragments*/
     /*work{*/node.windowRowWork={/*}else{*//*}work*//*measured-end{*//*work{*/endMoves:0,/*}else{*//*}work*//*}else{*//*}measured-end*//*work{*/frames:0,reads:0,positions:0,mounted:0,removed:0,patches:0,prefix:0,measurements:0,discovered:0,reindexed:0};/*}else{*//*}work*//*fragments{*//*work{*/node.windowRowWork.fragments=0;/*}else{*//*}work*//*}else{*//*}fragments*//*fragment-children{*//*work{*/node.windowRowWork.fragmentNodes=0;/*}else{*//*}work*//*}else{*//*}fragment-children*/
+    /*holds-end{*//*start{*/if(state.hold&1)windowStartTravel(state,signal);/*}else{*//*}start*//*}else{*//*}holds-end*/
     scrollTarget.addEventListener('scroll',/*scroll-events{*/event=>{/*either-extent{*/if(state.observer)/*}else{*//*}either-extent*//*measured-end{*//*either-extent{*/{/*}else{*//*}either-extent*/const s=state,y=port.scrollTop,d=y-(s.y||0);s.y=y;if(d&&s.total&&node._edgeQueue){/*work{*/node.windowRowWork.endMoves++;/*}else{*//*}work*/let a=s.scrolling&&s.a;if(!a){const x=/*either-port{*/(port===node?y:-rail.getBoundingClientRect().top)/*}else{*//*document-port{*/-rail.getBoundingClientRect().top/*}else{*/y/*}document-port*//*}either-port*//*padded{*/-(state.inset??0)/*}else{*//*}padded*/-d;a=s.a={n:s.total,o:x,x,h:port.clientHeight};}a.o=Math.min(a.o,a.x+=d);}s.scrolling=d<0?-1:1;/*either-extent{*/}/*}else{*//*}either-extent*//*}else{*//*measured{*/state.scrolling=true;/*}else{*//*}measured*//*}measured-end*//*scroll{*/if(row.windowScroll)state.scrollPending=true;/*}else{*//*}scroll*/onScroll(event);/*after-scroll{*/if(state.scrollPending)viewportAfterScroll();/*}else{*//*}after-scroll*/}/*}else{*/onScroll/*}scroll-events*/,{passive:true,signal});
     observer.observe(port);
     /*holds-end{*/if(state.hold)addEventListener('input',()=>{if(state.edited=state.stays)queue();},{capture:true,signal});/*}else{*//*}holds-end*/
@@ -66,6 +68,7 @@ function windowRows(node,row){
   for(const i of changed)if(i<before.length)keys.delete(before[i].key);
   for(const i of changed)if(i<rows.length)keys.set(rows[i].key,i);/*discovers{*/}/*}else{*//*}discovers*/
   state.next=rows;
+  /*holds-end{*//*start{*/if(!rows.length)state.resetStart?.();/*}else{*//*}start*//*}else{*//*}holds-end*/
   /*end{*/const len=rows.length;if(!len||keys.get(before.at(-1)?.key)<len-(len<=before.length))state.arm=true;/*}else{*//*}end*//*measured{*/state.markKeys/*either-extent{*/?./*}else{*//*}either-extent*/(changed);/*}else{*//*}measured*//*window-kept{*/if(state.reuse){state.reuse=0;state.revise(rows);}/*}else{*//*}window-kept*/
   state.shorter||=rows.length<before.length;
   /*either-items{*/if(state.patchItems){/*}else{*//*}either-items*//*patch-items{*//*staged{*/if((!state.rows||changed[0]<before.length)/*}else{*/if(changed[0]<before.length/*}staged*/&&state.slots.size)windowPatchBand(state,rows,keys);

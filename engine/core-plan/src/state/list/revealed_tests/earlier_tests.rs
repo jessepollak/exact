@@ -5,7 +5,7 @@ use exact_plan::EventKind::Reachstart;
 const PAGE: usize = 5;
 
 #[cfg(exact_host_appkit)]
-fn end_feed(rows: usize, estimate: usize, height: usize) -> (Session, SlotId) {
+fn end_feed(rows: usize, estimate: usize, height: f64) -> (Session, SlotId) {
     let s = boot(&format!(
         r#"component App
   state rows = range({rows})
@@ -28,7 +28,7 @@ fn end_feed(rows: usize, estimate: usize, height: usize) -> (Session, SlotId) {
 #[test]
 fn end_list_waits_for_upward_travel_inside_the_initial_reach_margin() {
     for estimate in [4, 100] {
-        let (mut s, id) = end_feed(23, estimate, 133);
+        let (mut s, id) = end_feed(23, estimate, 133.);
         let prepare = crate::lists::WindowTarget::PrepareEnd;
         let frame = s.measure_window(id, 0., prepare).unwrap();
         assert_eq!(frame.edge, None);
@@ -68,8 +68,20 @@ fn end_list_waits_for_upward_travel_inside_the_initial_reach_margin() {
 
 #[cfg(exact_host_appkit)]
 #[test]
+fn end_list_with_less_than_one_point_of_travel_asks_at_zero() {
+    let (mut s, id) = end_feed(1, 100, 99.5);
+    let first = s.report_window(id, 0.5).unwrap();
+    assert_eq!(first.maximum, 0.5);
+    assert_eq!(first.edge, None);
+    s.sample_list_travel(id, 0.5, first.maximum, false);
+    s.sample_list_travel(id, 0., first.maximum, true);
+    assert_eq!(s.report_window(id, 0.).unwrap().edge, Some(Reachstart));
+}
+
+#[cfg(exact_host_appkit)]
+#[test]
 fn short_end_list_asks_without_upward_travel() {
-    for height in [100, 133] {
+    for height in [100., 133.] {
         let (mut s, id) = end_feed(1, 100, height);
         let first = s.report_window(id, 0.).unwrap();
         assert_eq!(first.maximum, 0.);
@@ -262,7 +274,9 @@ fn a_page_smaller_than_the_edge_waits_for_the_reader() {
     let maximum = 45. * 40. - 100.;
     let report = |s: &mut Session, offset: f64, live: bool| {
         let shown = s.report_list(id, offset, maximum, live, PLACEMENT_PIXEL);
-        s.report_window(id, shown).unwrap().edge
+        s.measure_window_at(id, shown, crate::lists::WindowTarget::Anchor, None, live)
+            .unwrap()
+            .edge
     };
     for _ in 0..5 {
         assert_eq!(report(&mut s, at, false), None, "a layout report paged");

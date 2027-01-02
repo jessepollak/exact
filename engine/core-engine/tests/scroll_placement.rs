@@ -5,9 +5,14 @@ use exact_core_engine::{CoreEngine, HostInputs};
 use exact_engine_api::*;
 use exact_scene::{Phase, ScrollPlacement, Snapshot};
 
-#[cfg(exact_host_appkit)]
 #[test]
 fn end_list_native_reports_only_page_after_upward_travel() {
+    for (pixel, range) in [(Some(0.5), true), (None, true), (Some(0.5), false)] {
+        end_list_reports_only_page_after_upward_travel(pixel, range);
+    }
+}
+
+fn end_list_reports_only_page_after_upward_travel(pixel: Option<f64>, range: bool) {
     let source = source(
         r#"scroll-start="end" scrollFollowEnd=true reachstart=earlier reach-margin="2400px""#,
         60,
@@ -20,7 +25,7 @@ fn end_list_native_reports_only_page_after_upward_travel() {
   action jump",
     )
     .replace(r#"text "Jump""#, r#"text "Jump" testId=`asked-${asked}`"#);
-    let mut lab = Lab::from_source(&source, Some(0.5));
+    let mut lab = Lab::from_source(&source, pixel);
     let end = 2200.;
     assert!(lab.mounted("asked-0"));
     let h = lab.snapshot.header;
@@ -46,17 +51,39 @@ fn end_list_native_reports_only_page_after_upward_travel() {
         assert_eq!(lab.engine.run(), Verdict::Dropped);
         assert!(lab.mounted("asked-0"));
     }
+    lab.engine.set_scroll_interactive(true);
+    assert_eq!(
+        lab.engine.post(Event::Scroll {
+            node: lab.target().node,
+            motion: ScrollMotion::Offset(end - 100.),
+            position: None,
+        }),
+        Verdict::Queued
+    );
+    assert_eq!(lab.engine.run(), Verdict::Accepted);
+    lab.take();
+    assert!(lab.mounted("asked-0"));
     for (offset, live) in [
         (end, false),
         (end - 10., false),
         (end - 10., true),
         (end, true),
+        (end - 0.5, true),
+        (end - 4., false),
+        (end - 4.5, true),
+        (end - 4.25, true),
+        (end - 4.75, true),
     ] {
         lab.engine.set_scroll_interactive(live);
-        lab.scroll(offset, end);
-        assert!(lab.mounted("asked-0"), "offset {offset}, live {live}");
+        lab.scroll_report(offset, end, range);
+        assert!(
+            lab.mounted("asked-0"),
+            "offset {offset}, live {live}, {pixel:?}, range {range}"
+        );
     }
-    lab.drag_to(end - 10., end);
+    lab.scroll_report(end - 5.25, end, range);
+    assert!(lab.mounted("asked-1"));
+    lab.drag_to(end - 5.75, end);
     assert!(lab.mounted("asked-1"));
 }
 
@@ -226,8 +253,12 @@ impl Lab {
     }
 
     fn scroll(&mut self, offset: f64, maximum: f64) {
+        self.scroll_report(offset, maximum, true);
+    }
+
+    fn scroll_report(&mut self, offset: f64, maximum: f64, range: bool) {
         let h = self.snapshot.header;
-        let (record, value) = scroll_observation(
+        let (mut record, mut value) = scroll_observation(
             h.session,
             h.generation,
             self.target(),
@@ -235,6 +266,10 @@ impl Lab {
             maximum,
             false,
         );
+        if !range {
+            value.truncate(value.iter().position(|&b| b == b'/').unwrap());
+            record.value_count = value.len() as u32;
+        }
         assert_eq!(
             self.engine.post(Event::Observed { record, value }),
             Verdict::Queued

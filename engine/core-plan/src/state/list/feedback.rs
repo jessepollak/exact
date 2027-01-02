@@ -894,6 +894,13 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         self.list(id).is_some_and(|l| l.remeasure)
     }
 
+    /// Record a clip in host coordinates, independent of row measurement.
+    pub fn sample_list_travel(&mut self, id: SlotId, offset: f64, maximum: f64, user: bool) {
+        if let Some((list, _)) = self.window_mut(id) {
+            list.sample_start_travel(offset, maximum, user);
+        }
+    }
+
     pub fn rearm_window(&mut self, id: SlotId, kind: EventKind) {
         if let Some((list, _)) = self.window_mut(id) {
             list.start_armed |= kind == EventKind::Reachstart;
@@ -915,6 +922,16 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         id: SlotId,
         offset: f64,
         target: WindowTarget,
+    ) -> Result<WindowFeedback, ActionError> {
+        self.measure_window_with_input(id, offset, target, false)
+    }
+
+    pub(super) fn measure_window_with_input(
+        &mut self,
+        id: SlotId,
+        offset: f64,
+        target: WindowTarget,
+        asks_earlier: bool,
     ) -> Result<WindowFeedback, ActionError> {
         let report = !matches!(target, WindowTarget::Prepare(_) | WindowTarget::PrepareEnd);
         let fault = |f| ActionError::Core(CoreVerdict::Refused(exact_core::RefusalCause::Fault(f)));
@@ -1163,28 +1180,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 }
                 next.observed_offset = (next.offset + leading).max(0.);
                 next.reach_goal(&index, height);
-                // Without a placement reporter, compare the incoming clip before
-                // restoring measured rows. Placement reports use the host frame.
-                if old.port.is_some()
-                    && next.report_origin.is_none()
-                    && matches!(
-                        target,
-                        WindowTarget::Anchor
-                            | WindowTarget::NativeClip
-                            | WindowTarget::NativeJump(_)
-                    )
-                    && step.is_finite()
-                    && step <= -1.
-                {
-                    next.start_waits_for_travel = false;
-                }
-                // A host rounds its offset to a pixel. Require visible travel.
-                let asks = |from| {
-                    next.report_origin
-                        .is_none_or(|origin| origin == exact_scroll_placement::Origin::User)
-                        && next.offset + 1. <= from
-                };
-                if next.paged_from.is_some_and(asks) {
+                if asks_earlier && next.paged_from.is_some_and(|from| next.offset + 1. <= from) {
                     next.start_armed = true;
                 }
             }

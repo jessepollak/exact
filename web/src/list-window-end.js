@@ -1,5 +1,64 @@
 // Bit 1 of `hold` opens the list at its end. Bit 2 keeps a reader who is at the end there.
 const windowEnd=({port})=>port.scrollHeight-port.clientHeight;
+/*start{*/
+function windowStartTravel(state,signal){
+  const {port}=state,opts={passive:true,signal};
+  let touch, seen, intent, traveled=false;
+  const clip=()=>({y:port.scrollTop,end:windowEnd(state),rows:state.next,turn:state.turn});
+  const sameFrame=(a,b)=>a.end===b.end&&a.rows===b.rows&&a.turn===b.turn;
+  // Scripted scrolling also sends trusted scroll events. Require fresh input
+  // in the same range. Keyboard scrolling can begin on the second frame.
+  const towardStart=event=>{
+    if(traveled||!event.isTrusted)return;
+    const sample=intent={...clip(),event};
+    // A wheel can move the compositor before its DOM event is delivered.
+    if(seen&&sameFrame(seen,sample))sample.y=Math.max(sample.y,seen.y);
+    requestAnimationFrame(()=>{
+      if(intent===sample)requestAnimationFrame(()=>{if(intent===sample)intent=undefined;});
+    });
+  };
+  port.addEventListener("wheel",event=>{
+    const step=state.across?event.deltaX*(state.turn??1):event.deltaY;
+    if(step<0)towardStart(event);
+    else if(event.isTrusted)intent=undefined;
+  },opts);
+  port.addEventListener("keydown",event=>{
+    const {target}=event;
+    if(!event.isTrusted)return;
+    if(!(target instanceof Element)||event.altKey||event.ctrlKey||event.metaKey||
+        target.isContentEditable||target.closest("input,textarea,select,button,summary")){intent=undefined;return;}
+    const {key}=event,up=state.across?key===(state.turn<0?"ArrowRight":"ArrowLeft"):
+      key==="ArrowUp"||key==="PageUp"||key==="Home"||key===" "&&event.shiftKey;
+    if(up)towardStart(event);
+    else if(event.isTrusted)intent=undefined;
+  },opts);
+  const finger=({touches})=>{
+    if(touches.length!==1)return;
+    const {clientX,clientY}=touches[0];
+    return state.across?clientX*(state.turn??1):clientY;
+  };
+  port.addEventListener("touchstart",event=>{
+    if(event.isTrusted){touch=finger(event);intent=undefined;}
+  },opts);
+  port.addEventListener("touchmove",event=>{
+    if(!event.isTrusted)return;
+    const y=finger(event);
+    if(y>touch)towardStart(event);
+    else intent=undefined;
+    touch=y;
+  },opts);
+  state.startScroll=event=>{
+    if(traveled||!event.isTrusted)return;
+    seen=clip();
+    const sample=intent;
+    intent=undefined;
+    traveled=!!sample&&!sample.event.defaultPrevented&&seen.end>0&&sameFrame(sample,seen)&&seen.y>=0&&seen.y<sample.y;
+  };
+  state.startReady=()=>traveled||windowEnd(state)<=0&&
+    (!state.measured||state.next.every(row=>state.measured(row.key)));
+  state.resetStart=()=>{seen=intent=undefined;traveled=false;};
+}
+/*}else{*//*}start*/
 // A new offset comes from the reader, a reveal or a restored visit, unless a shorter list clamped it.
 function windowMoved(state){
   // Text that replaces other text can make its field small for a moment. The larger list then clamps the offset.

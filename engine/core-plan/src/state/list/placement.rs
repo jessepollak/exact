@@ -646,6 +646,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let Some(list) = self.placing_mut(id) else {
             return offset;
         };
+        list.sample_start_travel(offset, maximum, live);
         let placement = &mut list.placement;
         placement.planner.set_pixel(pixel);
         let origin = if live {
@@ -659,7 +660,6 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             Origin::Layout
         };
         placement.nearest &= origin == Origin::Directed;
-        list.report_origin = Some(origin);
         if cfg!(exact_host_appkit) && live {
             placement.goal = None;
         }
@@ -675,13 +675,6 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let before = placement.unapplied();
         let staged = placement.planner.staged();
         let previous = placement.planner.host_offset();
-        // The reported clip can stay still while measurement moves the row window.
-        if origin == Origin::User
-            && offset.is_finite()
-            && previous.is_some_and(|at| offset + 1. <= at)
-        {
-            list.start_waits_for_travel = false;
-        }
         placement.planner.report(Report {
             epoch: 0,
             offset,

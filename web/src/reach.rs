@@ -261,6 +261,9 @@ pub(crate) fn runtime(
             ("window", &init),
             ("geometry", &geometry),
             ("rearm", &rearm),
+            ("start-ready", &optional(start && window_rows, || {
+                format!("&&(!start||({state}?.startReady?.()??true))")
+            })),
             ("remember", if remember { "end,size," } else { "" }),
             ("deliver", if start { "fire" } else { "n._eventRun" }),
             ("queue-end", &queue_edge),

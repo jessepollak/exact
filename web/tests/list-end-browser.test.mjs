@@ -79,6 +79,10 @@ $1input aria-label="Note" height=20 testId=\`note-\${i}\`
 $1scroll height=20 overflow-y="scroll":
 $1  view height=60:
 $1    button "More" height=20 testId=\`more-\${i}\``);
+const paging = count => thread('scroll-start="end"', fixed, count, 'reachstart=earlier reach-margin="4000px"')
+  .replace('component App:', '  notfound render=build\n\ncomponent App:')
+  .replace('  action send:', '  state pages = 0\n  action earlier:\n    pages = pages + 1\n  action empty:\n    next = 0\n  action send:')
+  .replace('          else:', '          else:\n            text `${pages}` testId="pages"\n            button "Empty" press=empty testId="empty"');
 const apps = {
   born: thread(both, measured, 60).replace('          else:', '          elif hidden:'),
   growing: thread(both, growing, 60),
@@ -88,6 +92,8 @@ const apps = {
   fixed: thread(both, fixed, 60),
   padded: thread(both, measured, 60, 'padding-top=12 padding-bottom=20'),
   short: thread(both, measured, 3),
+  'paging-tall': paging(60),
+  'paging-short': paging(3),
   start: thread('scroll-start="end"', measured, 60),
   follow: thread('scrollFollowEnd=true', measured, 60),
   'follow-short': thread('scrollFollowEnd=true', measured, 3),
@@ -192,6 +198,67 @@ async function open(name, mode, run) {
     await page.context().close();
   }
 }
+test('an end-opened window asks only after upward input, or when all rows fit', async () => {
+  await open('paging-tall', 'published', async page => {
+    const list = page.getByTestId('list');
+    const pages = async expected => expect(await page.getByTestId('pages').textContent()).toBe(expected);
+    const start = await list.evaluate(node => node.scrollTop);
+    expect(start).toBeGreaterThan(0);
+    await pages('0');
+    await list.evaluate(node => node.dispatchEvent(new WheelEvent('wheel', { deltaY: -40 })));
+    await scrollTo(page, start - 120);
+    await pages('0');
+    await list.hover();
+    await page.mouse.wheel(0, 40);
+    await frames(page);
+    await pages('0');
+    await list.evaluate(node => node.addEventListener('wheel', () => {
+      node.style.height = '350px';
+      node.scrollTop -= 40;
+    }, { once: true }));
+    await page.mouse.wheel(0, -40);
+    await frames(page);
+    await pages('0');
+    await page.mouse.wheel(0, -40);
+    await page.waitForFunction(() => document.querySelector('[data-testid=pages]').textContent === '1');
+    await press(page, 'empty');
+    expect(await list.evaluate(node => node.scrollTop)).toBe(0);
+    await press(page, 'load');
+    await scrollTo(page, start - 120);
+    await pages('1');
+    await list.hover();
+    await page.mouse.wheel(0, -40);
+    await page.waitForFunction(() => document.querySelector('[data-testid=pages]').textContent === '2');
+  });
+  await open('paging-short', 'published', async page => {
+    expect((await page.evaluate(() => window.readThread())).left).toBe(0);
+    await page.waitForFunction(() => document.querySelector('[data-testid=pages]').textContent === '1');
+  });
+});
+
+
+test('only keys that scroll toward the start can ask for an earlier page', () => open('paging-tall', 'release', async page => {
+  const list = page.getByTestId('list');
+  const pages = page.getByTestId('pages');
+  const focus = () => list.evaluate(node => { node.tabIndex = 0; node.focus({ preventScroll: true }); });
+  await scrollTo(page, 800);
+  await focus();
+  for (const key of ['ArrowDown', 'PageDown', 'End', 'Space', 'Escape']) {
+    await page.keyboard.press(key);
+    await frames(page);
+    expect(await pages.textContent(), key).toBe('0');
+  }
+  for (const [i, key] of ['ArrowUp', 'PageUp', 'Home', 'Shift+Space'].entries()) {
+    await scrollTo(page, 800);
+    await focus();
+    await page.keyboard.press(key);
+    await page.waitForFunction(want => document.querySelector('[data-testid=pages]').textContent === want, String(i + 1));
+    await press(page, 'empty');
+    await press(page, 'load');
+  }
+}));
+
+
 const atEnd = (now, key, gap = 0) => {
   expect(now.rows.at(-1).key).toBe(key);
   expect(Math.abs(now.rows.at(-1).bottom - gap), 'the last row ends the list').toBeLessThanOrEqual(1);
