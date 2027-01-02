@@ -7,7 +7,11 @@ use exact_scene::{Phase, ScrollPlacement, Snapshot};
 
 #[test]
 fn end_list_native_reports_only_page_after_upward_travel() {
-    for (pixel, range) in [(Some(0.5), true), (None, true), (Some(0.5), false)] {
+    #[cfg(exact_host_appkit)]
+    let reports = [(Some(0.5), true), (None, true), (Some(0.5), false)];
+    #[cfg(not(exact_host_appkit))]
+    let reports = [(None, true), (None, false)];
+    for (pixel, range) in reports {
         end_list_reports_only_page_after_upward_travel(pixel, range);
     }
 }
@@ -25,7 +29,18 @@ fn end_list_reports_only_page_after_upward_travel(pixel: Option<f64>, range: boo
   action jump",
     )
     .replace(r#"text "Jump""#, r#"text "Jump" testId=`asked-${asked}`"#);
+    #[cfg(exact_host_appkit)]
     let mut lab = Lab::from_source(&source, pixel);
+    #[cfg(not(exact_host_appkit))]
+    let mut lab = {
+        use exact_core_plan::native_tables::NativeTables;
+        let plan = contract::compile(&source).unwrap();
+        let host = Lab::host(400.);
+        let mut links = exact_core_link::dynamic(host.column);
+        links.native = Some(&NativeTables::UIKIT_TEST);
+        let engine = CoreEngine::selected(plan, 1, host, links).unwrap();
+        Lab::mount(engine, pixel)
+    };
     let end = 2200.;
     assert!(lab.mounted("asked-0"));
     let h = lab.snapshot.header;
@@ -160,7 +175,12 @@ impl Lab {
     fn with_screen(source: &str, pixel: Option<f64>, screen: f32) -> Self {
         let plan = contract::compile(source).unwrap();
         assert!(exact_core_link::admit(&plan).unwrap().missing.is_empty());
-        let host = HostInputs {
+        let engine = CoreEngine::new(&plan, 1, Self::host(screen)).unwrap();
+        Self::mount(engine, pixel)
+    }
+
+    fn host(screen: f32) -> HostInputs {
+        HostInputs {
             viewport: Viewport {
                 width: 320.,
                 height: screen,
@@ -168,8 +188,10 @@ impl Lab {
             },
             platform: Box::new(Fixed),
             column: exact_kernel_style::style::metrics::Column::Ios,
-        };
-        let mut engine = CoreEngine::new(&plan, 1, host).unwrap();
+        }
+    }
+
+    fn mount(mut engine: CoreEngine, pixel: Option<f64>) -> Self {
         engine.set_list_placement(pixel.is_some(), pixel.unwrap_or(0.));
         engine.open("/").unwrap();
         let mut lab = Self {
