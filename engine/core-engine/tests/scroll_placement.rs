@@ -256,11 +256,15 @@ fn placement_observation_rejects_bad_movement_and_wrong_mount() {
         ("nan", f64::NAN),
         ("infinite", f64::INFINITY),
         ("wrong mount", 40.),
+        ("wrong publication", 40.),
+        ("fractional run", 40.),
+        ("invalid cancellation", 40.),
         ("missing", 40.),
         ("unrecognized", 40.),
         ("extra field", 40.),
     ] {
         let mut target = lab.target();
+        target.revision += u64::from(case == "wrong publication");
         target.generation += u32::from(case == "wrong mount");
         let (mut record, mut value) = placement_observation(
             h.session,
@@ -280,6 +284,11 @@ fn placement_observation_rejects_bad_movement_and_wrong_mount() {
             }
             "unrecognized" => value[start] = b'?',
             "extra field" => value.extend_from_slice(b" 0"),
+            "fractional run" => {
+                let run = fields[..2].iter().map(|s| s.len() + 1).sum::<usize>();
+                value.splice(run..run + fields[2].len(), b"1.5".iter().copied());
+            }
+            "invalid cancellation" => *value.last_mut().unwrap() = b'2',
             _ => {}
         }
         record.value_count = value.len() as u32;
@@ -342,6 +351,38 @@ fn prepends_publish_their_cumulative_displacement_until_answered() {
     assert_eq!(lab.row(), None);
     lab.scroll(560., 680.);
     assert_eq!(lab.row(), None, "the placement's echo started a placement");
+}
+
+#[test]
+fn placement_answer_order_preserves_the_pending_row() {
+    for (case, attempts) in [
+        ("in order", [(1, 0, false, true), (2, 0, false, false)]),
+        ("reversed", [(2, 0, false, false), (1, 0, false, false)]),
+        ("future", [(3, 0, false, true), (2, 0, false, false)]),
+        ("wrong run", [(2, 1, false, true), (2, 0, false, false)]),
+        ("cancelled", [(2, 1, true, false), (2, 0, false, false)]),
+    ] {
+        let mut lab = Lab::boot("");
+        lab.drag_to(400., 600.);
+        lab.press("prepend");
+        let first = lab.row().unwrap();
+        lab.press("prepend");
+        let second = lab.row().unwrap();
+        assert!(second.sequence > first.sequence);
+        // The receiver can accept a well-formed observation without changing the planner.
+        for (which, wrong_run, cancelled, pending) in attempts {
+            let mut row = if which == 1 { first } else { second };
+            row.sequence += u32::from(which == 3);
+            row.run += wrong_run;
+            let applied = f64::from(row.total);
+            lab.respond(row, applied, 400. + applied, cancelled);
+            assert_eq!(
+                lab.row(),
+                pending.then_some(second),
+                "{case}: answer {which}"
+            );
+        }
+    }
 }
 
 #[test]

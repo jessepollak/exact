@@ -75,6 +75,7 @@ private final class UIKitPlacement: AppliedPlacement {
         let limit = max(0, height - translation)
         if scroll.listSize != limit { scroll.listSize = limit }
       }
+      var mounted = type(of: shifted).init(minimumCapacity: layers.count)
       for layer in layers {
         let id = ObjectIdentifier(layer)
         let current = layer.position
@@ -83,8 +84,9 @@ private final class UIKitPlacement: AppliedPlacement {
         var shown = position
         if listAcross(scroll) { shown.x += shift } else { shown.y += shift }
         layer.position = shown
-        shifted[id] = (layer, position, layer.position)
+        mounted[id] = (layer, position, layer.position)
       }
+      shifted = mounted
     }
   }
 

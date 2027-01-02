@@ -541,6 +541,20 @@ exercise()
   check(first.layer.position.y == 460, "a later shift was added to the last one")
   check(second.layer.position.y == 500, "a later shift was added to the last one")
   check(scroll.contentOffset.y == 450, "the shift interrupted a drag")
+  weak var evicted: CALayer?
+  autoreleasepool {
+    let row = UIView(10)
+    view.views[10] = row
+    scroll.subviews = [first, second, row]
+    stage(4, 60)
+    evicted = row.layer
+    view.views[10] = nil
+    scroll.subviews = [first, second]
+  }
+  stage(5, 70)
+  CATransaction.flush()
+  check(evicted == nil, "the held shift retained an evicted row")
+  check(first.layer.position.y == 450 && second.layer.position.y == 490, "survivors drifted")
   noteListPlacementsHook(view, Revision())
   check(first.layer.position.y == 520 && second.layer.position.y == 560, "rows stayed displaced")
 }

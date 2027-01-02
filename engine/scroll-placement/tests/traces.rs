@@ -1462,4 +1462,39 @@ fn placement_answers_do_not_count_as_or_mask_reader_travel() {
     }
 }
 
+#[test]
+fn gesture_answers_only_admit_current_or_new_epochs_on_live_mounts() {
+    for (case, epoch, moved, retired, admitted, next) in [
+        ("older gesture", 1, 0., false, false, Some(2)),
+        ("same gesture settles", 2, 0., false, true, None),
+        ("new gesture starts", 3, 0., false, true, Some(3)),
+        ("non-finite notice", 3, f64::NAN, false, false, Some(2)),
+        ("retired mount", 3, 0., true, false, Some(2)),
+    ] {
+        let mut core = Planner::new(policy(Start::Start, false), PIXEL);
+        let begin = Ack {
+            sequence: 0,
+            epoch: 2,
+            run: 0,
+            applied: 0.,
+            moved: 0.,
+            offset: 0.,
+            cancelled: false,
+        };
+        core.acknowledge(begin);
+        assert_eq!(core.gesture_epoch(), Some(2));
+        if retired {
+            core.retire();
+        }
+        let answer = Ack {
+            epoch,
+            moved,
+            ..begin
+        };
+        assert_eq!(core.accepts(&answer), admitted, "{case}");
+        core.acknowledge(answer);
+        assert_eq!(core.gesture_epoch(), next, "{case}");
+    }
+}
+
 mod staged;
