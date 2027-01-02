@@ -193,6 +193,16 @@
       ],
       "verify": null,
       "note": "Exposes per-window ExactFrameHealth.readAndReset(in:) and stop(in:) on iOS and macOS; upstream PR expo/exact#18729."
+    },
+    {
+      "id": "list-initial-reachstart-gate",
+      "title": "Wait for upward travel before paging an end-opened list",
+      "issue": 18946,
+      "commits": [
+        "a839a5080238af10c8d79c2399f2fd50a0b1f596"
+      ],
+      "verify": null,
+      "note": "An end-opened list asks for an earlier page after upward travel or when its measured rows fit in the viewport."
     }
   ]
 }
