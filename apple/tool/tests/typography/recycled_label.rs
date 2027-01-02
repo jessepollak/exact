@@ -1184,6 +1184,28 @@ fn title_surface_measures_before_placement() {
 }
 
 #[test]
+#[ignore = "lays out an inline symbol on an iOS simulator"]
+fn inline_symbols_follow_their_controls_on_first_layout() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = repo_root().join("apple");
+    let binary = tmp.path().join("InlineSymbol");
+    compile_swift(
+        &[
+            &root.join("tool/tests/typography/InlineSymbolProbe.swift"),
+            &root.join("selection/InlineControls.swift"),
+            &root.join("fonts/RunSymbol.swift"),
+            &root.join("fonts/RunRoom.swift"),
+            &root.join("swift/TextSelectionLayout.swift"),
+        ],
+        &[],
+        &binary,
+    );
+    let sim = Simulator::fresh_named("inline-symbol-first-layout").unwrap();
+    let output = sim.run_probe(&binary).unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
 #[ignore = "draws a label on an iOS simulator"]
 fn a_cached_label_tracks_its_line_colour() {
     let tmp = tempfile::tempdir().unwrap();

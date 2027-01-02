@@ -182,12 +182,6 @@ final class InlineLabel: TypographyLabel {
     let text = attributedText ?? NSAttributedString()
     exclusions.removeAll(keepingCapacity: true)
     exclusions.append(contentsOf: layAtoms(self, text))
-    var held: SelectionLayout?
-    laySymbols(self, text) { _, _, range in
-      let layout = held ?? SelectionLayout(self, text)
-      held = layout
-      return layout.rectangles(range).filter { $0.intersects(self.bounds) }
-    }
     exclusions += placeControls(self) {
       let layout = SelectionLayout(self, text)
       var words: [(CGRect, UInt32)] = []
@@ -197,6 +191,13 @@ final class InlineLabel: TypographyLabel {
         words += layout.rectangles(range).map { ($0, id) }
       }
       return words
+    }
+    // Symbols inside controls convert through the control’s new frame.
+    var held: SelectionLayout?
+    laySymbols(self, text) { _, _, range in
+      let layout = held ?? SelectionLayout(self, text)
+      held = layout
+      return layout.rectangles(range).filter { $0.intersects(self.bounds) }
     }
   }
 }
