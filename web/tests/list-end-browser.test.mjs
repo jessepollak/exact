@@ -298,15 +298,18 @@ test("wheel input can chain from a nested scroller at its start", () => open("pa
   const at = await list.evaluate(node => {
     const nested = document.createElement("div");
     nested.id = "nested";
-    nested.style.cssText = "position:fixed;z-index:99999;top:100px;left:100px;width:100px;height:100px;overflow:auto";
+    node.style.position = "relative";
+    nested.style.cssText = "position:absolute;z-index:99999;left:100px;width:100px;height:100px;overflow:auto";
+    nested.style.top = `${node.scrollTop + 100}px`;
     nested.innerHTML = "<div style=height:500px></div>";
     node.append(nested);
     return node.scrollTop;
   });
   await page.locator("#nested").hover();
   await page.mouse.wheel(0, -40);
-  await page.waitForFunction(() => document.querySelector("[data-testid=pages]").textContent === "1");
+  await frames(page);
   expect(await list.evaluate(node => node.scrollTop)).toBe(at - 40);
+  expect(await page.getByTestId("pages").textContent()).toBe("1");
 }));
 
 test('only keys that scroll toward the start can ask for an earlier page', () => open('paging-tall', 'release', async page => {
