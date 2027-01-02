@@ -10,6 +10,12 @@ pub(crate) fn emit(selected: &SelectedPlan, header: &mut String, swift: &mut Str
     use exact_apple_tool::build::native_views::calls::{
         notice, FINISH_MAC_STREAMS, HEADER, VIEW_ONLY_ACK,
     };
+    swift.push_str(
+        r#"
+@MainActor @inline(__always) func beginMacFrameHealth(_: some NSView) {}
+@MainActor @inline(__always) func commitMacFrameHealth(_: some NSView, _: Void) { CATransaction.commit() }
+"#,
+    );
     let modules = selected.archive_plan.app_modules;
     if modules && selected.worker_engine {
         header.push_str(&HEADER.replace("exact_app_modules_", "exact_worker_app_modules_"));
