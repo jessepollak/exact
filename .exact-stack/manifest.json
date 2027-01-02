@@ -181,6 +181,16 @@
       ],
       "verify": null,
       "note": "UIKit lists hold placements through drags and smooth reveals, and long reveals start near their destination. One request gets one earlier page. AppKit reports the offset and extent it shows. Reader travel expires unsent edits even when a placement answer waits in the queue."
+    },
+    {
+      "id": "apple-passive-frame-health",
+      "title": "Report passive frame health from Apple app modules",
+      "issue": 18728,
+      "commits": [
+        "c133cc4f06a35eb73ce6b2dc4a57153487179e10"
+      ],
+      "verify": null,
+      "note": "Exposes per-window ExactFrameHealth.readAndReset(in:) and stop(in:) on iOS and macOS; upstream PR expo/exact#18729."
     }
   ]
 }
