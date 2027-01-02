@@ -177,7 +177,9 @@
         "5ee81c047c84fc94b5be6821ad415cb062d9b317",
         "f8900f2ebbfd3ebed95442810661482d7741aeca",
         "603d616772125c1074d13925b2a39fbfe8b5b1e4",
-        "d0dfd90cb9066cecbddd68ada86c0a38318abd99"
+        "d0dfd90cb9066cecbddd68ada86c0a38318abd99",
+        "77280ee7a4ccc685f2d422fc71afbe579e1fc5ee",
+        "1f1faca7255a1ec115d40d509ad0bef54c612d60"
       ],
       "verify": null,
       "note": "UIKit lists hold placements through drags and smooth reveals, and long reveals start near their destination. One request gets one earlier page. AppKit reports the offset and extent it shows. Reader travel expires unsent edits even when a placement answer waits in the queue."
